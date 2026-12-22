@@ -48,3 +48,14 @@ SELECT a.lemme, c.construction, c.expression, c.exemple, c.page_pdf
 FROM articles_robert a JOIN collocations_robert c ON c.article_id=a.id
 WHERE a.lemme='accord' ORDER BY c.id;
 ```
+
+## Reading the table
+
+The **Collocations** tab lists one OCR reading per row. **Par million**
+shows the associated word’s mean book and film frequency per million words
+when the complete partner text matches a frequency entry. The source has no
+frequency counts for word pairs. Unknown values appear as **—** after the
+ranked rows, alphabetically. Click **Mot associé** for an alphabetical view
+or another header to sort by that column. Click again to reverse the order.
+Select a row for the full example, speech and text selection. Click its PDF
+number to check the scan.

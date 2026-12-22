@@ -50,3 +50,38 @@ class Browser(unittest.TestCase):
         w.follow(w.targets[0])
         self.assertEqual(w.title.text(), 'créer')
         self.assertEqual(w.table.rowCount(), 1)
+
+    def test_sense_pane_navigation_and_cloze(self):
+        from cards import selected_card
+        w = self.w
+        pane = w.sense_pane
+        self.assertTrue(pane.buttons['relations'].isVisible())
+        self.assertTrue(pane.buttons['grammar'].isHidden())
+        self.assertEqual(w.targets, ['créer'])
+        cursor = w.detail.document().find('un dessin')
+        w.detail.setTextCursor(cursor)
+        self.assertEqual(selected_card(w.detail)['front'], 'Faire ____.')
+        w.db.executemany('INSERT INTO constructions(sens_id,construction,exemple) VALUES (1,?,?)',
+                         [(f'faire {n}', 'Exemple') for n in range(20)])
+        w.describe()
+        self.app.processEvents()
+        pane.buttons['usage'].click()
+        self.assertGreater(w.detail.verticalScrollBar().value(), 0)
+        pane.buttons['sense'].click()
+        self.assertEqual(w.detail.verticalScrollBar().value(), 0)
+        w.follow('créer')
+        self.assertTrue(pane.nav.isHidden())
+        w.previous()
+        self.assertTrue(pane.nav.isVisible())
+
+    def test_ipa_in_headword_bar(self):
+        w = self.w
+        w.db.executemany('INSERT INTO prononciations(lexeme_id,api) VALUES (1,?)',
+                         [('/fɛʁ/',), ('/fɛːʁ/',)])
+        w.open_entry(1)
+        self.assertEqual(w.ipa.text(), '/fɛʁ/  ·  /fɛːʁ/')
+        self.assertEqual(w.title.text(), 'faire')
+        w.follow('créer')
+        self.assertEqual(w.ipa.text(), '')
+        w.previous()
+        self.assertIn('/fɛʁ/', w.ipa.text())

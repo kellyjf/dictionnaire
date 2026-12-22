@@ -59,3 +59,33 @@ class ImportTests(unittest.TestCase):
         dialog.filter()
         self.assertIn('PDF 16', dialog.text.toPlainText())
         app.processEvents()
+
+    def test_table_frequency_and_alphabetical_fallback(self):
+        app = QApplication.instance() or QApplication([])
+        db = sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        initialize_schema(db)
+        db.execute("INSERT INTO pages_robert VALUES (16,'texte','test')")
+        db.execute("INSERT INTO articles_robert VALUES (1,'accord','accord nom masc.',16)")
+        db.executemany("INSERT INTO frequencies VALUES (?,?,0,0,?)",
+                       [(1,'trouver',100), (2,'accepter',9)])
+        db.executemany("INSERT INTO collocations_robert VALUES (NULL,1,16,'VERBE + accord',?,NULL,90)",
+                       [(w,) for w in ('signer','établir','accepter','trouver')])
+        window = Dictionary(db)
+        self.addCleanup(window.close)
+        view = window.robert
+
+        def words():
+            return [view.table.item(i, 0).text() for i in range(view.table.rowCount())]
+
+        self.assertEqual(words(), ['trouver','accepter','établir','signer'])
+        view.sort_by(1)
+        self.assertEqual(words(), ['accepter','trouver','établir','signer'])
+        view.sort_by(0)
+        self.assertEqual(words(), ['accepter','établir','signer','trouver'])
+        self.assertEqual(view.table.item(1, 1).text(), '—')
+        self.assertIn('trouver', view.text.toPlainText())
+        with patch.object(view, 'source_page') as open_page:
+            view.table.cellClicked.emit(0, 4)
+            open_page.assert_called_once_with(16)
+        app.processEvents()

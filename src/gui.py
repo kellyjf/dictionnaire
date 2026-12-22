@@ -1,5 +1,5 @@
 """French dictionary browser. Run with python src/gui.py."""
-from html import escape
+from sense_view import SensePane, render
 import sqlite3
 import sys
 import unicodedata
@@ -98,7 +98,14 @@ class Dictionary(QMainWindow):
         self.title.setTextFormat(Qt.PlainText)
         self.title.setStyleSheet('font: bold 25px Georgia')
         self.title.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        bar.addWidget(self.title, 1)
+        bar.addWidget(self.title)
+        self.ipa = QLabel()
+        self.ipa.setTextFormat(Qt.PlainText)
+        self.ipa.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.ipa.setWordWrap(True)
+        self.ipa.setStyleSheet('color:#14675f;font-size:20px;padding-left:8px')
+        self.ipa.setToolTip('Prononciation · Alphabet phonétique international')
+        bar.addWidget(self.ipa, 1)
         self.listen = QPushButton('Écouter')
         self.stop = QPushButton('Arrêter')
         bar.addWidget(self.listen)
@@ -124,12 +131,11 @@ class Dictionary(QMainWindow):
         self.table.setShowGrid(False)
         self.table.setTextElideMode(Qt.ElideNone)
         self.table.setStyleSheet('QTableWidget::item {padding:5px;border-bottom:1px solid #eee}')
-        self.detail = QTextBrowser()
-        self.detail.setOpenLinks(False)
-        self.detail.document().setDocumentMargin(16)
+        self.sense_pane = SensePane()
+        self.detail = self.sense_pane.browser
         panes.addWidget(self.table)
-        panes.addWidget(self.detail)
-        panes.setSizes([330, 370])
+        panes.addWidget(self.sense_pane)
+        panes.setSizes([290, 410])
         self.timer = QTimer(self, singleShot=True, interval=100)
         self.timer.timeout.connect(self.filter)
         self.search.textChanged.connect(lambda: self.timer.start())
@@ -267,7 +273,7 @@ class Dictionary(QMainWindow):
             start = widget.selectionStart()
             front, back = cut(field, start, start+len(selected.encode('utf-16-le'))//2)
             data = dict(kind='Texte à trous', front=front, back=back, sentence=field)
-        if widget is self.robert.text and hasattr(self.robert, 'source'):
+        if widget in (self.robert.text, self.robert.table) and hasattr(self.robert, 'source'):
             data['source'] = self.robert.source
             links = [('robert', str(self.robert.article), self.robert.source)]
         elif widget is getattr(self.grammar_page,'text',None) and self.grammar_page.results.currentItem():
@@ -385,11 +391,13 @@ class Dictionary(QMainWindow):
             return
         self.remember(term)
         self.title.setText(term)
+        self.ipa.clear()
         self.table.setRowCount(0)
         self.table.hide()
         self.suggestion.hide()
         self.offer.setVisible(bool(term) and key not in self.done)
         self.offer.setText(f'Charger « {term} » avec {DEFAULT_MODEL}…')
+        self.sense_pane.nav.hide()
         self.detail.setPlainText('Aucun lexème trouvé lors de la recherche précédente.'
                                  if key in self.done else 'Ce mot ne figure pas encore dans la base locale.')
 
@@ -397,6 +405,8 @@ class Dictionary(QMainWindow):
         self.remember(lid)
         _, lemma, cat, genre, query = self.entries[lid]
         self.title.setText(lemma)
+        self.ipa.setText('  ·  '.join(r[0] for r in self.db.execute(
+            'SELECT api FROM prononciations WHERE lexeme_id=? ORDER BY id', (lid,))))
         self.offer.hide()
         self.table.show()
         self.table.blockSignals(True)
@@ -419,58 +429,10 @@ class Dictionary(QMainWindow):
         lid = self.current
         if lid not in self.entries:
             return
-        _, _, cat, genre, _ = self.entries[lid]
-        self.targets = []
-        parts = []
-        def line(label, value):
-            if value:
-                parts.append(f'<p><b style="color:#14675f">{label}</b> &nbsp;{escape(value)}</p>')
-        def strings(sql, key):
-            return ' · '.join(r[0] for r in self.db.execute(sql + ' ORDER BY id', (key,)))
-        line(escape(cat), ' · '.join(filter(None, [genre, strings(
-            'SELECT api FROM prononciations WHERE lexeme_id=?', lid)])) or '—')
-        verb = self.db.execute('SELECT groupe,auxiliaire,participe_passe FROM details_lexemes '
-                               'WHERE lexeme_id=?', (lid,)).fetchone()
-        if verb:
-            for label, value in zip(('Groupe', 'Auxiliaire', 'Participe passé'), verb):
-                line(label, value)
-        for form, gender, number in self.db.execute(
-                'SELECT forme,genre,nombre FROM formes_flechies WHERE lexeme_id=? ORDER BY id', (lid,)):
-            line(escape(' '.join(filter(None, [gender, number]))), form)
-        line('Collocations générales', strings('SELECT expression FROM collocations WHERE lexeme_id=?', lid))
         row = self.table.currentRow()
-        if 0 <= row < len(self.senses):
-            sid, number, definition, example, register = self.senses[row]
-            line(f'Sens {number}', definition)
-            line('Anglais', strings('SELECT anglais FROM traductions WHERE sens_id=?', sid))
-            line('Exemple', example)
-            line('Registre', register)
-            extra = self.db.execute('SELECT niveau_cecr,transitivite,usage,region,pronominal FROM details_sens '
-                                    'WHERE sens_id=?', (sid,)).fetchone()
-            if extra:
-                if extra[4] is not None:
-                    line('Pronominal', 'oui' if extra[4] else 'non')
-                for label, value in zip(('CECR estimé', 'Transitivité', 'Usage', 'Région'), extra):
-                    line(label, value)
-            for kind, term, nuance in self.db.execute(
-                    'SELECT type_relation,terme_cible,nuance FROM relations_lexicales WHERE sens_id=? ORDER BY id', (sid,)):
-                self.targets.append(term)
-                marker = '' if term.casefold() in self.aliases else ' <small>· non disponible</small>' if term.casefold() in self.done else ' <small>· à charger</small>'
-                parts.append(f'<p><b>{kind.capitalize()}</b> &nbsp;<a href="{len(self.targets)-1}" '
-                             f'style="color:#14675f">{escape(term)}</a>{marker}</p>')
-                line('Nuance', nuance)
-            line('Collocations', strings('SELECT expression FROM collocations WHERE sens_id=?', sid))
-            for pattern, example in self.db.execute(
-                    'SELECT construction,exemple FROM constructions WHERE sens_id=? ORDER BY id', (sid,)):
-                line('Construction', pattern)
-                line('Exemple', example)
-        for phrase, gloss, example in self.db.execute(
-                'SELECT expression,definition,exemple FROM expressions WHERE lexeme_id=? ORDER BY id', (lid,)):
-            line('Expression', phrase)
-            line('Définition', gloss)
-            line('Exemple', example)
-        self.detail.setHtml(''.join(parts))
-        self.detail.verticalScrollBar().setValue(0)
+        sense = self.senses[row] if 0 <= row < len(self.senses) else None
+        sections, self.targets = render(self.db, self.entries[lid], sense, self.aliases, self.done)
+        self.sense_pane.show_sections(sections)
 
     def menu(self, widget, pos):
         selected = ''
