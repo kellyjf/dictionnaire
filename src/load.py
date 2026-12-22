@@ -1,6 +1,8 @@
 """Load French dictionary entries in frequency or command-line order."""
 import argparse
 from collections import Counter
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from time import monotonic
 import re
 from contextlib import closing
 from decimal import Decimal, InvalidOperation
@@ -9,8 +11,8 @@ import sqlite3
 import sys
 
 from openai import OpenAI
-from storage import initialize_schema, save
-from lexeme import DEFAULT_MODEL, RATES, lookup, parse_words
+from storage import initialize_schema, save, enrich, existing_words
+from lexeme import DEFAULT_MODEL, RATES, lookup, parse_words, request_for, reserve, Enrichment
 
 ROOT = Path(__file__).resolve().parents[1]
 DB = ROOT / 'data/dictionnaire.db'
@@ -59,7 +61,16 @@ def pending(db, words, count):
     hits = Counter()
     for expression, in db.execute('SELECT DISTINCT expression FROM collocations'):
         hits.update(set(re.findall(r"[^\W\d_]+(?:-[^\W\d_]+)*", expression.casefold())))
-    db.create_function('boost', 1, lambda w: 1 + min(hits[w.casefold()], 10) * 0.05)
+    # Cap high-confidence OCR support at 20%, independent of local hits.
+    support = dict(db.execute('''
+        SELECT a.lemme,count(DISTINCT c.expression)
+        FROM articles_robert a JOIN collocations_robert c ON c.article_id=a.id
+        WHERE c.confiance>=90 AND length(c.expression) BETWEEN 2 AND 30
+          AND c.construction!='Remarque'
+        GROUP BY a.lemme'''))
+    def boost(word):
+        return 1 + min(hits[word.casefold()], 10)*.05 + min(support.get(word, 0), 100)*.002
+    db.create_function('boost', 1, boost)
     return [r[0] for r in db.execute("""
         SELECT p.word FROM load_priority p JOIN frequencies f ON f.word=p.word
         LEFT JOIN entries e ON e.word=p.word WHERE e.word IS NULL
@@ -67,43 +78,102 @@ def pending(db, words, count):
     """, (count,))]
 
 
+def enrichment_queue(db, words, count):
+    eligible = [r[0] for r in db.execute("""
+        SELECT l.requete FROM lexemes l LEFT JOIN details_lexemes d ON d.lexeme_id=l.id
+        WHERE d.lexeme_id IS NULL GROUP BY l.requete ORDER BY min(l.id)
+    """)]
+    if words:
+        available = set(eligible)
+        eligible = [w for w in dict.fromkeys(words) if w in available]
+    return eligible[:count]
+
+
+def store_result(db, word, original, response, meta, cost, automatic):
+    if original is not None:
+        if response.status != 'completed' or not response.output_text:
+            raise RuntimeError('Incomplete enrichment')
+        result = Enrichment.model_validate_json(response.output_text).model_dump()
+        enrich(db, word, original, result, meta, cost)
+    else:
+        entries = parse_words(response)
+        if automatic:
+            entries = [entry for entry in entries if entry['part_of_speech'] != 'verbe'
+                       or entry['lemma'].casefold() == word.casefold()]
+        save(db, word, entries, meta['model'], cost, meta)
+
+
 def load(db, args):
-    spent = Decimal(0)
-    loaded = failed = 0
+    start = monotonic()
+    spent = reserved = Decimal(0)
+    loaded = failed = index = 0
+    errors = []
+    running = {}
+    ready = None
     try:
         initialize(db, args.frequency_source)
         if not args.budget:
             return
-        words = pending(db, args.words, args.count)
+        upgrading = getattr(args, 'enrich', False)
+        queue = enrichment_queue if upgrading else pending
+        words = queue(db, args.words, args.count)
+        if not words:
+            return
         rates = tuple(map(Decimal, RATES[args.model]))
-        client = OpenAI(max_retries=0) if words else None
-        for i, word in enumerate(words, 1):
-            if args.verbose:
-                print(f'[{i}/{len(words)}] {word}', end=' ', flush=True)
-            try:
-                result = lookup(client, word, args.model, rates, remaining=args.budget-spent)
-                if result is None:
-                    print('Stopped before generation. Remaining budget too low.')
+        workers = min(len(words), getattr(args, 'workers', 4))
+        with OpenAI(max_retries=0) as client, ThreadPoolExecutor(workers) as pool:
+            while running or (not errors and index < len(words)):
+                # Only the coordinator touches SQLite and the shared budget.
+                while not errors and index < len(words) and len(running) < workers:
+                    word = words[index]
+                    try:
+                        if ready is None:
+                            original = existing_words(db, word) if upgrading else None
+                            request = request_for(word, args.model, original)
+                            ready = (original, request, reserve(client, request, rates))
+                        original, request, ceiling = ready
+                    except Exception as exc:
+                        errors.append(f'{word} — {exc}')
+                        failed += 1
+                        break
+                    if spent + reserved + ceiling > args.budget:
+                        break
+                    reserved += ceiling
+                    future = pool.submit(lookup, client, word, args.model, rates, request=request)
+                    running[future] = (word, original, ceiling)
+                    index += 1
+                    ready = None
+                    if args.verbose:
+                        print(f'[{index}/{len(words)}] Started {word}', flush=True)
+                if not running:
+                    if not errors:
+                        print('Stopped before generation. Remaining budget too low.')
                     break
-                response, meta, cost = result
-                if cost is None:
-                    raise RuntimeError('Missing usage. Actual cost unknown.')
-                spent += cost
-                entries = parse_words(response)
-                if not args.words:
-                    entries = [entry for entry in entries if entry['part_of_speech'] != 'verbe'
-                               or entry['lemma'].casefold() == word.casefold()]
-                save(db, word, entries, meta['model'], cost)
-            except Exception as exc:
-                failed += 1
-                raise RuntimeError(f'{word} — {exc}') from exc
-            loaded += 1
-            if args.verbose:
-                print(f'{len(entries)} entries  ${cost:.6f}  total ${spent:.6f}')
-            if spent >= args.budget:
-                break
+                for future in wait(running, return_when=FIRST_COMPLETED).done:
+                    word, original, ceiling = running.pop(future)
+                    reserved -= ceiling
+                    try:
+                        response, meta, cost = future.result()
+                        if cost is None:
+                            raise RuntimeError('Missing usage. Actual cost unknown.')
+                        spent += cost
+                        store_result(db, word, original, response, meta, cost, not args.words)
+                        loaded += 1
+                        if cost > ceiling:
+                            errors.append(f'{word} exceeded reserved cost')
+                        if args.verbose:
+                            print(f"{word} {meta['duration_s']:.2f}s "
+                                  f"{meta['usage']['output_tokens']} output tokens "
+                                  f"${cost:.6f} total ${spent:.6f}", flush=True)
+                    except Exception as exc:
+                        failed += 1
+                        errors.append(f'{word} — {exc}')
+        if errors:
+            raise RuntimeError(' | '.join(errors))
     finally:
-        print(f'Loaded {loaded} | Failed {failed} | Estimated known cost ${spent:.6f}')
+        elapsed = max(monotonic() - start, .000001)
+        print(f'Loaded {loaded} | Failed {failed} | Estimated known cost ${spent:.6f} | '
+              f'{elapsed:.2f}s | {60*loaded/elapsed:.1f} queries/min')
 
 
 def main():
@@ -111,6 +181,8 @@ def main():
     parser.add_argument('words', nargs='*')
     parser.add_argument('--count', type=int, help='Maximum new queries (default 10 in frequency mode)')
     parser.add_argument('--budget', required=True, type=Decimal, help='USD limit, 0 for initialization only')
+    parser.add_argument('--workers', type=int, default=4, help='Concurrent generations (default 4)')
+    parser.add_argument('--enrich', action='store_true', help='Add missing fields to existing queries only')
     parser.add_argument('--verbose', action='store_true')
     parser.add_argument('--model', default=DEFAULT_MODEL)
     parser.add_argument('--frequency-source', type=Path, default=SOURCE)
@@ -125,6 +197,8 @@ def main():
         args.count = len(args.words) or 10
     if args.count < 1 or not args.budget.is_finite() or args.budget < 0:
         parser.error('Use a positive count and finite nonnegative budget')
+    if args.workers < 1:
+        parser.error('Use a positive worker count')
     if args.model not in RATES:
         parser.error('Unknown model pricing')
     DB.parent.mkdir(exist_ok=True)

@@ -10,10 +10,13 @@ from PyQt5.QtWidgets import (
     QApplication, QAbstractItemView, QHeaderView, QHBoxLayout, QInputDialog,
     QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu,
     QMessageBox, QPushButton, QShortcut, QSplitter, QTableWidget,
-    QTableWidgetItem, QTextBrowser, QVBoxLayout, QWidget,
+    QTableWidgetItem, QTabWidget, QTextBrowser, QVBoxLayout, QWidget,
 )
 
 from robert import Combinations
+from cards import Editor, Grammar, button, cut, selected_card
+from study import Study
+from practice import Library, Practice, Preferences, Statistics
 from load import DB, DEFAULT_MODEL, ROOT, initialize_schema
 
 
@@ -23,9 +26,17 @@ def fold(text):
 
 
 class Dictionary(QMainWindow):
-    def __init__(self, db):
+    def __init__(self, db, study_path=":memory:", grammar_path=None):
         super().__init__()
         self.db = db
+        self.study = Study(study_path)
+        self.fold = fold
+        self.grammar = None
+        self.concepts = {}
+        if grammar_path and grammar_path.is_file():
+            self.grammar = sqlite3.connect(grammar_path.resolve().as_uri()+'?mode=ro', uri=True)
+            self.grammar.create_function('fold', 1, lambda text: fold(text or ''))
+            self.concepts = dict(self.grammar.execute('SELECT id,name FROM concepts ORDER BY name'))
         self.history = []
         self.current = None
         self.loading = None
@@ -44,6 +55,9 @@ class Dictionary(QMainWindow):
             QPushButton:hover:enabled {background:#0e514b}
             QHeaderView::section {background:#e9eeef;padding:6px;border:0;font-weight:bold}
             QMenu::item:selected {background:#cce9e5}
+            QTabBar::tab {padding:11px 10px;color:#355164;background:#eef2ef}
+            QTabBar::tab:selected {background:#14675f;color:white}
+            QComboBox,QSpinBox,QPlainTextEdit {padding:5px;background:white;border:1px solid #c9d4d7}
             QSplitter::handle {background:#faf9f5}
         """)
         self.voice = QProcess(self)
@@ -55,7 +69,9 @@ class Dictionary(QMainWindow):
         self.loader.errorOccurred.connect(self.load_error)
 
         split = QSplitter()
-        self.setCentralWidget(split)
+        self.tabs = QTabWidget()
+        self.setCentralWidget(self.tabs)
+        self.tabs.addTab(split, 'Dictionnaire')
         left, right = QWidget(), QWidget()
         split.addWidget(left)
         split.addWidget(right)
@@ -89,6 +105,8 @@ class Dictionary(QMainWindow):
         bar.addWidget(self.stop)
         self.offer = QPushButton()
         main.addWidget(self.offer)
+        self.suggestion = button('Créer une carte à partir du sens sélectionné', self.from_sense)
+        main.addWidget(self.suggestion)
         panes = QSplitter(Qt.Vertical)
         main.addWidget(panes)
         self.table = QTableWidget(0, 4)
@@ -131,20 +149,144 @@ class Dictionary(QMainWindow):
         QShortcut(QKeySequence.Find, self, activated=self.focus_search)
         QShortcut(QKeySequence.Refresh, self, activated=self.refresh)
         QShortcut(QKeySequence('Esc'), self, activated=self.silence)
+        self.robert = Combinations(self, '', fold)
+        self.grammar_page = Grammar(self)
+        self.library = Library(self)
+        self.learning = Practice(self, 'learning')
+        self.review = Practice(self, 'active')
+        self.stats = Statistics(self.study)
+        self.settings = Preferences(self.study)
+        for page, title in [(self.robert,'Collocations'), (self.grammar_page,'Grammaire'),
+                            (self.library,'Mes cartes'), (self.learning,'Apprentissage'),
+                            (self.review,'Révision'), (self.stats,'Statistiques'), (self.settings,'Paramètres')]:
+            self.tabs.addTab(page, title)
+        self.tabs.currentChanged.connect(self.tab_changed)
+        for key, method in [('Space','flip'), ('Left','no'), ('Right','yes'), ('P','listen')]:
+            shortcut = QShortcut(QKeySequence(key), self)
+            shortcut.setAutoRepeat(False)
+            shortcut.setEnabled(False)
+            shortcut.activated.connect(lambda m=method: self.practice_action(m))
+            self.tabs.currentChanged.connect(lambda _, s=shortcut: s.setEnabled(
+                self.tabs.currentWidget() in (self.learning, self.review)))
         self.refresh()
         self.search.setFocus()
 
     def show_combinations(self):
-        dialog = Combinations(self, self.title.text(), fold)
-        dialog.exec_()
+        self.robert.search.setText(self.title.text())
+        self.robert.filter()
+        self.tabs.setCurrentWidget(self.robert)
+
+    def practice_action(self, method):
+        page = self.tabs.currentWidget()
+        if page in (self.learning, self.review):
+            if method in ('yes','no'):
+                page.grade(method == 'yes')
+            else:
+                getattr(page, method)()
+
+    def tab_changed(self, index):
+        self.silence()
+        page = self.tabs.currentWidget()
+        self.statusBar().clearMessage()
+        if page in (self.library, self.learning, self.review, self.stats):
+            self.learning.last = self.review.last = None
+            page.refresh()
+
+    def jump(self, url):
+        entity, ref = url.path().split('/')
+        ref = int(ref)
+        if entity in ('sens', 'lexeme'):
+            link = self.db.execute('SELECT lexeme_id FROM sens WHERE id=?', (ref,)).fetchone()
+            lid = ref if entity == 'lexeme' else link[0] if link else None
+            if lid in self.entries:
+                self.tabs.setCurrentIndex(0)
+                self.open_entry(lid)
+                if entity == 'sens':
+                    for i, row in enumerate(self.senses):
+                        if row[0] == ref:
+                            self.table.setCurrentCell(i, 1)
+                return
+        elif entity == 'robert':
+            article = self.db.execute('SELECT lemme FROM articles_robert WHERE id=?', (ref,)).fetchone()
+            if article:
+                self.robert.search.setText(article[0])
+                self.robert.filter()
+                self.tabs.setCurrentWidget(self.robert)
+                for i in range(self.robert.items.count()):
+                    if self.robert.items.item(i).data(Qt.UserRole)[0] == ref:
+                        self.robert.items.setCurrentRow(i)
+                        return
+        elif self.grammar:
+            page = self.grammar_page
+            self.tabs.setCurrentWidget(page)
+            page.search.clear()
+            page.timer.stop()
+            page.concept.setCurrentIndex(0)
+            page.mode.setCurrentIndex(['example','rule','concept'].index(entity))
+            page.refresh()
+            for i in range(page.results.count()):
+                if page.results.item(i).data(Qt.UserRole) == ref:
+                    page.results.setCurrentRow(i)
+                    return
+        self.statusBar().showMessage('Référence indisponible.')
+
+    def edit_card(self, data, links=(), cid=None):
+        dialog = Editor(self, data, links, cid)
+        saved = dialog.exec_()
         dialog.deleteLater()
+        if saved:
+            self.statusBar().showMessage('Carte enregistrée dans Mes cartes.', 5000)
+        return saved
+
+    def sense_links(self, row):
+        if self.current not in self.entries:
+            return []
+        lemma = self.entries[self.current][1]
+        if 0 <= row < len(self.senses):
+            sid, n, gloss, _, _ = self.senses[row]
+            return [('sens',str(sid),f'{lemma} · {n} · {gloss}')]
+        return [('lexeme',str(self.current),lemma)]
+
+    def from_sense(self):
+        row = self.table.currentRow()
+        if row < 0:
+            return
+        sid, _, gloss, example, _ = self.senses[row]
+        english = ' · '.join(t[0] for t in self.db.execute(
+            'SELECT anglais FROM traductions WHERE sens_id=? ORDER BY id', (sid,)))
+        lemma = self.title.text()
+        self.edit_card(dict(kind='Vocabulaire', front=lemma+'\n'+example, sentence=example,
+                            back=gloss, notes=english, source='Dictionnaire · '+lemma), self.sense_links(row))
+
+    def capture(self, widget, field, selected, row):
+        links = []
+        data = dict(kind='Libre', front=field, sentence=field)
+        if selected and isinstance(widget, QTextBrowser):
+            data = selected_card(widget)
+        elif selected and widget in (self.search,self.title):
+            start = widget.selectionStart()
+            front, back = cut(field, start, start+len(selected.encode('utf-16-le'))//2)
+            data = dict(kind='Texte à trous', front=front, back=back, sentence=field)
+        if widget is self.robert.text and hasattr(self.robert, 'source'):
+            data['source'] = self.robert.source
+            links = [('robert', str(self.robert.article), self.robert.source)]
+        elif widget is getattr(self.grammar_page,'text',None) and self.grammar_page.results.currentItem():
+            data['source'] = self.grammar_page.source
+            links = self.grammar_page.links
+        elif widget in (self.detail, self.table, self.title):
+            data['source'] = 'Dictionnaire · '+self.title.text()
+            links = self.sense_links(row if widget is self.table else self.table.currentRow())
+        self.edit_card(data, links)
 
     def resize_rows(self):
         QTimer.singleShot(0, self.table.resizeRowsToContents)
 
     def focus_search(self):
-        self.search.setFocus()
-        self.search.selectAll()
+        page = self.tabs.currentWidget()
+        if not self.tabs.currentIndex() or hasattr(page, 'search'):
+            field = getattr(page, 'search', self.search)
+            field.setFocus()
+            field.selectAll()
 
     def refresh(self):
         self.entries = {r[0]: r for r in self.db.execute(
@@ -155,6 +297,8 @@ class Dictionary(QMainWindow):
                 self.aliases.setdefault(name.casefold(), set()).add(lid)
         for form, lid in self.db.execute('SELECT forme,lexeme_id FROM formes_flechies'):
             self.aliases.setdefault(form.casefold(), set()).add(lid)
+        for query, lid in self.db.execute('SELECT requete,lexeme_id FROM variantes_requetes'):
+            self.aliases.setdefault(query.casefold(), set()).add(lid)
         self.done = {r[0].casefold() for r in self.db.execute('SELECT word FROM entries')}
         self.known = {r[0].casefold(): r[0] for r in self.db.execute(
             'SELECT word FROM frequencies ORDER BY rank')}
@@ -243,6 +387,7 @@ class Dictionary(QMainWindow):
         self.title.setText(term)
         self.table.setRowCount(0)
         self.table.hide()
+        self.suggestion.hide()
         self.offer.setVisible(bool(term) and key not in self.done)
         self.offer.setText(f'Charger « {term} » avec {DEFAULT_MODEL}…')
         self.detail.setPlainText('Aucun lexème trouvé lors de la recherche précédente.'
@@ -258,6 +403,7 @@ class Dictionary(QMainWindow):
         self.senses = self.db.execute('SELECT id,numero,definition,exemple,registre FROM sens '
                                       'WHERE lexeme_id=? ORDER BY numero,id', (lid,)).fetchall()
         self.table.setRowCount(len(self.senses))
+        self.suggestion.setVisible(bool(self.senses))
         for r, sense in enumerate(self.senses):
             for c, text in enumerate(sense[1:]):
                 self.table.setItem(r, c, QTableWidgetItem(str(text)))
@@ -283,6 +429,11 @@ class Dictionary(QMainWindow):
             return ' · '.join(r[0] for r in self.db.execute(sql + ' ORDER BY id', (key,)))
         line(escape(cat), ' · '.join(filter(None, [genre, strings(
             'SELECT api FROM prononciations WHERE lexeme_id=?', lid)])) or '—')
+        verb = self.db.execute('SELECT groupe,auxiliaire,participe_passe FROM details_lexemes '
+                               'WHERE lexeme_id=?', (lid,)).fetchone()
+        if verb:
+            for label, value in zip(('Groupe', 'Auxiliaire', 'Participe passé'), verb):
+                line(label, value)
         for form, gender, number in self.db.execute(
                 'SELECT forme,genre,nombre FROM formes_flechies WHERE lexeme_id=? ORDER BY id', (lid,)):
             line(escape(' '.join(filter(None, [gender, number]))), form)
@@ -291,8 +442,16 @@ class Dictionary(QMainWindow):
         if 0 <= row < len(self.senses):
             sid, number, definition, example, register = self.senses[row]
             line(f'Sens {number}', definition)
+            line('Anglais', strings('SELECT anglais FROM traductions WHERE sens_id=?', sid))
             line('Exemple', example)
             line('Registre', register)
+            extra = self.db.execute('SELECT niveau_cecr,transitivite,usage,region,pronominal FROM details_sens '
+                                    'WHERE sens_id=?', (sid,)).fetchone()
+            if extra:
+                if extra[4] is not None:
+                    line('Pronominal', 'oui' if extra[4] else 'non')
+                for label, value in zip(('CECR estimé', 'Transitivité', 'Usage', 'Région'), extra):
+                    line(label, value)
             for kind, term, nuance in self.db.execute(
                     'SELECT type_relation,terme_cible,nuance FROM relations_lexicales WHERE sens_id=? ORDER BY id', (sid,)):
                 self.targets.append(term)
@@ -305,6 +464,11 @@ class Dictionary(QMainWindow):
                     'SELECT construction,exemple FROM constructions WHERE sens_id=? ORDER BY id', (sid,)):
                 line('Construction', pattern)
                 line('Exemple', example)
+        for phrase, gloss, example in self.db.execute(
+                'SELECT expression,definition,exemple FROM expressions WHERE lexeme_id=? ORDER BY id', (lid,)):
+            line('Expression', phrase)
+            line('Définition', gloss)
+            line('Exemple', example)
         self.detail.setHtml(''.join(parts))
         self.detail.verticalScrollBar().setValue(0)
 
@@ -327,6 +491,9 @@ class Dictionary(QMainWindow):
         menu = widget.createStandardContextMenu() if widget is self.search else QMenu(self)
         if selected:
             menu.addAction('Écouter la sélection', lambda: self.speak(selected))
+        row = widget.rowAt(pos.y()) if widget is self.table else -1
+        if field or selected:
+            menu.addAction('Créer une carte', lambda: self.capture(widget, field, selected, row))
         menu.addAction('Écouter le champ', lambda: self.speak(field))
         menu.addAction('Copier le texte', lambda: QApplication.clipboard().setText(selected or field))
         menu.exec_(widget.mapToGlobal(pos))
@@ -385,6 +552,10 @@ class Dictionary(QMainWindow):
             self.statusBar().showMessage('Attendez la fin du chargement avant de fermer.')
             return
         self.silence()
+        self.review.timer.stop()
+        self.study.db.close()
+        if self.grammar:
+            self.grammar.close()
         event.accept()
 
 
@@ -395,7 +566,7 @@ if __name__ == '__main__':
         sys.exit(1)
     db = sqlite3.connect(DB)
     initialize_schema(db)
-    window = Dictionary(db)
+    window = Dictionary(db, ROOT / 'data/apprentissage.db', ROOT / 'sources/grammar.db')
     window.show()
     result = app.exec_()
     db.close()

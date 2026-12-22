@@ -11,7 +11,10 @@ It ranks by mean book and film frequency for NOM, VER, ADJ and ADV only.
 Other categories contribute no weight. Ties use the original frequency rank.
 Each distinct local collocation containing the spelling adds 5% up to 50%.
 This uses exact case-insensitive tokens, without inflection expansion, and
-is recalculated at the start of each automatic run.
+is recalculated at the start of each automatic run. Le Robert adds 0.2%
+per distinct partner string under a headword, up to 20%. Only groups with
+OCR confidence of at least 90 and partner lengths of 2–30 characters count.
+Remarks are excluded. This heuristic preserves the original frequency ranks.
 
 Only VER rows ending in -er, -ir, -ïr or -re count as infinitives. This
 heuristic can omit defective verbs. Other readings of a spelling remain
@@ -20,14 +23,32 @@ the query. Explicit lookups retain all readings.
 With words it processes all missing spellings in argument order, including words
 outside the ranking. Quote multiword expressions. `--count` caps new queries
 in either mode. Matching is case-sensitive and preserves accents.
-Each completed query commits immediately, including a query with no lexemes for an
-unknown form. Errors stop the run and leave the failed spelling available on retry.
+The coordinator dispatches up to four generations concurrently (change with
+`--workers`). It writes each completed result in its own SQLite transaction.
+Completions may arrive out of order. An empty result marks a lookup complete.
+After detecting an error the loader stops dispatching, collects the remaining
+requests and leaves failed spellings eligible for retry.
+
+## Enrichment
+
+New lookups include the additional fields automatically. Use
+`python src/load.py --enrich --count 5 --workers 2 --budget 0.10 --verbose`
+to add them to five previously loaded queries. Supply spellings to select
+specific queries. Already enriched or absent queries are skipped.
+This is a paid operation. It sends the existing lemmas, grammatical categories,
+genders, sense definitions, examples, registers and IDs to the model.
+It validates the exact set of returned IDs and appends details without replacing
+any original lexical data. Use lexemes.id and sens.id for durable references
+within this database. Do not delete and reinsert entries to refresh them.
+CEFR levels are estimates. English equivalents apply to individual senses.
 
 ## Spending
 
 `--budget` is required in USD per run. Zero initializes the database offline.
 For each new spelling the loader requests the input token count including the
 schema and checks that the full input and 16,000 possible output tokens fit.
+The coordinator reserves this ceiling for every in-flight request, waits for
+available budget when necessary and releases unused funds on completion.
 Only estimated usage after cache discounts is deducted. A run may stop early
 with money left. Missing usage halts the run and the summary excludes unknown
 charges. Estimates depend on the rates in `src/lexeme.py`. Check them before
@@ -53,20 +74,33 @@ fields live in ordinary SQLite columns. Order by child `id` to recover list orde
 | collocations | One expression linked to either a lexeme or a sense |
 | relations_lexicales | One synonym, antonym or near-synonym with its nuance when supplied |
 | constructions | One valence pattern and its example for a sense |
+| details_lexemes | Verb group, auxiliary, past participle and optional analysis fingerprint |
+| details_sens | Estimated CEFR, transitivity, usage and region |
+| traductions | One English equivalent of a sense |
+| expressions | One idiom with definition and example |
+| variantes_requetes | Additional query linked to an identical analysis |
+| generations | Successful request, model, prompt version, response ID, generation seconds, token counts and cost |
 
-Each lookup owns its lexemes. Homonyms and results from different input forms
-remain separate. Join on `sens.id` because `numero` starts over for each lexeme.
+New complete analyses are shared only when all generated fields match exactly.
+The original query owns the lexeme. Other spellings link through variantes_requetes.
+Historical duplicates remain untouched. Join on `sens.id` because `numero` starts over for each lexeme.
 Relation targets are text so they need no prior lookup.
 
 ```sql
-SELECT count(*), sum(cost_usd) FROM entries;
+-- Include historical lookup costs plus any subsequent enrichment.
+SELECT sum(cost_usd) + coalesce((SELECT sum(cout_usd) FROM generations
+  WHERE version_prompt LIKE 'enrich-%'),0) FROM entries;
+
+SELECT modele, version_prompt, count(*), avg(duree_s), avg(cout_usd)
+FROM generations GROUP BY modele, version_prompt;
 
 SELECT rank, word, books, films FROM frequencies
 LEFT JOIN entries USING(word) WHERE entries.word IS NULL ORDER BY rank LIMIT 10;
 
 SELECT l.lemme, l.categorie, s.numero, s.definition, s.exemple
 FROM lexemes l JOIN sens s ON s.lexeme_id = l.id
-WHERE l.requete = 'faire' ORDER BY l.id, s.numero;
+WHERE l.requete = 'faire' OR l.id IN
+  (SELECT lexeme_id FROM variantes_requetes WHERE requete='faire') ORDER BY l.id, s.numero;
 
 SELECT s.definition, r.terme_cible, r.nuance
 FROM lexemes l JOIN sens s ON s.lexeme_id = l.id

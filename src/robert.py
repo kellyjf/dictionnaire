@@ -6,7 +6,7 @@ from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtGui import QImage, QPixmap
 from PyQt5.QtWidgets import (QDialog, QHBoxLayout, QLabel, QLineEdit,
     QListWidget, QListWidgetItem, QMessageBox, QPushButton, QScrollArea,
-    QSplitter, QTextBrowser, QVBoxLayout)
+    QSplitter, QTextBrowser, QVBoxLayout, QWidget)
 
 
 def matches(db, query):
@@ -20,9 +20,10 @@ def matches(db, query):
         WHERE recherche_robert MATCH ?''', (phrase,))}
 
 
-class Combinations(QDialog):
+class Combinations(QWidget):
     def __init__(self, parent, term, fold):
         super().__init__(parent)
+        self.app = parent
         self.db, self.fold = parent.db, fold
         self.setWindowTitle('Le Robert · Dictionnaire des combinaisons de mots')
         self.resize(1020, 720)
@@ -95,6 +96,8 @@ class Combinations(QDialog):
         title, page = self.db.execute('SELECT entete,page_pdf FROM articles_robert WHERE id=?',
                                       (article,)).fetchone()
         gloss = title[title.index('('):] if '(' in title and '+' not in title else ''
+        self.article = article
+        self.source = f'Le Robert · {name} · PDF {page}'
         html = [f'<h1>{escape(name)}</h1><p>{escape(gloss)} <a href="{page}">PDF {page}</a></p>']
         rows = self.db.execute('''SELECT construction,page_pdf,expression,exemple
             FROM collocations_robert WHERE article_id=? ORDER BY id''', (article,))
@@ -115,8 +118,8 @@ class Combinations(QDialog):
 
     def open_word(self):
         name = self.items.currentItem().data(Qt.UserRole)[1]
-        self.accept()
-        self.parent().follow(name)
+        self.app.tabs.setCurrentIndex(0)
+        self.app.follow(name)
 
     def source(self, number):
         from ocr import PDF

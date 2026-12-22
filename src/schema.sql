@@ -104,3 +104,40 @@ CREATE VIRTUAL TABLE IF NOT EXISTS recherche_robert USING fts5(
     expression, content='collocations_robert', content_rowid='id',
     tokenize='unicode61 remove_diacritics 2'
 );
+
+-- One-to-one extensions keep the original lexeme and sense IDs intact.
+CREATE TABLE IF NOT EXISTS details_lexemes (
+    lexeme_id INTEGER PRIMARY KEY REFERENCES lexemes ON DELETE CASCADE,
+    groupe TEXT, auxiliaire TEXT, participe_passe TEXT,
+    empreinte TEXT UNIQUE
+);
+CREATE TABLE IF NOT EXISTS details_sens (
+    sens_id INTEGER PRIMARY KEY REFERENCES sens ON DELETE CASCADE,
+    niveau_cecr TEXT, transitivite TEXT, usage TEXT, region TEXT,
+    pronominal INTEGER CHECK(pronominal IN (0,1))
+);
+CREATE TABLE IF NOT EXISTS traductions (
+    id INTEGER PRIMARY KEY,
+    sens_id INTEGER NOT NULL REFERENCES sens ON DELETE CASCADE,
+    anglais TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_traductions ON traductions(sens_id);
+CREATE TABLE IF NOT EXISTS expressions (
+    id INTEGER PRIMARY KEY,
+    lexeme_id INTEGER NOT NULL REFERENCES lexemes ON DELETE CASCADE,
+    expression TEXT NOT NULL, definition TEXT NOT NULL, exemple TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_expressions ON expressions(lexeme_id);
+CREATE TABLE IF NOT EXISTS variantes_requetes (
+    requete TEXT NOT NULL REFERENCES entries(word) ON DELETE CASCADE,
+    lexeme_id INTEGER NOT NULL REFERENCES lexemes,
+    PRIMARY KEY(requete,lexeme_id)
+);
+CREATE TABLE IF NOT EXISTS generations (
+    id INTEGER PRIMARY KEY,
+    requete TEXT NOT NULL REFERENCES entries(word),
+    modele TEXT NOT NULL, version_prompt TEXT NOT NULL, reponse_id TEXT,
+    duree_s REAL NOT NULL, cout_usd REAL NOT NULL,
+    tokens_entree INTEGER, tokens_cache INTEGER, tokens_sortie INTEGER, tokens_raisonnement INTEGER,
+    date_creation TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);

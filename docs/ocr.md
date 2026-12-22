@@ -40,7 +40,8 @@ copy under `exports/`. The scan remains visible beneath an invisible text layer.
 The book uses dots of different sizes, italics and small grammatical annotations.
 Some OCR readings combine multiple partners, split an example or attach a
 continuation to the wrong heading. Use page links for verification. The results
-remain separate from generated dictionary senses and vocabulary rankings.
+remain separate from generated dictionary senses. High-confidence partner
+counts provide a capped boost to the automatic vocabulary queue.
 
 ```sql
 SELECT a.lemme, c.construction, c.expression, c.exemple, c.page_pdf

@@ -1,0 +1,337 @@
+"""Card creation and grammar browsing. Sources are optional, cards are self-contained."""
+from html import escape
+import sqlite3
+from PyQt5.QtCore import Qt, QTimer
+from PyQt5.QtGui import QTextCursor
+from PyQt5.QtWidgets import (
+    QComboBox, QCompleter, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel,
+    QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit,
+    QPushButton, QSplitter, QTextBrowser, QVBoxLayout, QWidget,
+)
+
+from study import TYPES
+
+
+def button(label, action):
+    b = QPushButton(label)
+    b.setAutoDefault(False)
+    b.clicked.connect(action)
+    return b
+
+
+def item(view, label, value):
+    entry = QListWidgetItem(label, view)
+    entry.setData(Qt.UserRole, value)
+    return entry
+
+
+def cut(text, start, end):
+    """Slice using Qt UTF-16 offsets, including repeated words and non-BMP text."""
+    raw = text.encode('utf-16-le')
+    left, target, right = (part.decode('utf-16-le') for part in
+                           (raw[:2*start], raw[2*start:2*end], raw[2*end:]))
+    return left + '____' + right, target
+
+
+def selected_card(widget):
+    cursor = widget.textCursor()
+    start = cursor.selectionStart()
+    end = cursor.selectionEnd()
+    cursor.setPosition(start)
+    block = cursor.block()
+    cursor.setPosition(end)
+    endblock = cursor.block()
+    cursor.setPosition(block.position())
+    cursor.setPosition(endblock.position()+endblock.length()-1, QTextCursor.KeepAnchor)
+    text = cursor.selectedText().replace('\u2029', '\n')
+    front, back = cut(text, start-block.position(), end-block.position())
+    def clean(value):
+        return value.split('\xa0', 1)[-1].strip() if '\n' not in value else value
+    return dict(kind=TYPES[0], front=clean(front), back=back, sentence=clean(text))
+
+
+class Editor(QDialog):
+    def __init__(self, app, data, links=(), cid=None):
+        super().__init__(app)
+        self.app, self.cid = app, cid
+        self.setWindowTitle('Modifier la carte' if cid else 'Créer une carte')
+        self.resize(760, 690)
+        layout = QVBoxLayout(self)
+        form = QFormLayout()
+        layout.addLayout(form)
+        self.kind = QComboBox()
+        self.kind.addItems(TYPES)
+        self.kind.setCurrentText(data.get('kind', 'Dialogue'))
+        form.addRow('Format', self.kind)
+        self.fields = {}
+        for key, label, hint, height in [
+            ('context', 'Situation', 'Ex. Au téléphone · reporter un rendez-vous', 0),
+            ('sentence', 'Texte complet', 'Collez une phrase ou un dialogue puis sélectionnez la cible.', 100),
+            ('front', 'Question', 'Situation, réplique ou phrase à trous', 84),
+            ('back', 'Réponse', 'Réponse attendue', 76),
+            ('notes', 'Notes', 'Construction, nuance ou explication personnelle', 66),
+            ('source', 'Source', 'Livre, page, conversation…', 0)]:
+            field = QPlainTextEdit() if height else QLineEdit()
+            if height:
+                field.setFixedHeight(height)
+                field.setPlainText(data.get(key, ''))
+            else:
+                field.setText(data.get(key, ''))
+            if key == 'context':
+                names = [r[0] for r in app.study.db.execute(
+                    "SELECT DISTINCT context FROM cards WHERE context!='' ORDER BY context")]
+                choices = QCompleter(names, field)
+                choices.setCaseSensitivity(Qt.CaseInsensitive)
+                field.setCompleter(choices)
+            field.setPlaceholderText(hint)
+            self.fields[key] = field
+            form.addRow(label, field)
+            if key == 'sentence':
+                form.addRow('', button('Masquer la sélection → question et réponse', self.mask))
+        self.links = QListWidget()
+        self.links.setMaximumHeight(86)
+        for link in links:
+            self.add_link(tuple(link))
+        form.addRow('Liens', self.links)
+        row = QHBoxLayout()
+        self.choices = QComboBox()
+        self.choices.setEditable(True)
+        self.choices.setInsertPolicy(QComboBox.NoInsert)
+        self.choices.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.choices.setMinimumContentsLength(12)
+        self.choices.addItem('Chercher une notion ou un sens…', None)
+        for concept, name in app.concepts.items():
+            self.choices.addItem(name, ('concept', str(concept), name))
+        for sid, lemma, cat, gloss in app.db.execute('''SELECT s.id,l.lemme,l.categorie,s.definition
+                FROM sens s JOIN lexemes l ON s.lexeme_id=l.id ORDER BY l.lemme,s.id'''):
+            label = f'{lemma} ({cat}) · {gloss}'
+            self.choices.addItem(label, ('sens', str(sid), label))
+        self.choices.completer().setFilterMode(Qt.MatchContains)
+        row.addWidget(self.choices, 1)
+        row.addWidget(button('Ajouter', self.link_choice))
+        row.addWidget(button('Retirer', lambda: self.links.takeItem(self.links.currentRow())))
+        form.addRow('', row)
+        controls = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        controls.button(QDialogButtonBox.Save).setText('Enregistrer')
+        controls.button(QDialogButtonBox.Cancel).setText('Annuler')
+        controls.accepted.connect(self.commit)
+        controls.rejected.connect(self.reject)
+        layout.addWidget(controls)
+
+    def mask(self):
+        text = self.fields['sentence']
+        cur = text.textCursor()
+        if not cur.selectedText().strip():
+            QMessageBox.information(self, 'Texte à trous', 'Sélectionnez la réponse dans le texte complet.')
+            return
+        question, answer = cut(text.toPlainText(), cur.selectionStart(), cur.selectionEnd())
+        self.fields['front'].setPlainText(question)
+        self.fields['back'].setPlainText(answer)
+        self.kind.setCurrentText(TYPES[0])
+
+    def link_choice(self):
+        link = self.choices.currentData()
+        if link and self.choices.currentText() == self.choices.itemText(self.choices.currentIndex()):
+            self.add_link(link)
+
+    def add_link(self, link):
+        if not any(self.links.item(i).data(Qt.UserRole)[:2] == link[:2] for i in range(self.links.count())):
+            item(self.links, link[2], link)
+
+    def commit(self):
+        data = {k: w.toPlainText() if isinstance(w, QPlainTextEdit) else w.text()
+                for k, w in self.fields.items()}
+        data['kind'] = self.kind.currentText()
+        links = [self.links.item(i).data(Qt.UserRole) for i in range(self.links.count())]
+        try:
+            self.cid = self.app.study.save(data, links, self.cid)
+        except (ValueError, sqlite3.Error) as error:
+            QMessageBox.warning(self, 'Carte', str(error))
+            return
+        self.accept()
+
+
+class Grammar(QWidget):
+    def __init__(self, app):
+        super().__init__()
+        self.app, self.db = app, app.grammar
+        layout = QVBoxLayout(self)
+        if not self.db:
+            layout.addWidget(QLabel('Placez grammar.db dans sources/ puis relancez le dictionnaire.'))
+            return
+        bar = QHBoxLayout()
+        layout.addLayout(bar)
+        self.concept = QComboBox()
+        self.concept.setMaximumWidth(310)
+        self.concept.addItem('Toutes les notions', None)
+        for cid, name in app.concepts.items():
+            self.concept.addItem(name, cid)
+        self.mode = QComboBox()
+        self.mode.addItems(['Exemples', 'Règles · brouillons', 'Notions'])
+        self.search = QLineEdit(placeholderText='Rechercher dans la grammaire…')
+        self.search.setClearButtonEnabled(True)
+        bar.addWidget(self.mode)
+        bar.addWidget(self.concept)
+        bar.addWidget(self.search, 1)
+        split = QSplitter()
+        self.results = QListWidget()
+        self.text = QTextBrowser()
+        self.text.document().setDocumentMargin(22)
+        self.text.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.text.customContextMenuRequested.connect(lambda pos: app.menu(self.text, pos))
+        split.addWidget(self.results)
+        split.addWidget(self.text)
+        split.setSizes([380, 680])
+        layout.addWidget(split, 1)
+        row = QHBoxLayout()
+        self.info = QLabel()
+        row.addWidget(self.info, 1)
+        self.create = button('Créer une carte', self.suggest)
+        row.addWidget(self.create)
+        layout.addLayout(row)
+        self.results.currentItemChanged.connect(self.display)
+        self.mode.currentIndexChanged.connect(self.refresh)
+        self.concept.currentIndexChanged.connect(self.refresh)
+        self.timer = QTimer(self, singleShot=True, interval=200)
+        self.timer.timeout.connect(self.refresh)
+        self.search.textChanged.connect(lambda: self.timer.start())
+        self.search.returnPressed.connect(self.refresh)
+        self.refresh()
+
+    def refresh(self):
+        self.timer.stop()
+        self.results.clear()
+        self.text.clear()
+        cid = self.concept.currentData()
+        mode = self.mode.currentIndex()
+        sql = [
+            """SELECT id,text FROM examples e WHERE is_correct=1 AND
+               (?1 IS NULL OR id IN (SELECT example_id FROM concept_examples WHERE concept_id=?1)
+               OR topic_id IN (SELECT topic_id FROM topic_concepts WHERE concept_id=?1))
+               AND instr(fold(text),?2)>0 ORDER BY source_id IS NOT NULL,id""",
+            """SELECT id,statement FROM rules WHERE (?1 IS NULL OR id IN
+               (SELECT rule_id FROM rule_concepts WHERE concept_id=?1))
+               AND instr(fold(statement||' '||coalesce(explanation,'')),?2)>0 ORDER BY id""",
+            """SELECT id,name FROM concepts WHERE (?1 IS NULL OR id=?1)
+               AND (instr(fold(name||' '||coalesce(description,'')),?2)>0 OR id IN
+               (SELECT concept_id FROM concept_labels WHERE instr(fold(label),?2)>0)) ORDER BY name"""
+        ][mode]
+        rows = self.db.execute(sql, (cid, self.app.fold(self.search.text().strip()))).fetchall()
+        for rid, value in rows:
+            item(self.results, value[:90], rid)
+        self.create.setEnabled(bool(rows))
+        self.info.setText(f'{len(rows)} résultats · Sélectionnez un passage pour le masquer.')
+        if rows:
+            self.results.setCurrentRow(0)
+        else:
+            self.text.setPlainText('Aucun résultat pour ces critères.')
+
+    def display(self, current):
+        if not current:
+            return
+        rid = current.data(Qt.UserRole)
+        mode = self.mode.currentIndex()
+        entity = ['example', 'rule', 'concept'][mode]
+        self.target = None
+        self.source = f'Grammaire · {entity} {rid}'
+        if mode == 0:
+            self.body, title, topic, printed = self.db.execute('''SELECT e.text,s.short_title,t.title,t.printed_page
+                FROM examples e LEFT JOIN sources s ON e.source_id=s.id LEFT JOIN topics t ON e.topic_id=t.id
+                WHERE e.id=?''', (rid,)).fetchone()
+            page = f'p. {printed}' if printed else None
+            self.source = ' · '.join(filter(None, (title, topic, page, self.source)))
+            self.target = self.db.execute('SELECT start_char,end_char FROM example_spans WHERE example_id=? '
+                                          'AND role="target" ORDER BY id LIMIT 1', (rid,)).fetchone()
+            ids = [r[0] for r in self.db.execute('SELECT concept_id FROM concept_examples WHERE example_id=?', (rid,))]
+        elif mode == 1:
+            statement, explanation = self.db.execute('SELECT statement,explanation FROM rules WHERE id=?', (rid,)).fetchone()
+            self.body = explanation or statement
+            self.source += ' · brouillon'
+            ids = [r[0] for r in self.db.execute('SELECT concept_id FROM rule_concepts WHERE rule_id=?', (rid,))]
+        else:
+            self.body = self.db.execute('SELECT description FROM concepts WHERE id=?', (rid,)).fetchone()[0] or ''
+            definitions = [r[0] for r in self.db.execute(
+                'SELECT text FROM concept_definitions WHERE concept_id=?', (rid,))]
+            self.body = '\n\n'.join(dict.fromkeys(filter(None, [self.body, *definitions])))
+            ids = [rid]
+        self.links = [(entity, str(rid), self.source)] if mode != 2 else []
+        self.links += [('concept', str(i), self.app.concepts[i]) for i in ids if i in self.app.concepts]
+        self.heading = ' · '.join(self.app.concepts[i] for i in ids if i in self.app.concepts)
+        body = escape(self.body)
+        if self.target:
+            a, b = self.target
+            body = escape(self.body[:a]) + '<span style="background:#ffe6a9">' + escape(self.body[a:b]) + '</span>' + escape(self.body[b:])
+        self.text.setHtml(f'<h3>{escape(self.heading)}</h3><p style="font-size:21px">{body.replace(chr(10),"<br>")}</p>'
+                          f'<p style="color:#586975">{escape(self.source)}</p>')
+
+    def suggest(self):
+        if self.text.textCursor().hasSelection():
+            data = selected_card(self.text)
+        elif self.target:
+            a, b = self.target
+            data = dict(kind=TYPES[0], sentence=self.body, front=self.body[:a]+'____'+self.body[b:], back=self.body[a:b])
+        else:
+            data = dict(kind='Grammaire', sentence=self.body, front=self.heading, back=self.body)
+        self.app.edit_card(dict(data, source=self.source), self.links)
+
+
+class Suggestions(QDialog):
+    """Offer dictionary material for editing without creating a deck implicitly."""
+    def __init__(self, app):
+        super().__init__(app)
+        self.app = app
+        self.resize(860, 570)
+        self.setWindowTitle('Expressions et constructions')
+        layout = QVBoxLayout(self)
+        bar = QHBoxLayout()
+        self.category = QComboBox()
+        self.category.addItems(['Expressions', 'Constructions', 'Vocabulaire en contexte'])
+        self.search = QLineEdit(placeholderText='Lemme, expression ou exemple…')
+        self.search.setClearButtonEnabled(True)
+        bar.addWidget(self.category)
+        bar.addWidget(self.search, 1)
+        layout.addLayout(bar)
+        self.results = QListWidget()
+        layout.addWidget(self.results, 1)
+        self.pick = button('Préparer une carte', self.prepare)
+        layout.addWidget(self.pick)
+        self.timer = QTimer(self, interval=150, singleShot=True)
+        self.timer.timeout.connect(self.refresh)
+        self.search.textChanged.connect(lambda: self.timer.start())
+        self.category.currentIndexChanged.connect(self.refresh)
+        self.results.itemDoubleClicked.connect(self.prepare)
+        self.refresh()
+        self.search.setFocus()
+
+    def refresh(self):
+        self.timer.stop()
+        self.results.clear()
+        sql = [
+            """SELECT l.lemme,l.id,e.expression,e.exemple,e.definition FROM expressions e
+               JOIN lexemes l ON l.id=e.lexeme_id ORDER BY l.lemme,e.id""",
+            """SELECT l.lemme,s.id,c.construction,c.exemple,s.definition FROM constructions c
+               JOIN sens s ON c.sens_id=s.id JOIN lexemes l ON s.lexeme_id=l.id ORDER BY l.lemme,c.id""",
+            """SELECT l.lemme,s.id,l.categorie,s.exemple,s.definition FROM sens s JOIN lexemes l
+               ON l.id=s.lexeme_id LEFT JOIN frequencies f ON f.word=l.lemme
+               ORDER BY s.numero,coalesce(f.rank,999999),l.lemme"""
+        ][self.category.currentIndex()]
+        key = self.app.fold(self.search.text().strip())
+        for row in self.app.db.execute(sql):
+            lemma, _, pattern, example, _ = row
+            label = f'{lemma} · {pattern}\n{example}'
+            if not key or key in self.app.fold(label):
+                item(self.results, label, row)
+        self.pick.setEnabled(bool(self.results.count()))
+        if self.results.count():
+            self.results.setCurrentRow(0)
+
+    def prepare(self, *_):
+        mode = self.category.currentIndex()
+        lemma, ref, pattern, example, gloss = self.results.currentItem().data(Qt.UserRole)
+        entity = 'lexeme' if mode == 0 else 'sens'
+        links = [(entity, str(ref), f'{lemma} · {pattern}')]
+        kind = ['Expression','Construction','Vocabulaire'][mode]
+        data = dict(kind=kind, sentence=example, front=example, back=gloss,
+                    source='Dictionnaire · '+lemma, notes=pattern if mode != 2 else lemma)
+        if self.app.edit_card(data, links):
+            self.accept()

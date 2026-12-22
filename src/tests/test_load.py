@@ -39,7 +39,7 @@ class Loader(unittest.TestCase):
 
     @patch('load.OpenAI')
     def test_resume(self, client):
-        api = client.return_value.responses
+        api = client.return_value.__enter__.return_value.responses
         api.input_tokens.count.return_value.input_tokens = 1000
         usage = NS(input_tokens=1000, output_tokens=100, total_tokens=1100,
                    input_tokens_details=None, output_tokens_details=None)
@@ -73,3 +73,13 @@ class Loader(unittest.TestCase):
                             [(f'avoir {i}',) for i in range(10)])
         self.assertEqual(load.pending(self.db, [], 4), ['avoir','être','le','de'])
         self.assertEqual(load.pending(self.db, ['de'], 1), ['de'])
+
+    def test_robert_support(self):
+        self.db.execute("UPDATE load_priority SET content_frequency=80 WHERE word='être'")
+        self.db.execute("INSERT INTO pages_robert VALUES (1,'test','mock')")
+        self.db.execute("INSERT INTO articles_robert VALUES (1,'être','test',1)")
+        self.db.executemany("INSERT INTO collocations_robert VALUES (NULL,1,1,'VERBE',?,NULL,?)",
+                            [(str(i), 89) for i in range(100, 200)])
+        self.assertEqual(load.pending(self.db, [], 1), ['de'])
+        self.db.execute('UPDATE collocations_robert SET confiance=95')
+        self.assertEqual(load.pending(self.db, [], 1), ['être'])

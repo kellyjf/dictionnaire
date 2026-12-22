@@ -18,7 +18,9 @@ Each command below can incur API charges.
 
 ```sh
 python src/load.py --budget 1 --verbose faire prendre permettre
-python src/load.py --budget 5 --count 100 --verbose
+python src/load.py --budget 5 --count 100 --workers 4 --verbose
+# Add the new fields to five previously loaded queries
+python src/load.py --enrich --budget 0.10 --count 5 --verbose
 ```
 
 See [Loader and database](docs/loader.md) for ranking, budget rules and SQL examples.
@@ -29,7 +31,8 @@ Run offline tests with `PYTHONPATH=src python -m unittest discover -s src/tests`
 Run `python src/gui.py` in the activated environment. Browsing is offline.
 Search by spelling, lemma or recorded inflection. Accents are optional.
 Press Return or click a suggestion. Select a sense to see its relations,
-examples, constructions and collocations. Click a related term to follow it.
+examples, constructions and collocations. Enriched entries also show English
+translations, estimated CEFR levels, grammar, usage notes and idioms. Click a related term to follow it.
 Use **Retour** to return to the previous sense and **Actualiser** after CLI loads.
 
 Words in the frequency list and related terms marked **à charger** can be
@@ -49,3 +52,16 @@ or a partner word, clear the search to browse everything, and click a PDF
 page to compare the OCR with the scan. This works without paid lookups.
 
 See [Import and searchable PDF](docs/ocr.md) to rebuild the local data.
+
+## Grammar and flashcards
+
+Launch `python src/gui.py` and choose **Mes cartes → Ajouter 10 dialogues**
+to try the optional starter set. Choose **Apprendre ce filtre** to begin.
+For a card from your reading, paste the passage under **Nouvelle carte**,
+select your target and choose **Masquer la sélection**.
+
+The application opens `sources/grammar.db` read-only when present. Cards,
+reviews and settings live in `data/apprentissage.db`. Back up this file
+when the app is closed. No API calls are required to study.
+
+[Creating cards, grammar links and review settings](docs/study.md)
