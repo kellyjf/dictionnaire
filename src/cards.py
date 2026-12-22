@@ -6,10 +6,11 @@ from PyQt5.QtGui import QTextCursor
 from PyQt5.QtWidgets import (
     QComboBox, QCompleter, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel,
     QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit,
-    QPushButton, QSplitter, QTextBrowser, QVBoxLayout, QWidget,
+    QPushButton, QScrollArea, QSplitter, QTextBrowser, QVBoxLayout, QWidget,
 )
 
 from study import TYPES
+from card_media import Attachment, SLOTS
 
 
 def button(label, action):
@@ -57,8 +58,13 @@ class Editor(QDialog):
         self.setWindowTitle('Modifier la carte' if cid else 'Créer une carte')
         self.resize(760, 690)
         layout = QVBoxLayout(self)
-        form = QFormLayout()
-        layout.addLayout(form)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        layout.addWidget(scroll)
+        content = QWidget()
+        scroll.setWidget(content)
+        form = QFormLayout(content)
+        self.finished.connect(app.silence)
         self.kind = QComboBox()
         self.kind.addItems(TYPES)
         self.kind.setCurrentText(data.get('kind', 'Dialogue'))
@@ -88,6 +94,9 @@ class Editor(QDialog):
             form.addRow(label, field)
             if key == 'sentence':
                 form.addRow('', button('Masquer la sélection → question et réponse', self.mask))
+        self.files = app.study.media(cid)
+        for slot, label in SLOTS.items():
+            form.addRow(label, Attachment(self, slot))
         self.links = QListWidget()
         self.links.setMaximumHeight(86)
         for link in links:
@@ -144,7 +153,7 @@ class Editor(QDialog):
         data['kind'] = self.kind.currentText()
         links = [self.links.item(i).data(Qt.UserRole) for i in range(self.links.count())]
         try:
-            self.cid = self.app.study.save(data, links, self.cid)
+            self.cid = self.app.study.save(data, links, self.cid, self.files)
         except (ValueError, sqlite3.Error) as error:
             QMessageBox.warning(self, 'Carte', str(error))
             return
@@ -187,6 +196,8 @@ class Grammar(QWidget):
         self.info = QLabel()
         row.addWidget(self.info, 1)
         self.create = button('Créer une carte', self.suggest)
+        self.flag = button('☆ Marquer comme carte', lambda: self.suggest(flag=True))
+        row.addWidget(self.flag)
         row.addWidget(self.create)
         layout.addLayout(row)
         self.results.currentItemChanged.connect(self.display)
@@ -219,6 +230,7 @@ class Grammar(QWidget):
         rows = self.db.execute(sql, (cid, self.app.fold(self.search.text().strip()))).fetchall()
         for rid, value in rows:
             item(self.results, value[:90], rid)
+        self.flag.setVisible(bool(rows) and self.mode.currentIndex()==0)
         self.create.setEnabled(bool(rows))
         self.info.setText(f'{len(rows)} résultats · Sélectionnez un passage pour le masquer.')
         if rows:
@@ -264,7 +276,14 @@ class Grammar(QWidget):
         self.text.setHtml(f'<h3>{escape(self.heading)}</h3><p style="font-size:21px">{body.replace(chr(10),"<br>")}</p>'
                           f'<p style="color:#586975">{escape(self.source)}</p>')
 
-    def suggest(self):
+        if mode == 0:
+            self.marked(self.app.flagged(self.links[0]))
+
+    def marked(self, saved):
+        self.flag.setEnabled(not saved)
+        self.flag.setText('★ Dans mes cartes' if saved else '☆ Marquer comme carte')
+
+    def suggest(self, checked=False, flag=False):
         if self.text.textCursor().hasSelection():
             data = selected_card(self.text)
         elif self.target:
@@ -272,7 +291,12 @@ class Grammar(QWidget):
             data = dict(kind=TYPES[0], sentence=self.body, front=self.body[:a]+'____'+self.body[b:], back=self.body[a:b])
         else:
             data = dict(kind='Grammaire', sentence=self.body, front=self.heading, back=self.body)
-        self.app.edit_card(dict(data, source=self.source), self.links)
+        data['source'] = self.source
+        if flag:
+            data['front'] = data['front'] or 'Expliquez cet exemple · '+self.body
+            self.marked(self.app.flag_card(data,self.links))
+        else:
+            self.app.edit_card(data,self.links)
 
 
 class Suggestions(QDialog):

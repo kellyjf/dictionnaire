@@ -1,10 +1,12 @@
 """Browse OCR readings independently of generated dictionary senses."""
 from html import escape
 import hashlib
+from collections import defaultdict
+from reference import PageView
 from PyQt5.QtCore import Qt, QTimer
-from PyQt5.QtGui import QImage, QPixmap, QColor
-from PyQt5.QtWidgets import (QDialog, QHBoxLayout, QLabel, QLineEdit,
-    QListWidget, QListWidgetItem, QMessageBox, QPushButton, QScrollArea,
+from PyQt5.QtGui import QColor
+from PyQt5.QtWidgets import (QComboBox, QHBoxLayout, QLabel, QLineEdit,
+    QMessageBox, QPushButton,
     QSplitter, QTextBrowser, QVBoxLayout, QWidget, QTableWidget, QTableWidgetItem,
     QAbstractItemView, QHeaderView)
 
@@ -22,11 +24,11 @@ def matches(db, query):
 
 class Combinations(QWidget):
     def __init__(self, parent, term, fold):
-        super().__init__(parent)
+        super().__init__(parent, Qt.Window)
         self.app = parent
         self.db, self.fold = parent.db, fold
         self.setWindowTitle('Le Robert · Dictionnaire des combinaisons de mots')
-        self.resize(1020, 720)
+        self.resize(1340, 800)
         layout = QVBoxLayout(self)
         bar = QHBoxLayout()
         self.search = QLineEdit(placeholderText='Rechercher un nom ou un mot associé…')
@@ -39,10 +41,33 @@ class Combinations(QWidget):
         self.info = QLabel()
         layout.addWidget(self.info)
         split = QSplitter()
-        self.items = QListWidget()
+        self.items = QTableWidget(0, 2)
+        self.items.setHorizontalHeaderLabels(['Mot', 'Fréq.'])
+        self.items.horizontalHeaderItem(1).setToolTip('Fréquence par million · livres et films')
+        self.items.setColumnWidth(1, 73)
+        self.items.setStyleSheet('QTableWidget::item {padding:2px 4px}')
+        rows = self.items.verticalHeader()
+        rows.setDefaultSectionSize(rows.defaultSectionSize()+4)
+        self.items.verticalHeader().hide()
+        self.items.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.items.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.items.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        index = self.items.horizontalHeader()
+        index.setSectionResizeMode(0, QHeaderView.Stretch)
+        index.setSortIndicatorShown(True)
+        index.setSortIndicator(1, Qt.DescendingOrder)
+        index.setSectionsClickable(True)
+        index.sectionClicked.connect(lambda: self.filter(self.article if self.items.rowCount() else None))
+        self.items.cellClicked.connect(lambda row, col: self.open_word() if col == 0 else None)
         pane = QSplitter(Qt.Vertical)
+        self.variants = QComboBox()
+        self.variants.setMaximumWidth(380)
+        self.variants.setToolTip('Articles pour ce mot')
+        self.variants.currentIndexChanged.connect(self.show_article)
+        bar.insertWidget(1, self.variants)
+        self.variants.hide()
         self.table = QTableWidget(0, 5)
-        self.table.setHorizontalHeaderLabels(['Mot associé', 'Par million', 'Construction', 'Exemple', 'PDF'])
+        self.table.setHorizontalHeaderLabels(['Associé', 'Fréq.', 'Forme', 'Exemple', 'PDF'])
         self.table.horizontalHeaderItem(1).setToolTip(
             'Fréquence du mot associé seul, moyenne des livres et des films par million de mots.')
         self.table.verticalHeader().hide()
@@ -51,12 +76,13 @@ class Combinations(QWidget):
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.table.setShowGrid(False)
-        self.table.setStyleSheet('QTableWidget::item {padding:5px;border-bottom:1px solid #e6eeed}')
+        self.table.setStyleSheet('QTableWidget::item {padding:7px;border-bottom:1px solid #e6eeed}')
         header = self.table.horizontalHeader()
         for col in (0, 2, 3):
             header.setSectionResizeMode(col, QHeaderView.Stretch)
         for col in (1, 4):
             header.setSectionResizeMode(col, QHeaderView.ResizeToContents)
+        header.setMinimumSectionSize(65)
         header.setSectionsClickable(True)
         header.setSortIndicatorShown(True)
         self.sort_col, self.descending = 1, True
@@ -80,13 +106,21 @@ class Combinations(QWidget):
         pane.addWidget(self.text)
         pane.setSizes([530, 150])
         split.addWidget(pane)
-        split.setSizes([270, 730])
+        self.pdf = PageView()
+        split.addWidget(self.pdf)
+        close = QPushButton('Fermer le PDF')
+        close.clicked.connect(self.pdf.hide)
+        self.pdf.layout().addWidget(close)
+        split.setSizes([244, 616, 480])
+        split.setStretchFactor(1, 1)
+        split.setStretchFactor(2, 1)
+        self.pdf.hide()
         layout.addWidget(split, 1)
         layout.addWidget(QLabel('OCR non vérifié · Par million : fréquence du mot associé seul (livres et films) · — : fréquence inconnue'))
         self.articles = [(i, name, fold(name), page, freq) for i, name, page, freq in self.db.execute(
             'SELECT a.id,a.lemme,a.page_pdf,f.frequency FROM articles_robert a '
             'LEFT JOIN frequencies f ON f.word=a.lemme ORDER BY a.id')]
-        self.items.currentItemChanged.connect(self.display)
+        self.items.currentCellChanged.connect(self.display)
         self.timer = QTimer(self, singleShot=True, interval=180)
         self.timer.timeout.connect(self.filter)
         self.search.setText(term)
@@ -97,40 +131,76 @@ class Combinations(QWidget):
         self.search.selectAll()
         self.search.setFocus()
 
-    def filter(self):
+    def filter(self, selected=None):
         self.timer.stop()
-        self.items.clear()
+        self.items.setRowCount(0)
+        self.article = None
         self.rows = []
         self.table.setRowCount(0)
         self.text.clear()
         query = self.search.text().strip()
         key = self.fold(query)
         related = matches(self.db, query)
-        candidates = []
+        self.variants.hide()
+        self.groups = defaultdict(list)
         for i, name, norm, page, freq in self.articles:
             if norm.startswith(key) or i in related:
                 order = 0 if norm == key else 1 if i in related else 2
-                candidates.append((order, freq is None, -(freq or 0), norm, i, name, page))
-        for order, _, _, _, i, name, page in sorted(candidates):
-            label = f'{name}   ·   p. {page}' + ('   ↗' if order == 1 else '')
-            item = QListWidgetItem(label, self.items)
+                self.groups[name].append((order, freq is None, -(freq or 0), norm, i, name, page))
+        candidates = []
+        for group in self.groups.values():
+            candidates.append(min(group, key=lambda c: (c[4] != selected, c[0])))
+        header = self.items.horizontalHeader()
+        desc = header.sortIndicatorOrder() == Qt.DescendingOrder
+        candidates.sort(key=lambda c: c[3], reverse=desc and not header.sortIndicatorSection())
+        if header.sortIndicatorSection():
+            candidates.sort(key=lambda c: (c[1], c[2] if desc else -c[2]))
+        self.items.setRowCount(len(candidates))
+        focus = 0
+        for r, (order, missing, neg, _, i, name, page) in enumerate(candidates):
+            if i == selected or (selected is None and order < candidates[focus][0]):
+                focus = r
+            item = QTableWidgetItem(name)
+            item.setToolTip(f'Dictionnaire · PDF {page}')
+            item.setForeground(QColor('#14675f'))
+            font = item.font()
+            font.setUnderline(True)
+            item.setFont(font)
             item.setData(Qt.UserRole, (i, name))
-        self.info.setText(f'{len(candidates)} articles · ↗ mot associé · Effacez la recherche pour tout parcourir')
+            self.items.setItem(r, 0, item)
+            freq = QTableWidgetItem('—' if missing else f'{-neg:.0f}')
+            freq.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            self.items.setItem(r, 1, freq)
+        self.info.setText(f'{len(candidates)} mots · Mot pour ouvrir le dictionnaire · Fréquence pour lire l’article · Page pour voir le PDF')
         self.open_button.setEnabled(bool(candidates))
         if candidates:
-            self.items.setCurrentRow(0)
+            self.items.setCurrentCell(focus, 1)
         elif not self.articles:
             self.text.setPlainText('Pour importer le dictionnaire, exécutez python src/ocr.py.')
         else:
             self.text.setPlainText('Aucun résultat. Essayez une autre forme du mot.')
 
-    def display(self, item):
-        if not item:
+    def display(self, row, col, previous, old_col):
+        if row < 0 or row == previous:
             return
-        article, name = item.data(Qt.UserRole)
-        title, page = self.db.execute('SELECT entete,page_pdf FROM articles_robert WHERE id=?',
-                                      (article,)).fetchone()
-        gloss = title[title.index('('):] if '(' in title and '+' not in title else ''
+        selected, name = self.items.item(row, 0).data(Qt.UserRole)
+        self.variants.blockSignals(True)
+        self.variants.clear()
+        for index, variant in enumerate(self.groups[name], 1):
+            article, page = variant[4], variant[6]
+            title, = self.db.execute('SELECT entete FROM articles_robert WHERE id=?', (article,)).fetchone()
+            gloss = title[title.index('('):] if '(' in title and '+' not in title else ''
+            self.variants.addItem(f'{index} · {name} {gloss} · PDF {page}', (article, name, gloss, page))
+            self.variants.setItemData(index-1, title, Qt.ToolTipRole)
+            if article == selected:
+                self.variants.setCurrentIndex(index-1)
+        self.variants.blockSignals(False)
+        self.variants.setVisible(self.variants.count() > 1)
+        self.show_article()
+
+    def show_article(self):
+        article, name, gloss, page = self.variants.currentData()
+        self.items.item(self.items.currentRow(), 0).setData(Qt.UserRole, (article,name))
         self.article = article
         self.source = f'Le Robert · {name} · PDF {page}'
         self.heading = f'{escape(name)} {escape(gloss)}'
@@ -150,8 +220,7 @@ class Combinations(QWidget):
 
     def fill(self, selected=None):
         col = self.sort_col
-        alpha = lambda r: (self.fold(r[0]), self.fold(r[2]), r[5])
-        self.rows.sort(key=alpha)
+        self.rows.sort(key=lambda r: (self.fold(r[0]), self.fold(r[2]), r[5]))
         known = [r for r in self.rows if r[col] is not None]
         missing = [r for r in self.rows if r[col] is None]
         known.sort(key=lambda r: r[col] if col in (1,4) else self.fold(r[col]),
@@ -165,13 +234,13 @@ class Combinations(QWidget):
             match = bool(query and query in self.fold(word))
             if rid == selected or (selected is None and focus is None and match):
                 focus = i
-            value = '—' if freq is None else f'{freq:.3f}'.replace('.', ',')
+            value = '—' if freq is None else f'{freq:.0f}'
             for j, label in enumerate((word, value, pattern, example or '', str(page))):
                 cell = QTableWidgetItem(label)
                 cell.setToolTip(label)
                 if j == 1:
                     cell.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
-                if j == 4:
+                if j in (0, 4):
                     cell.setForeground(QColor('#14675f'))
                     font = cell.font()
                     font.setUnderline(True)
@@ -193,13 +262,15 @@ class Combinations(QWidget):
         if not 0 <= row < len(self.rows):
             return
         word, _, pattern, example, page, _ = self.rows[row]
-        self.source = f'Le Robert · {self.items.currentItem().data(Qt.UserRole)[1]} · PDF {page}'
+        self.source = f'Le Robert · {self.items.item(self.items.currentRow(), 0).data(Qt.UserRole)[1]} · PDF {page}'
         self.text.setHtml(f'<b>{self.heading}</b> · <a href="{page}">PDF {page}</a>'
                           f'<p>{escape(pattern)} · <b>{escape(word)}</b></p>'
                           + (f'<p>{escape(example)}</p>' if example else ''))
 
     def click_cell(self, row, col):
-        if col == 4:
+        if col == 0:
+            self.app.lookup_word(self.rows[row][0])
+        elif col == 4:
             self.source_page(self.rows[row][4])
 
     def cell_menu(self, pos):
@@ -209,31 +280,17 @@ class Combinations(QWidget):
             self.app.menu(self.table, pos)
 
     def open_word(self):
-        name = self.items.currentItem().data(Qt.UserRole)[1]
-        self.app.tabs.setCurrentIndex(0)
-        self.app.follow(name)
+        name = self.items.item(self.items.currentRow(), 0).data(Qt.UserRole)[1]
+        self.app.lookup_word(name)
 
     def source_page(self, number):
         from ocr import PDF
-        import pymupdf
         try:
             digest = self.db.execute('SELECT sha256_pdf FROM pages_robert WHERE page_pdf=?',
                                      (number,)).fetchone()[0]
-            if hashlib.sha256(PDF.read_bytes()).hexdigest() != digest:
+            if self.pdf.path != PDF and hashlib.sha256(PDF.read_bytes()).hexdigest() != digest:
                 raise ValueError('Le PDF ne correspond pas à la source importée.')
-            with pymupdf.open(PDF) as doc:
-                pix = doc[number-1].get_pixmap(matrix=pymupdf.Matrix(1.8, 1.8))
-                image = QImage(pix.samples, pix.width, pix.height, pix.stride, QImage.Format_RGB888).copy()
+            self.pdf.show()
+            self.pdf.open(PDF, number)
         except (OSError, ValueError, RuntimeError) as exc:
             QMessageBox.warning(self, 'Source PDF', str(exc))
-            return
-        dialog = QDialog(self)
-        dialog.setWindowTitle(f'Le Robert · PDF {number}')
-        scroll = QScrollArea()
-        label = QLabel()
-        label.setPixmap(QPixmap.fromImage(image))
-        scroll.setWidget(label)
-        QVBoxLayout(dialog).addWidget(scroll)
-        dialog.resize(1120, 820)
-        dialog.exec_()
-        dialog.deleteLater()

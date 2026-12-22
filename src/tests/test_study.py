@@ -134,6 +134,46 @@ class StudyGUI(unittest.TestCase):
         w.learning.revert()
         self.assertEqual(w.study.get(1)['streak'], 3)
 
+    def test_card_picture_and_separate_audio(self):
+        from card_media import Attachment
+        from PyQt5.QtGui import QImage
+        from PyQt5.QtCore import QBuffer, QIODevice
+        buf = QBuffer()
+        buf.open(QIODevice.WriteOnly)
+        image = QImage(40, 30, QImage.Format_RGB32)
+        image.fill(Qt.red)
+        image.save(buf, 'PNG')
+        files = dict(picture=('red.png',bytes(buf.data())),
+                     front=('clue.wav',b'first'),back=('answer.wav',b'second'))
+        w = self.w
+        editor = Editor(w, dict(kind='Libre', back='rouge'))
+        for control in editor.findChildren(Attachment):
+            control.update_file(files[control.slot])
+        editor.commit()
+        self.assertEqual(w.study.media(editor.cid),files)
+        w.study.configure(dict(audio=1,answer_audio=1))
+        w.tabs.setCurrentWidget(w.learning)
+        with patch.object(w, 'play_clip') as play:
+            w.learning.begin()
+            play.assert_called_once_with(files['front'])
+            self.assertIn('card:picture',w.learning.text.toHtml())
+            self.assertNotIn('rouge',w.learning.text.toPlainText())
+            w.learning.flip()
+            play.assert_called_with(files['back'])
+            self.assertIn('rouge',w.learning.text.toPlainText())
+            w.learning.grade(True)
+        card = dict(w.study.get(editor.cid))
+        edit = Editor(w,card,cid=editor.cid)
+        for control in edit.findChildren(Attachment):
+            if control.slot != 'picture':
+                control.clear.click()
+        edit.commit()
+        self.assertEqual(w.study.media(editor.cid),{'picture':files['picture']})
+        self.assertEqual(dict(w.study.get(editor.cid)),card)
+        with self.assertRaises(ValueError):
+            w.study.save(card,cid=editor.cid,media={})
+        self.assertEqual(w.study.media(editor.cid),{'picture':files['picture']})
+
     def test_dialogues_and_filter(self):
         w = self.w
         w.tabs.setCurrentWidget(w.library)
@@ -158,5 +198,9 @@ class StudyGUI(unittest.TestCase):
             data, links = save.call_args.args
             self.assertEqual(data['back'], 'en')
             self.assertTrue(any(link[1] == '37' for link in links))
+        w.grammar_page.flag.click()
+        w.grammar_page.suggest(flag=True)
+        self.assertEqual(w.study.db.execute('SELECT count(*) FROM cards').fetchone()[0],1)
+        self.assertFalse(w.grammar_page.flag.isEnabled())
         with self.assertRaises(sqlite3.OperationalError):
             w.grammar.execute('CREATE TABLE prohibited(x)')

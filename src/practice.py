@@ -7,7 +7,9 @@ from PyQt5.QtWidgets import (QCheckBox, QComboBox, QFormLayout, QHBoxLayout,
     QLabel, QLineEdit, QListWidget, QSpinBox, QSplitter, QTextBrowser,
     QVBoxLayout, QWidget)
 
+from card_media import display
 from cards import button, item, Suggestions
+from speech import VOICE_KEY, voices
 from study import TYPES
 from dialogues import add_dialogues
 
@@ -39,7 +41,7 @@ def render(card, links, answer):
             html += f"<p style='font-size:18px'>{rich(card['sentence'])}</p>"
         html += f"<p>{rich(card['notes'])}</p>"
         for entity, ref, label in links:
-            if entity in ('sens', 'concept', 'rule', 'example', 'lexeme', 'robert'):
+            if entity in ('sens', 'concept', 'rule', 'example', 'lexeme', 'robert', 'question', 'exemple'):
                 html += f'<p><a href="{entity}/{int(ref)}">{rich(label)}</a></p>'
         html += f"<p style='color:#647883'>{rich(card['source'])}</p>"
     return html
@@ -75,6 +77,11 @@ class Library(QWidget):
         buttons.addWidget(self.count, 1)
         self.starter = button('Ajouter 10 dialogues', self.demo)
         buttons.addWidget(self.starter)
+        self.clips = {}
+        for slot, label in [('front','▶ Question'), ('back','▶ Réponse')]:
+            play = button(label, lambda checked=False, s=slot: app.play_clip(self.files[s]))
+            self.clips[slot] = play
+            buttons.addWidget(play)
         self.change = button('Modifier', self.edit)
         self.pause = button('Suspendre', self.toggle)
         self.known = button('Déjà acquise', self.skip)
@@ -108,7 +115,7 @@ class Library(QWidget):
                 current = self.cards.count()
             if status == 'Nouvelle':
                 self.available.append(c['id'])
-            item(self.cards, f"{status} · {c['kind']}\n{c['front'][:75]}", c['id'])
+            item(self.cards, f"{status} · {c['kind']}\n{(c['front'] or c['context'] or 'Carte multimédia')[:75]}", c['id'])
         count = self.cards.count()
         self.count.setText(f'Cartes : {count} · Nouvelles : {len(self.available)}')
         self.starter.setVisible(not self.store.db.execute(
@@ -132,6 +139,9 @@ class Library(QWidget):
                     '<p><b>Nouvelle carte</b> pour coller un passage de votre lecture et masquer la réponse.</p>')
 
     def show_card(self, current):
+        self.files = self.store.media(current.data(Qt.UserRole)) if current else {}
+        for slot, play in self.clips.items():
+            play.setVisible(slot in self.files)
         for b in (self.change, self.pause, self.known):
             b.setEnabled(bool(current))
         if current:
@@ -140,7 +150,7 @@ class Library(QWidget):
             self.pause.setText('Reprendre' if card['suspended'] else 'Suspendre')
             self.known.setEnabled(card['phase'] != 'active' and not card['suspended'])
             due = f"<p>Prochaine révision · {stamp(card['due'])}</p>" if card['due'] else ''
-            self.detail.setHtml(render(card, self.store.links(self.cid), True)+due)
+            display(self.detail, render(card, self.store.links(self.cid), True)+due, self.files)
 
     def demo(self):
         add_dialogues(self.store, self.app.db, self.app.concepts)
@@ -267,7 +277,10 @@ class Practice(QWidget):
             n = self.store.db.execute("SELECT count(*) FROM cards WHERE phase='active' AND suspended=0 AND due<=? AND (?2 IS NULL OR context=?2)",
                                       (time.time(), context)).fetchone()[0]
             self.info.setText(f"{n} à réviser   |   Intervalle : {c['hours']:.1f} h")
-        self.text.setHtml(render(c, [], False))
+        self.files = self.store.media(c['id'])
+        display(self.text, render(c, [], False), self.files)
+        self.play.setVisible(bool(c['front'] or 'front' in self.files))
+        self.play.setText('▶ Question · P' if 'front' in self.files else 'Écouter · P')
         self.started = time.monotonic()
         if self.store.config['audio']:
             self.listen()
@@ -276,13 +289,24 @@ class Practice(QWidget):
         if self.card and not self.shown:
             self.shown = True
             self.seconds = time.monotonic()-self.started
-            self.text.setHtml(render(self.card, self.store.links(self.card['id']), True))
+            self.app.silence()
+            display(self.text, render(self.card, self.store.links(self.card['id']), True), self.files)
+            self.play.show()
+            self.play.setText('▶ Réponse · P' if 'back' in self.files else 'Écouter · P')
+            if self.store.config['answer_audio']:
+                self.listen()
             self.yes.show()
             self.no.show()
             self.reveal.hide()
 
     def listen(self):
         if self.card:
+            slot = 'back' if self.shown else 'front'
+            if slot in self.files:
+                self.app.play_clip(self.files[slot])
+                return
+            if not self.card[slot]:
+                return
             self.app.speak((self.card['sentence'] or self.card['back']) if self.shown else
                            self.card['front'].replace('____', ' … '))
 
@@ -302,7 +326,7 @@ class Practice(QWidget):
 
 
 class Preferences(QWidget):
-    def __init__(self, store):
+    def __init__(self, store, speak):
         super().__init__()
         self.store = store
         self.inputs = {}
@@ -312,8 +336,9 @@ class Preferences(QWidget):
         for key, title in [('batch','Cartes par lot'), ('streak','Réussites consécutives'),
                            ('initial','Intervalle initial (h)'), ('minimum','Minimum (h)'),
                            ('maximum','Maximum (h)'), ('increase','Hausse (%)'), ('decrease','Baisse (%)'),
-                           ('shuffle','Mélanger à chaque tour'), ('audio','Lire la question automatiquement')]:
-            if key in ('shuffle','audio'):
+                           ('shuffle','Mélanger à chaque tour'), ('audio','Lire la question automatiquement'),
+                           ('answer_audio','Lire la réponse automatiquement')]:
+            if key in ('shuffle','audio','answer_audio'):
                 control = QCheckBox()
                 control.setChecked(bool(store.config[key]))
             else:
@@ -322,13 +347,25 @@ class Preferences(QWidget):
                 control.setValue(store.config[key])
             self.inputs[key] = control
             layout.addRow(title, control)
+        self.voice = QComboBox()
+        for key, label in voices().items():
+            self.voice.addItem(label, key)
+        self.voice.setCurrentIndex(max(0, self.voice.findData(store.config.get(VOICE_KEY))))
+        preview = button('Essayer la voix', lambda: speak(
+            'Bonjour ! Est-ce que tu as pensé à réserver ? Oui, j’y ai pensé ce matin.',
+            self.voice.currentData()))
+        preview.setEnabled(self.voice.count() > 0)
+        layout.addRow(preview, self.voice)
         self.message = QLabel()
         layout.addRow(button('Enregistrer', self.apply), self.message)
 
     def apply(self):
         try:
-            self.store.configure({k: int(w.isChecked()) if isinstance(w,QCheckBox) else w.value()
-                                  for k,w in self.inputs.items()})
+            values = {k: int(w.isChecked()) if isinstance(w,QCheckBox) else w.value()
+                      for k,w in self.inputs.items()}
+            if self.voice.currentData():
+                values[VOICE_KEY] = self.voice.currentData()
+            self.store.configure(values)
         except ValueError as error:
             self.message.setText(str(error))
             return

@@ -73,3 +73,51 @@ cartes et restent disponibles en l’absence de la source. Les liens reposent
 sur les identifiants locaux. Si vous remplacez une source par une autre édition
 ou reconstruisez une base, vérifiez les liens. Fermez l’application avant de
 copier les bases pour les sauvegarder.
+
+## Images et enregistrements
+
+Dans **Mes cartes**, créez ou modifiez une carte. Choisissez une image pour
+la question et, si vous le souhaitez, un enregistrement pour chaque face.
+Une image ou un son peut remplacer le texte de la question. Un son peut aussi
+remplacer le texte de la réponse. **Retirer** prend effet à l’enregistrement.
+Les fichiers sont copiés dans `data/apprentissage.db`.
+
+**P** joue l’enregistrement de la face visible ou lit le texte avec la voix
+choisie. **Paramètres** permet d’activer séparément la lecture automatique
+de la question et de la réponse. Pour les enregistrements, privilégiez WAV
+ou MP3. macOS utilise `afplay`, Ubuntu utilise `ffplay` du paquet `ffmpeg`
+ou `aplay` pour WAV.
+
+Dans le dictionnaire, un clic droit sur une ligne permet de marquer le sens
+ou son exemple comme carte. Dans **Grammaire → Exemples et règles**, utilisez
+l’étoile pour enregistrer directement un exemple ou **Créer une carte** pour
+modifier la proposition.
+
+### Trouver ou générer une image
+
+Dans **Image · question → Choisir…**, sélectionnez **Google Images**.
+Vérifiez les mots à chercher avant d’ouvrir le navigateur. Sur l’image
+souhaitée, utilisez **Copier l’image**, puis revenez dans **Choisir… → Coller
+l’image**. Si le navigateur ne propose que le lien, enregistrez le fichier
+puis sélectionnez **Fichier…**. Utilisez **Aperçu** pour vérifier le résultat.
+
+**Indice visuel avec OpenAI** propose une scène à partir de la question,
+de la réponse et de la phrase. Modifiez la consigne avant de la transmettre.
+
+### Choisir une voix
+
+Chaque face peut utiliser la **Voix du système** réglée dans **Paramètres**,
+un fichier ou **Voix OpenAI**. La voix système suit les modifications du texte.
+Pour OpenAI, vérifiez le texte à lire et choisissez une voix. Le verso propose
+la phrase complète si elle existe. Écoutez le résultat avec **▶**. Après
+modification du texte, générez un nouvel enregistrement si nécessaire.
+
+**Générer avec OpenAI · payant** envoie le texte affiché et déclenche une
+facturation, même si vous annulez ensuite la modification de la carte.
+**Enregistrer** conserve l’image ou le son dans la base locale. La révision
+ne déclenche aucun appel réseau. Les voix OpenAI sont synthétiques.
+
+La génération utilise `OPENAI_API_KEY`, le modèle d’image `gpt-image-2.5-flare`
+et le modèle vocal Realtime `gpt-realtime-2.1-mini`. Les variables
+`OPENAI_IMAGE_MODEL` et `OPENAI_TTS_MODEL` permettent de choisir des modèles
+compatibles avec les mêmes API.

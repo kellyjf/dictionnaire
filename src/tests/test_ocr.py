@@ -53,7 +53,7 @@ class ImportTests(unittest.TestCase):
         window = Dictionary(db)
         self.addCleanup(window.close)
         dialog = Combinations(window, 'négocier', fold)
-        self.assertEqual(dialog.items.count(), 1)
+        self.assertEqual(dialog.items.rowCount(), 1)
         self.assertIn('exemple', dialog.text.toPlainText())
         dialog.search.setText('accord')
         dialog.filter()

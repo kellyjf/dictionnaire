@@ -19,12 +19,13 @@ DB = ROOT / 'data/dictionnaire.db'
 
 
 def recognize(job):
-    path, cache, number = job
+    path, cache, number, *options = job
+    scale = options[0] if options else 2.8
     dest = cache / f'{number:04}.tsv.gz'
     if dest.exists():
         return
     with pymupdf.open(path) as doc:
-        image = doc[number-1].get_pixmap(matrix=pymupdf.Matrix(2.8, 2.8),
+        image = doc[number-1].get_pixmap(matrix=pymupdf.Matrix(scale, scale),
                                          colorspace=pymupdf.csGRAY)
     cmd = ['tesseract', 'stdin', 'stdout', '-l', 'fra', '--psm', '3',
            '-c', 'tessedit_create_tsv=1']
@@ -73,7 +74,7 @@ def lines(path):
             if y < 140 or y > 2300 or h > 110:
                 continue
             col = int(x >= 833)
-            groups[col, *cells[2:5]].append((x, y, w, h, float(cells[10]), cells[11]))
+            groups[(col, *cells[2:5])].append((x, y, w, h, float(cells[10]), cells[11]))
     ordered = sorted(groups.items(), key=lambda g: (g[0][0], min(t[1] for t in g[1])))
     for (col, *_), words in ordered:
         raw = ' '.join(t[-1] for t in words)

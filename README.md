@@ -2,6 +2,8 @@
 
 Build a French dictionary in SQLite, one spelling at a time.
 
+[Ubuntu setup, voice selection and transfers](docs/ubuntu.md)
+
 ```sh
 python3 -m venv .venv
 source .venv/bin/activate
@@ -37,13 +39,19 @@ Use **Retour** to return to the previous sense and **Actualiser** after CLI load
 
 Words in the frequency list and related terms marked **à charger** can be
 loaded individually. Click **Charger** and confirm the estimated USD budget
-(default $0.02 per lookup). Only confirmed loads call OpenAI. The default
+(default $0.02 per lookup). Grammar questions also use OpenAI when submitted. The default
 model is `gpt-6-luna`, subject to `OPENAI_MODEL`.
 
-On macOS, right-click a field to hear it in Flo’s French (France) voice.
+Right-click a field to hear it in French. Choose a voice under **Paramètres**.
 For part of a definition or example, highlight text in the details pane
 and right-click **Écouter la sélection**. **Écouter** reads the headword.
 Press Escape to stop playback. Use Command-F to focus search.
+
+## Reference windows
+
+Use **Grammaire**, **Difficultés**, **Collocations** or **Questions** on the
+toolbar. You can keep these windows open alongside the dictionary.
+[Reference books, local analysis and paid questions](docs/reference.md)
 
 ## Le Robert
 
@@ -59,8 +67,10 @@ Launch `python src/gui.py` and choose **Mes cartes → Ajouter 10 dialogues**
 to try the optional starter set. Choose **Apprendre ce filtre** to begin.
 For a card from your reading, paste the passage under **Nouvelle carte**,
 select your target and choose **Masquer la sélection**.
+The editor accepts a clue picture and a recording for each side.
+Press **P** to hear the visible side. Set autoplay for each side in **Paramètres**.
 
-The application opens `sources/grammar.db` read-only when present. Cards,
+The application opens `sources/grammar.db` read-only when present. Cards, media, questions,
 reviews and settings live in `data/apprentissage.db`. Back up this file
 when the app is closed. No API calls are required to study.
 

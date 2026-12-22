@@ -5,7 +5,7 @@ import sqlite3
 import time
 
 DEFAULTS = dict(batch=10, streak=4, initial=20, minimum=20, maximum=2000,
-                increase=25, decrease=25, shuffle=1, audio=0)
+                increase=25, decrease=25, shuffle=1, audio=0, answer_audio=0)
 FIELDS = ('kind', 'front', 'back', 'context', 'notes', 'source', 'sentence')
 STATE = ('phase', 'streak', 'hours', 'due', 'round', 'position', 'batch')
 TYPES = ('Texte à trous', 'Expression', 'Dialogue', 'Construction', 'Vocabulaire', 'Grammaire', 'Libre')
@@ -31,6 +31,14 @@ class Study:
             CREATE TABLE IF NOT EXISTS reviews(
                 id INTEGER PRIMARY KEY, card INTEGER REFERENCES cards, at REAL,
                 mode TEXT, positive INTEGER, seconds REAL, before_state TEXT, hours REAL);
+            CREATE TABLE IF NOT EXISTS card_media(
+                card INTEGER REFERENCES cards ON DELETE CASCADE,
+                slot TEXT CHECK(slot IN ('picture','front','back')),
+                name TEXT NOT NULL, content BLOB NOT NULL, PRIMARY KEY(card,slot));
+            CREATE TABLE IF NOT EXISTS questions(
+                id INTEGER PRIMARY KEY, created TEXT DEFAULT CURRENT_TIMESTAMP,
+                sentence TEXT NOT NULL, question TEXT NOT NULL, model TEXT,
+                response TEXT, error TEXT, legacy_key TEXT UNIQUE);
             CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value INTEGER);
         """)
         self.config = DEFAULTS | dict(self.db.execute('SELECT * FROM settings'))
@@ -51,9 +59,14 @@ class Study:
     def links(self, cid):
         return self.db.execute('SELECT entity,ref,label FROM links WHERE card=?', (cid,)).fetchall()
 
-    def save(self, data, links=(), cid=None):
+    def media(self, cid):
+        return {slot: (name, content) for slot, name, content in self.db.execute(
+            'SELECT slot,name,content FROM card_media WHERE card=?', (cid,))}
+
+    def save(self, data, links=(), cid=None, media=None):
         values = [data.get(f, '').strip() for f in FIELDS]
-        if not values[1] or not values[2]:
+        files = media if media is not None else self.media(cid)
+        if not (values[1] or 'picture' in files or 'front' in files) or not (values[2] or 'back' in files):
             raise ValueError('Complétez la question et la réponse.')
         with self.db:
             if cid is None:
@@ -63,6 +76,10 @@ class Study:
                 self.db.execute('UPDATE cards SET ' + ','.join(k+'=?' for k in FIELDS) + ' WHERE id=?',
                                 [*values, cid])
                 self.db.execute('DELETE FROM links WHERE card=?', (cid,))
+            if media is not None:
+                self.db.execute('DELETE FROM card_media WHERE card=?', (cid,))
+                self.db.executemany('INSERT INTO card_media VALUES (?,?,?,?)',
+                                    [(cid, slot, *file) for slot, file in media.items()])
             self.db.executemany('INSERT OR IGNORE INTO links VALUES (?,?,?,?)',
                                 [(cid, *link) for link in links])
         return cid

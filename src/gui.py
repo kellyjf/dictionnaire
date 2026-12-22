@@ -1,4 +1,6 @@
 """French dictionary browser. Run with python src/gui.py."""
+from card_media import start_clip
+from speech import VOICE_KEY, command
 from sense_view import SensePane, render
 import sqlite3
 import sys
@@ -13,6 +15,9 @@ from PyQt5.QtWidgets import (
     QTableWidgetItem, QTabWidget, QTextBrowser, QVBoxLayout, QWidget,
 )
 
+from questions import Questions, import_history
+from reference import Difficulties
+from grammar_bridge import browser
 from robert import Combinations
 from cards import Editor, Grammar, button, cut, selected_card
 from study import Study
@@ -60,6 +65,10 @@ class Dictionary(QMainWindow):
             QComboBox,QSpinBox,QPlainTextEdit {padding:5px;background:white;border:1px solid #c9d4d7}
             QSplitter::handle {background:#faf9f5}
         """)
+        self.clip = None
+        self.player = QProcess(self)
+        self.player.finished.connect(self.clip_finished)
+        self.player.errorOccurred.connect(self.clip_error)
         self.voice = QProcess(self)
         self.voice.errorOccurred.connect(self.voice_error)
         self.voice.finished.connect(self.voice_finished)
@@ -157,13 +166,29 @@ class Dictionary(QMainWindow):
         QShortcut(QKeySequence('Esc'), self, activated=self.silence)
         self.robert = Combinations(self, '', fold)
         self.grammar_page = Grammar(self)
+        self.grammar_page.setWindowTitle('Grammaire · Exemples et règles')
+        self.grammar_page.resize(1080,720)
+        self.books = None
+        self.difficulties = Difficulties(self)
+        self.questions = Questions(self)
+        if study_path != ':memory:':
+            try:
+                import_history(self.study.db)
+            except (OSError, ValueError, KeyError) as exc:
+                self.statusBar().showMessage(f'Historique inaccessible · {exc}')
+        tools = self.addToolBar('Bibliothèque')
+        tools.setMovable(False)
+        tools.addAction('Grammaire', self.show_books)
+        tools.addAction('Diagrammeur', self.show_diagram)
+        tools.addAction('Difficultés', self.show_difficulties)
+        tools.addAction('Collocations', lambda: self.present(self.robert))
+        tools.addAction('Questions', self.show_questions)
         self.library = Library(self)
         self.learning = Practice(self, 'learning')
         self.review = Practice(self, 'active')
         self.stats = Statistics(self.study)
-        self.settings = Preferences(self.study)
-        for page, title in [(self.robert,'Collocations'), (self.grammar_page,'Grammaire'),
-                            (self.library,'Mes cartes'), (self.learning,'Apprentissage'),
+        self.settings = Preferences(self.study, self.speak)
+        for page, title in [(self.library,'Mes cartes'), (self.learning,'Apprentissage'),
                             (self.review,'Révision'), (self.stats,'Statistiques'), (self.settings,'Paramètres')]:
             self.tabs.addTab(page, title)
         self.tabs.currentChanged.connect(self.tab_changed)
@@ -177,10 +202,69 @@ class Dictionary(QMainWindow):
         self.refresh()
         self.search.setFocus()
 
+    @staticmethod
+    def present(window):
+        if window.isMinimized():
+            window.showNormal()
+        else:
+            window.show()
+        window.raise_()
+        window.activateWindow()
+
+    def lookup_word(self, term):
+        self.present(self)
+        self.tabs.setCurrentIndex(0)
+        self.follow(term)
+
+    def ensure_books(self):
+        if not self.books:
+            try:
+                self.books = browser(self)
+            except (ImportError,OSError,sqlite3.Error) as exc:
+                self.statusBar().showMessage(f'Lecteur de grammaire indisponible · {exc}')
+                self.present(self.grammar_page)
+                return
+        return self.books
+
+    def show_books(self):
+        if self.ensure_books():
+            self.present(self.books)
+
+    def show_diagram(self, checked=False, sentence=None):
+        if not self.ensure_books():
+            return
+        books=self.books
+        books.diagram_tabs.setCurrentIndex(0)
+        self.present(books.d_phrase)
+        if sentence and not books.p_worker:
+            books.p_text.setPlainText(sentence)
+            books.p_q.clear()
+            books.analyze_sentence()
+
+    def search_grammar(self, term):
+        if self.ensure_books():
+            books=self.books
+            concept=books.concept_by_slug.get(term)
+            books.q.setText(concept['name'] if concept else term)
+            books._search_timer.stop()
+            books.run_search()
+            books.launch(books.d_search)
+
+    def show_questions(self, checked=False, ref=None):
+        if ref:
+            self.questions.search.clear()
+        self.questions.refresh(ref)
+        self.present(self.questions)
+
+    def show_difficulties(self):
+        if not self.difficulties.books:
+            self.difficulties.reload()
+        self.present(self.difficulties)
+
     def show_combinations(self):
         self.robert.search.setText(self.title.text())
         self.robert.filter()
-        self.tabs.setCurrentWidget(self.robert)
+        self.present(self.robert)
 
     def practice_action(self, method):
         page = self.tabs.currentWidget()
@@ -201,6 +285,8 @@ class Dictionary(QMainWindow):
     def jump(self, url):
         entity, ref = url.path().split('/')
         ref = int(ref)
+        if entity == 'exemple':
+            entity = 'sens'
         if entity in ('sens', 'lexeme'):
             link = self.db.execute('SELECT lexeme_id FROM sens WHERE id=?', (ref,)).fetchone()
             lid = ref if entity == 'lexeme' else link[0] if link else None
@@ -212,19 +298,19 @@ class Dictionary(QMainWindow):
                         if row[0] == ref:
                             self.table.setCurrentCell(i, 1)
                 return
+        elif entity == 'question':
+            self.show_questions(ref=ref)
+            return
         elif entity == 'robert':
             article = self.db.execute('SELECT lemme FROM articles_robert WHERE id=?', (ref,)).fetchone()
             if article:
                 self.robert.search.setText(article[0])
-                self.robert.filter()
-                self.tabs.setCurrentWidget(self.robert)
-                for i in range(self.robert.items.count()):
-                    if self.robert.items.item(i).data(Qt.UserRole)[0] == ref:
-                        self.robert.items.setCurrentRow(i)
-                        return
+                self.robert.filter(ref)
+                self.present(self.robert)
+                return
         elif self.grammar:
             page = self.grammar_page
-            self.tabs.setCurrentWidget(page)
+            self.present(page)
             page.search.clear()
             page.timer.stop()
             page.concept.setCurrentIndex(0)
@@ -241,6 +327,7 @@ class Dictionary(QMainWindow):
         saved = dialog.exec_()
         dialog.deleteLater()
         if saved:
+            self.library.refresh()
             self.statusBar().showMessage('Carte enregistrée dans Mes cartes.', 5000)
         return saved
 
@@ -253,16 +340,41 @@ class Dictionary(QMainWindow):
             return [('sens',str(sid),f'{lemma} · {n} · {gloss}')]
         return [('lexeme',str(self.current),lemma)]
 
-    def from_sense(self):
-        row = self.table.currentRow()
+    def flagged(self, link):
+        return bool(self.study.db.execute('SELECT 1 FROM links WHERE entity=? AND ref=? LIMIT 1',
+                                          link[:2]).fetchone())
+
+    def flag_card(self, data, links):
+        if not self.flagged(links[0]):
+            if not data.get('front') or not data.get('back'):
+                return self.edit_card(data,links)
+            self.study.save(data,links)
+            self.library.refresh()
+        return True
+
+    def from_sense(self, checked=False, row=None, flag=False):
+        if row is None:
+            row = self.table.currentRow()
         if row < 0:
             return
         sid, _, gloss, example, _ = self.senses[row]
         english = ' · '.join(t[0] for t in self.db.execute(
             'SELECT anglais FROM traductions WHERE sens_id=? ORDER BY id', (sid,)))
         lemma = self.title.text()
-        self.edit_card(dict(kind='Vocabulaire', front=lemma+'\n'+example, sentence=example,
+        save = self.flag_card if flag else self.edit_card
+        save(dict(kind='Vocabulaire', front=lemma+'\n'+example, sentence=example,
                             back=gloss, notes=english, source='Dictionnaire · '+lemma), self.sense_links(row))
+
+        if self.flagged(self.sense_links(row)[0]):
+            self.table.item(row,0).setText('★ '+str(self.senses[row][1]))
+
+    def flag_example(self, row):
+        sid, _, gloss, example, _ = self.senses[row]
+        lemma = self.title.text()
+        data = dict(kind='Vocabulaire', sentence=example, front=example,
+                    back=lemma+' · '+gloss, source='Dictionnaire · '+lemma)
+        self.flag_card(data, [('exemple', str(sid), lemma+' · '+example)])
+        self.table.item(row,2).setToolTip('★ Dans mes cartes')
 
     def capture(self, widget, field, selected, row):
         links = []
@@ -276,6 +388,11 @@ class Dictionary(QMainWindow):
         if widget in (self.robert.text, self.robert.table) and hasattr(self.robert, 'source'):
             data['source'] = self.robert.source
             links = [('robert', str(self.robert.article), self.robert.source)]
+        elif widget is self.difficulties.text:
+            data['source'] = self.difficulties.source
+        elif self.books and widget in (self.books.topic_text,self.books.concept_view,
+                                      self.books.p_answer,self.books.p_table,self.books.p_panel):
+            data['source'] = 'Grammaire'
         elif widget is getattr(self.grammar_page,'text',None) and self.grammar_page.results.currentItem():
             data['source'] = self.grammar_page.source
             links = self.grammar_page.links
@@ -416,7 +533,11 @@ class Dictionary(QMainWindow):
         self.suggestion.setVisible(bool(self.senses))
         for r, sense in enumerate(self.senses):
             for c, text in enumerate(sense[1:]):
+                if c == 0 and self.flagged(self.sense_links(r)[0]):
+                    text = "★ "+str(text)
                 self.table.setItem(r, c, QTableWidgetItem(str(text)))
+                if c == 2 and self.flagged(('exemple',str(sense[0]))):
+                    self.table.item(r,c).setToolTip('★ Dans mes cartes')
         self.table.resizeRowsToContents()
         if self.senses:
             self.table.setCurrentCell(max(0, min(row, len(self.senses)-1)), 1)
@@ -441,7 +562,7 @@ class Dictionary(QMainWindow):
             cursor = widget.cursorForPosition(pos)
             cursor.select(QTextCursor.BlockUnderCursor)
             field = cursor.selectedText().strip().split('\xa0', 1)[-1].split('· à charger')[0]
-        elif widget in (self.table, self.list):
+        elif widget in (self.table, self.list, self.robert.table):
             item = widget.itemAt(pos)
             if not item:
                 return
@@ -454,6 +575,10 @@ class Dictionary(QMainWindow):
         if selected:
             menu.addAction('Écouter la sélection', lambda: self.speak(selected))
         row = widget.rowAt(pos.y()) if widget is self.table else -1
+        if widget is self.table and row >= 0:
+            menu.addAction('★ Marquer ce sens comme carte', lambda: self.from_sense(row=row,flag=True))
+            if self.senses[row][3]:
+                menu.addAction('★ Marquer cet exemple comme carte', lambda: self.flag_example(row))
         if field or selected:
             menu.addAction('Créer une carte', lambda: self.capture(widget, field, selected, row))
         menu.addAction('Écouter le champ', lambda: self.speak(field))
@@ -461,22 +586,55 @@ class Dictionary(QMainWindow):
         menu.exec_(widget.mapToGlobal(pos))
         menu.deleteLater()
 
-    def silence(self):
-        if self.voice.state() != QProcess.NotRunning:
-            self.voice.kill()
-            self.voice.waitForFinished(1000)
-
-    def speak(self, text):
+    def play_clip(self, file):
         self.silence()
-        self.voice.start('/usr/bin/say', ['-v', 'Flo (French (France))', ' ' + text])
+        try:
+            self.clip = start_clip(self.player, file)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, 'Audio', str(exc))
+
+    def clip_error(self, error):
+        if error == QProcess.FailedToStart:
+            self.clip = None
+            self.statusBar().showMessage('Lecteur audio indisponible.')
+
+    def clip_finished(self, code, status):
+        if self.clip and code and status == QProcess.NormalExit:
+            self.statusBar().showMessage('Enregistrement illisible. Vérifiez le format audio.')
+        self.clip = None
+
+    def silence(self):
+        for process in (self.voice, self.player):
+            if process.state() != QProcess.NotRunning:
+                process.kill()
+                process.waitForFinished(1000)
+
+    def speak(self, text, key=None):
+        self.silence()
+        cmd = command(key or self.study.config.get(VOICE_KEY), text)
+        if not cmd:
+            self.statusBar().showMessage('Lecture indisponible. Installez speech-dispatcher ou Piper.')
+            return
+        self.synthesizing = cmd[0] == sys.executable
+        self.voice.start(*cmd)
+        if self.synthesizing:
+            self.voice.write(text.encode('utf-8'))
+            self.voice.closeWriteChannel()
 
     def voice_error(self, error):
         if error == QProcess.FailedToStart:
-            self.statusBar().showMessage('Lecture indisponible. La commande macOS say est requise.')
+            self.statusBar().showMessage('Lecture indisponible. Vérifiez le moteur vocal.')
 
     def voice_finished(self, code, status):
-        if code and status == QProcess.NormalExit:
-            self.statusBar().showMessage('Lecture impossible. Vérifiez la voix française Flo.')
+        if status != QProcess.NormalExit:
+            return
+        if code:
+            self.statusBar().showMessage('Lecture impossible. Vérifiez la voix et la sortie audio.')
+        elif self.synthesizing:
+            audio = self.voice.readAllStandardOutput()
+            self.player.start('aplay', ['-q'])
+            self.player.write(audio)
+            self.player.closeWriteChannel()
 
     def request(self):
         term = self.current
@@ -509,11 +667,21 @@ class Dictionary(QMainWindow):
             self.statusBar().showMessage(f'{term} · {output.strip()}')
 
     def closeEvent(self, event):
+        if self.difficulties.worker.state() or (self.books and self.books.p_worker):
+            event.ignore()
+            self.statusBar().showMessage('Analyse ou indexation en cours…')
+            return
         if self.loading:
             event.ignore()
             self.statusBar().showMessage('Attendez la fin du chargement avant de fermer.')
             return
         self.silence()
+        if self.books:
+            self.books.d_phrase.close()
+            self.books.d_search.close()
+        for window in (self.books,self.grammar_page,self.robert,self.difficulties,self.questions):
+            if window:
+                window.close()
         self.review.timer.stop()
         self.study.db.close()
         if self.grammar:

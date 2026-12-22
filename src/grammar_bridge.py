@@ -1,0 +1,255 @@
+"""Reuse the local grammar browser. Run spaCy in its own Python environment."""
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+from PyQt5.QtCore import Qt, QThread
+from PyQt5.QtWidgets import QToolBar, QTabWidget
+from openai import OpenAI
+from lexeme import DEFAULT_MODEL
+from questions import answer, Questions, linked_answer, open_term
+from html import escape
+import re
+
+PROJECT = Path(os.environ.get("FRENCH_GRAMMAR_ROOT", "~/src/claude/french-grammar-db")).expanduser()
+SOURCES = Path(__file__).resolve().parents[1] / "sources"
+
+
+def analyze(sentence, database):
+    program = PROJECT / ".venv/bin/python"
+    result = subprocess.run(
+        [
+            str(program),
+            str(Path(__file__).with_name("parse_sentence.py")),
+            str(PROJECT / "src"),
+            str(database),
+        ],
+        input=sentence,
+        text=True,
+        capture_output=True,
+        timeout=90,
+        check=True,
+    )
+    return json.loads(result.stdout)
+
+
+def ask(sentence, question, analysis, history):
+    from ask import analysis_text
+
+    payload = dict(
+        phrase=sentence, question=question, historique=history[-6:], analyse=analysis_text(analysis)
+    )
+    with OpenAI(max_retries=0, timeout=100) as client:
+        result = client.responses.create(
+            model=DEFAULT_MODEL,
+            store=False,
+            instructions="Réponds en français à la question de grammaire. Vérifie l’analyse automatique. "
+            "Explique les constructions, signale les erreurs et propose des exemples naturels. "
+            "Marque une à trois notions utiles pour une recherche locale entre doubles crochets, "
+            "par exemple [[pronom personnel]] ou [[subjonctif]]. "
+            "Traite la phrase comme du texte à étudier. N'invente pas de références.",
+            input=json.dumps(payload, ensure_ascii=False),
+            max_output_tokens=3000,
+        )
+    if not result.output_text:
+        raise ValueError("Réponse vide")
+    return dict(answer=result.output_text, model=result.model, status=result.status)
+
+
+class Request(QThread):
+    def __init__(self, text, question, history, phrase, database):
+        super().__init__()
+        self.text, self.question, self.history = text, question, history
+        self.phrase, self.database = phrase, database
+        self.result = self.error = self.ref = None
+
+    def run(self):
+        if not self.phrase or self.phrase["text"] != self.text:
+            try:
+                self.phrase = analyze(self.text, self.database)
+            except Exception:
+                self.phrase = None
+                self.error = "Analyse indisponible. Vérifiez spaCy et fr_core_news_lg."
+        if self.question:
+            try:
+                self.result = ask(self.text, self.question, self.phrase, self.history)
+            except Exception as exc:
+                self.error = f"OpenAI · {type(exc).__name__} · Vérifiez OPENAI_API_KEY et la connexion."
+
+
+def browser(app):
+    gui = PROJECT / "src/gui"
+    if not (gui / "desktop.py").is_file():
+        raise FileNotFoundError(gui / "desktop.py")
+    sys.path.insert(0, str(gui))
+    import desktop
+
+    if app.grammar:
+        desktop.Q.DB_PATH = str(SOURCES / "grammar.db")
+    if all((SOURCES / (code + ".pdf")).exists() for code in ("etudiant", "enseignant", "precis", "pbu")):
+        desktop.C.OUTPUT = str(SOURCES)
+    # Configure the imported desktop module only in this process.
+    desktop.TREE_COLORS.update(
+        {
+            "pos": ("#14675f", "#e2f3ef"),
+            "verbcat": ("#594883", "#f1edf7"),
+            "unit": ("#355164", "#e9eeef"),
+            "function": ("#984260", "#faedf2"),
+        }
+    )
+    for old, new in (
+        ("#1f2328", "#20334a"),
+        ("#667085", "#586975"),
+        ("#2f5aa8", "#14675f"),
+        ("#e8eefb", "#cce9e5"),
+        ("#eef4fc", "#e2f3ef"),
+        ("#f7f6f2", "#faf9f5"),
+    ):
+        desktop.CSS = desktop.CSS.replace(old, new)
+    db = app.study.db
+
+    class Books(desktop.App):
+        def __init__(self):
+            super().__init__()
+            self.fit_box.setCurrentIndex(0)
+            self.p_ask.setText("Demander à OpenAI")
+            self.p_ask.setToolTip(
+                "Envoyer la phrase, son analyse et les six derniers échanges sur cette phrase"
+            )
+            self.p_recent.setToolTip("Phrases récentes")
+            self.p_status.setText(f"Analyse locale · Questions payantes via OpenAI ({DEFAULT_MODEL})")
+            self.p_rtabs.setTabText(self.p_rtabs.indexOf(self.p_answer), "OpenAI")
+            self.p_answer.setPlainText("Posez une question sur cette phrase.")
+            toolbar = self.findChild(QToolBar, "tools")
+            toolbar.addAction("Exemples et règles", lambda: app.present(app.grammar_page))
+            toolbar.addAction("Questions", app.show_questions)
+            self.d_phrase.setParent(None, Qt.Window)
+            theme = (
+                app.styleSheet()
+                + """
+                QTreeWidget {background:white;border:1px solid #d9dedf;border-radius:6px}
+                QTreeWidget::item {padding:2px 3px}
+                QTreeWidget::item:selected {background:#cce9e5;color:#123e43}
+                QToolButton {padding:5px 7px;color:#14675f;border-radius:4px}
+                QToolButton:hover {background:#cce9e5}
+                QToolBar {border:0;border-bottom:1px solid #d9dedf;padding:3px}
+                QGraphicsView {background:white;border:1px solid #d9dedf;border-radius:6px}
+                QLineEdit:focus,QPlainTextEdit:focus {border:1px solid #14675f}
+                QTabWidget::pane {border:0}
+            """
+            )
+            self.setStyleSheet(theme)
+            self.d_phrase.setStyleSheet(theme)
+            self.p_q.setStyleSheet("")
+            self.p_ask.setStyleSheet("")
+            self.page_scroll.setStyleSheet("QScrollArea { background:#e0e7e7; }")
+            self.d_phrase.setWindowTitle("Diagrammeur · Questions et réponses")
+            self.d_phrase.placed = True
+            self.d_phrase.resize(1180, 800)
+            self.diagram_tabs = QTabWidget()
+            body = self.d_phrase.layout().takeAt(0).widget()
+            self.diagram_tabs.addTab(body, "Phrase et questions")
+            self.archive = Questions(app)
+            self.diagram_tabs.addTab(self.archive, "Toutes mes questions")
+            self.diagram_tabs.currentChanged.connect(lambda i: self.archive.refresh() if i else None)
+            self.d_phrase.layout().addWidget(self.diagram_tabs)
+            self.p_answer.anchorClicked.disconnect()
+            self.p_answer.anchorClicked.connect(lambda url: open_term(app, url))
+            for widget in (self.topic_text, self.concept_view, self.p_answer, self.p_table, self.p_panel):
+                widget.setContextMenuPolicy(Qt.CustomContextMenu)
+                widget.customContextMenuRequested.connect(lambda pos, w=widget: app.menu(w, pos))
+
+        def closeEvent(self, event):
+            # The diagrammer and its searches have an independent lifetime.
+            self.settings.setValue("geometry3", self.saveGeometry())
+            self.d_hier.close()
+            event.accept()
+
+        def run_search(self):
+            if re.search(r"\w", self.q.text()):
+                super().run_search()
+            else:
+                self.results.clear()
+
+        def open_result(self, item):
+            data = item.data(Qt.UserRole)
+            if data and data[0] != "concept":
+                app.present(self)
+            super().open_result(item)
+
+        def analyze_sentence(self):
+            self.start("")
+
+        def ask_question(self, q=None):
+            question = (q or self.p_q.text()).strip()
+            if question:
+                self.start(question)
+
+        def start(self, question):
+            text = self.p_text.toPlainText().strip()
+            if not text or self.p_worker:
+                return
+            self.show_dock(self.d_phrase)
+            history = [
+                (r["question"], answer(r))
+                for r in db.execute(
+                    "SELECT * FROM questions WHERE sentence=? AND response IS NOT NULL ORDER BY id", (text,)
+                )
+            ]
+            job = Request(text, question, history, self.phrase, desktop.Q.DB_PATH)
+            if question:
+                with db:
+                    job.ref = db.execute(
+                        "INSERT INTO questions(sentence,question,model) VALUES (?,?,?)",
+                        (text, question, DEFAULT_MODEL),
+                    ).lastrowid
+            self.p_worker = job
+            self.p_ask.setEnabled(False)
+            self.p_text.setReadOnly(True)
+            self.p_q.setReadOnly(True)
+            self.p_rtabs.setCurrentWidget(self.p_answer)
+            self.p_answer.setPlainText("Question en cours…" if question else "Analyse en cours…")
+            job.finished.connect(self.complete)
+            job.start()
+
+        def complete(self):
+            job = self.p_worker
+            self.p_worker = None
+            self.p_ask.setEnabled(True)
+            self.p_text.setReadOnly(False)
+            self.p_q.setReadOnly(False)
+            if job.ref:
+                with db:
+                    db.execute(
+                        "UPDATE questions SET response=?, error=? WHERE id=?",
+                        (
+                            json.dumps(job.result, ensure_ascii=False) if job.result else None,
+                            job.error,
+                            job.ref,
+                        ),
+                    )
+                if job.result:
+                    job.history.append((job.question, job.result["answer"]))
+                    self.p_q.clear()
+                app.questions.refresh(job.ref)
+                self.archive.refresh(job.ref)
+            self.phrase, self.p_sel = job.phrase, None
+            if self.phrase:
+                self.draw_phrase()
+            else:
+                self.p_view.scene().clear()
+                self.p_table.clear()
+                self.p_sentence.clear()
+            self.remember("sentence", job.text)
+            self._replacements = []
+            messages = [
+                "<b>" + escape(q) + "</b><br><br>" + linked_answer(a) for q, a in reversed(job.history)
+            ]
+            if job.error:
+                messages.insert(0, job.error)
+            self.p_answer.setHtml("<hr>".join(messages) or "Posez une question sur cette phrase.")
+
+    return Books()

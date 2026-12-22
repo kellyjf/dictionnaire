@@ -1,0 +1,68 @@
+# Reference windows
+
+Run `python src/gui.py`. Closing the dictionary also closes its reference windows.
+
+## Grammaire
+
+The book browser uses the desktop code at `~/src/claude/french-grammar-db`.
+Set `FRENCH_GRAMMAR_ROOT` for a different checkout. Keep the matching
+`grammar.db`, `pbu.pdf`, `precis.pdf`, `etudiant.pdf` and `enseignant.pdf`
+in `sources/`. Without the external project you can still use the examples,
+rules and concepts from the database.
+
+The **Diagrammeur** button opens the sentence tool independently of the book
+window. Use **Toutes mes questions** for a searchable table of past answers.
+Double-click a row to restore its sentence and ask a follow-up. Linked terms
+in answers open a separate grammar search. The **Fenêtres** menu in Grammaire
+also opens **Hiérarchies**, **Recherche** and **Phrase**.
+Sentence diagrams run locally with the grammar project's `.venv/bin/python`,
+spaCy and `fr_core_news_lg`. **Demander à OpenAI** or Return in the question
+box sends a paid request with the sentence, its automatic analysis, the
+question and up to six previous exchanges for that sentence. It uses
+`OPENAI_API_KEY` and `OPENAI_MODEL` (default `gpt-6-luna`). An analysis
+alone never sends a question.
+
+**Questions** searches saved questions and answers in the personal database.
+The app also imports the previous grammar browser's saved answers from
+`~/.config/grammaire/history.json` if present. Creating a card copies the
+question and answer into the editor. Highlight a passage first to make a
+fill-in-the-blank card. Saved cards link back to the exchange.
+
+## Difficultés
+
+Use **Ajouter des PDF** or copy books to `sources/difficultes/` and click
+**Actualiser**. The app also detects filenames containing “difficultés”
+directly in `sources/`. Use unique filenames. Search ignores case and accents.
+For Larousse and Hanse, choose a book or keep both and expand a letter,
+then a heading, then a numbered paragraph. The page viewer highlights the
+selected line. **Impr.** shows the printed number and **PDF** the position
+in the file. Larousse starts printed numbering three pages into the file.
+Search also shows full-text matches under each book. Other PDFs use their
+bookmarks or page groups. **Index** hides or restores
+the tree. **Page entière** resets zoom. The text tab allows selection for cards.
+
+The edition-specific index uses the page layout and OCR. Install the
+top-level requirements and the Tesseract CLI with French data for Larousse.
+OCR can misread headings and paragraph numbers. The local index is `data/difficultes.db`. Scans need French Tesseract data
+in `data/tessdata/` or a system installation. To export searchable copies
+with the Tesseract CLI, run
+
+```sh
+python src/export_books.py sources/Larousse*.pdf sources/Joseph*.pdf
+```
+
+The exporter keeps existing text, adds invisible French OCR to scanned
+pages without text and writes copies under `exports/`. It checks that
+the added text did not change the rendered scans. Check uncertain readings
+against the page image.
+
+## Collocations
+
+Click either index heading to sort. The frequency is the word's mean
+book and film frequency per million. Unknown values come last. Click
+the frequency to browse the article, an underlined word to open the
+dictionary or a page number to open the adjacent PDF viewer.
+
+Each headword appears once in the Collocations index. If Le Robert has
+several articles for a word, choose one from the menu beside the search
+field. Frequencies display as whole numbers and sort at full precision.

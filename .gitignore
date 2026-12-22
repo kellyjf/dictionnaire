@@ -10,3 +10,5 @@ data/ocr/
 data/tessdata/
 .DS_Store
 sources/*.db*
+data/voices/
+sources/difficultes/

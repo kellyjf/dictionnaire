@@ -1,0 +1,465 @@
+"""Shared page viewer and cross-book search for the difficulties collection."""
+
+from pathlib import Path
+from contextlib import closing
+import shutil
+import sqlite3
+import sys
+
+from PyQt5.QtCore import Qt, QTimer, QProcess
+from PyQt5.QtGui import QPixmap, QImage, QPainter, QColor
+from PyQt5.QtWidgets import (
+    QWidget,
+    QComboBox,
+    QHeaderView,
+    QLabel,
+    QHBoxLayout,
+    QVBoxLayout,
+    QScrollArea,
+    QSpinBox,
+    QSplitter,
+    QTreeWidget,
+    QTreeWidgetItem,
+    QLineEdit,
+    QFileDialog,
+    QMessageBox,
+    QTextBrowser,
+    QTabWidget,
+)
+import pymupdf as pdf
+
+from cards import button
+import difficulty_index as layout_index
+import re
+
+ROOT = Path(__file__).resolve().parents[1]
+BOOKS = ROOT / "sources/difficultes"
+INDEX = ROOT / "data/difficultes.db"
+
+
+class PageView(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.path = self.doc = None
+        self.zoom = 1
+        self.query = ""
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        bar = QHBoxLayout()
+        self.prev = button("‹", lambda: self.number.stepDown())
+        self.next = button("›", lambda: self.number.stepUp())
+        self.number = QSpinBox()
+        self.number.setKeyboardTracking(False)
+        self.number.setPrefix("PDF ")
+        self.mark = None
+        self.print_label = QLabel()
+        self.number.valueChanged.connect(self.turn)
+        self.number.setMinimum(1)
+        for w in (
+            self.prev,
+            self.number,
+            self.next,
+            self.print_label,
+            button("−", lambda: self.scale(self.zoom / 1.25)),
+            button("Page entière", lambda: self.scale(1)),
+            button("+", lambda: self.scale(self.zoom * 1.25)),
+        ):
+            bar.addWidget(w)
+        layout.addLayout(bar)
+        self.scroll = QScrollArea()
+        self.scroll.setAlignment(Qt.AlignCenter)
+        self.scroll.setStyleSheet("QScrollArea {background:#e0e7e7;border:none}")
+        self.image = QLabel()
+        self.scroll.setWidget(self.image)
+        self.scroll.setMinimumSize(240, 160)
+        layout.addWidget(self.scroll, 1)
+        self.delay = QTimer(self, interval=65, singleShot=True)
+        self.delay.timeout.connect(self.paint_page)
+        self.changed = None
+
+    def open(self, path, number, query="", mark=None):
+        self.mark = (number, mark) if mark else None
+        if path != self.path:
+            copy = ROOT / "exports" / (path.stem + " - OCR.pdf")
+            doc = pdf.open(copy if copy.exists() and copy.stat().st_mtime >= path.stat().st_mtime else path)
+            if not len(doc) or doc.needs_pass:
+                doc.close()
+                raise ValueError("PDF vide ou protégé.")
+            if self.doc:
+                self.doc.close()
+            self.path, self.doc = path, doc
+            self.zoom = 1
+        self.query = query
+        self.number.blockSignals(True)
+        self.number.setMaximum(len(self.doc))
+        self.number.setSuffix(f" / {len(self.doc)}")
+        self.number.setValue(number)
+        self.number.blockSignals(False)
+        self.turn()
+
+    def turn(self):
+        if self.doc:
+            printed = layout_index.printed(
+                layout_index.edition(self.path, len(self.doc)), self.number.value()
+            )
+            self.print_label.setText(f"Imprimé · {printed}" if printed else "")
+            self.prev.setEnabled(self.number.value() > 1)
+            self.next.setEnabled(self.number.value() < len(self.doc))
+            self.scroll.verticalScrollBar().setValue(0)
+            if self.changed:
+                self.changed(self.path, self.number.value())
+            self.paint_page()
+
+    def scale(self, zoom):
+        self.zoom = min(5, max(0.5, zoom))
+        self.paint_page()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.delay.start()
+
+    def paint_page(self):
+        if not self.doc:
+            return
+        p = self.doc[self.number.value() - 1]
+        size = self.scroll.maximumViewportSize()
+        dpr = self.devicePixelRatioF()
+        scale = min((size.width() - 4) / p.rect.width, (size.height() - 4) / p.rect.height)
+        scale = min(5000 / max(p.rect.width, p.rect.height), max(0.05, scale * self.zoom * dpr))
+        pix = p.get_pixmap(matrix=pdf.Matrix(scale, scale), colorspace=pdf.csRGB)
+        img = QImage(pix.samples, pix.width, pix.height, pix.stride, QImage.Format_RGB888).copy()
+        if self.query.strip():
+            painter = QPainter(img)
+            for hit in p.search_for(self.query.strip()):
+                rect = (hit * p.rotation_matrix * pdf.Matrix(scale, scale)).irect
+                painter.fillRect(rect.x0, rect.y0, rect.width, rect.height, QColor(255, 193, 0, 92))
+            painter.end()
+        if self.mark and self.mark[0] == self.number.value():
+            x, y, w, h = self.mark[1]
+            painter = QPainter(img)
+            painter.setPen(QColor("#e27513"))
+            painter.fillRect(
+                int(x * scale) - 4,
+                int(y * scale) - 2,
+                int(w * scale) + 8,
+                int(h * scale) + 4,
+                QColor(255, 196, 0, 55),
+            )
+            painter.drawRect(int(x * scale) - 4, int(y * scale) - 2, int(w * scale) + 8, int(h * scale) + 4)
+            painter.end()
+        result = QPixmap.fromImage(img)
+        result.setDevicePixelRatio(dpr)
+        self.image.setPixmap(result)
+        self.image.adjustSize()
+
+
+def index_book(path, destination):
+    """Run in a separate process so large scans never block Qt."""
+    with pdf.open(path) as doc, closing(sqlite3.connect(destination)) as db, db:
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS pages(book TEXT, page INTEGER, body TEXT, PRIMARY KEY(book,page))"
+        )
+        db.execute("DELETE FROM pages WHERE book=?", (path.name,))
+        model = ROOT / "data/tessdata"
+        for n, p in enumerate(doc, 1):
+            text = p.get_text(sort=True)
+            if not text.strip() and p.get_images():
+                kwargs = dict(tessdata=str(model)) if (model / "fra.traineddata").exists() else {}
+                tp = p.get_textpage_ocr(language="fra", dpi=300, full=True, **kwargs)
+                text = p.get_text(textpage=tp, sort=True)
+            db.execute("INSERT INTO pages VALUES (?,?,?)", (path.name, n, text))
+            if n % 10 == 0:
+                print(n, flush=True)
+        db.execute("CREATE TABLE IF NOT EXISTS books(name TEXT PRIMARY KEY, stamp INTEGER)")
+        db.execute("INSERT OR REPLACE INTO books VALUES (?,?)", (path.name, path.stat().st_mtime_ns))
+
+
+class Difficulties(QWidget):
+    def __init__(self, app, directory=BOOKS, index=INDEX):
+        super().__init__(app, Qt.Window)
+        self.app, self.directory, self.index = app, directory, index
+        self.resize(1150, 820)
+        self.setWindowTitle("Difficultés du français")
+        layout = QVBoxLayout(self)
+        bar = QHBoxLayout()
+        self.search = QLineEdit(placeholderText="Chercher dans tous les ouvrages…")
+        self.search.setClearButtonEnabled(True)
+        toggle = button("Index", lambda: self.tree.setVisible(not self.tree.isVisible()))
+        self.scope = QComboBox()
+        self.scope.currentIndexChanged.connect(self.populate)
+        bar.addWidget(toggle)
+        bar.addWidget(self.scope)
+        bar.addWidget(self.search, 1)
+        bar.addWidget(button("Ajouter des PDF", self.add))
+        bar.addWidget(button("Actualiser", self.reload))
+        layout.addLayout(bar)
+        split = QSplitter()
+        layout.addWidget(split, 1)
+        self.tree = QTreeWidget()
+        self.tree.setHeaderLabels(["Rubrique", "Livre", "Impr.", "PDF"])
+        self.tree.header().setStretchLastSection(False)
+        self.tree.header().setSectionResizeMode(0, QHeaderView.Stretch)
+        for col in range(1, 4):
+            self.tree.header().setSectionResizeMode(col, QHeaderView.ResizeToContents)
+        self.tree.setWordWrap(True)
+        self.tree.headerItem().setToolTip(2, "Numéro imprimé dans le livre")
+        self.tree.headerItem().setToolTip(3, "Page du fichier PDF")
+        self.viewer = PageView()
+        self.viewer.changed = self.display_text
+        self.text = QTextBrowser()
+        self.text.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.text.customContextMenuRequested.connect(lambda pos: app.menu(self.text, pos))
+        self.tabs = QTabWidget()
+        self.tabs.addTab(self.viewer, "Page du PDF")
+        self.tabs.addTab(self.text, "Texte sélectionnable")
+        split.addWidget(self.tree)
+        split.addWidget(self.tabs)
+        split.setSizes([475, 675])
+        self.info = QLabel()
+        layout.addWidget(self.info)
+        self.tree.currentItemChanged.connect(self.select)
+        self.tree.itemClicked.connect(self.return_to_entry)
+        self.timer = QTimer(self, interval=220, singleShot=True)
+        self.timer.timeout.connect(self.populate)
+        self.search.textChanged.connect(lambda: self.timer.start())
+        self.search.returnPressed.connect(self.populate)
+        self.worker = QProcess(self)
+        self.worker.finished.connect(self.completed)
+        self.worker.readyReadStandardOutput.connect(self.progress)
+        self.books = {}
+        self.outlines = {}
+        self.pages = {}
+        self.queue = []
+
+    def add(self):
+        paths, _ = QFileDialog.getOpenFileNames(self, "Ouvrages de difficultés", "", "PDF (*.pdf *.PDF)")
+        self.directory.mkdir(parents=True, exist_ok=True)
+        for name in paths:
+            dest = self.directory / Path(name).name
+            if not dest.exists():
+                shutil.copy2(name, dest)
+            elif Path(name).resolve() != dest.resolve():
+                QMessageBox.warning(
+                    self, "Fichier existant", f"{dest.name} existe déjà. Choisissez un autre nom."
+                )
+        self.reload()
+
+    def reload(self):
+        if self.worker.state():
+            return
+        self.queue.clear()
+        self.books.clear()
+        self.outlines.clear()
+        self.pages.clear()
+        self.index.parent.mkdir(exist_ok=True, parents=True)
+        db = sqlite3.connect(self.index)
+        db.execute("CREATE TABLE IF NOT EXISTS books(name TEXT PRIMARY KEY, stamp INTEGER)")
+        stamps = dict(db.execute("SELECT * FROM books"))
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS layouts(book TEXT PRIMARY KEY,stamp INTEGER,version INTEGER)"
+        )
+        layouts = dict(
+            db.execute("SELECT book,stamp FROM layouts WHERE version=?", (layout_index.VERSION,))
+        )
+        self.scope.blockSignals(True)
+        self.scope.clear()
+        self.scope.addItem("Tous les ouvrages", None)
+        paths = list(self.directory.glob("*.[pP][dD][fF]"))
+        if self.directory == BOOKS:
+            paths.extend(p for p in BOOKS.parent.glob("*.pdf") if "difficulte" in self.app.fold(p.stem))
+        for path in sorted({p.name: p for p in paths}.values()):
+            try:
+                with pdf.open(path) as doc:
+                    if not len(doc) or doc.needs_pass:
+                        raise ValueError("PDF vide ou protégé.")
+                    self.books[path] = (len(doc), doc.get_toc())
+            except (RuntimeError, ValueError, OSError) as exc:
+                QMessageBox.warning(self, "PDF", str(exc))
+                continue
+            book = layout_index.edition(path, self.books[path][0])
+            self.scope.addItem(book or path.stem[:28], path)
+            stamp = path.stat().st_mtime_ns
+            if stamps.get(path.name) == stamp:
+                self.read_pages(db, path)
+            else:
+                self.queue.append((path, False))
+            if book:
+                if layouts.get(path.name) == stamp:
+                    self.read_outline(db, path)
+                else:
+                    self.queue.append((path, True))
+        self.scope.blockSignals(False)
+        db.close()
+        self.populate()
+        self.advance()
+
+    def read_pages(self, db, path):
+        for page, text in db.execute(
+            "SELECT page,body FROM pages WHERE book=? ORDER BY page", (path.name,)
+        ):
+            body = " ".join(text.split())
+            self.pages[path, page] = (text, self.app.fold(body), body)
+
+    def read_outline(self, db, path):
+        entries = {}
+        for i, page, x, y, w, h, title, section, preview in db.execute(
+            "SELECT entry,page,x,y,w,h,title,section,preview FROM outline WHERE book=? ORDER BY rowid",
+            (path.name,),
+        ):
+            if not section:
+                entries[i] = []
+            entries[i].append((title, page, (x, y, w, h), section, preview))
+        self.outlines[path] = entries.values()
+
+    def advance(self):
+        if self.queue:
+            self.active, self.layout_job = self.queue.pop(0)
+            self.info.setText("Indexation · " + self.active.name)
+            self.worker.start(
+                sys.executable,
+                [
+                    str(Path(layout_index.__file__ if self.layout_job else __file__).resolve()),
+                    str(self.active),
+                    str(self.index),
+                ],
+            )
+
+    def progress(self):
+        page = bytes(self.worker.readAllStandardOutput()).decode().strip().splitlines()
+        if page:
+            self.info.setText(f"Indexation · {self.active.name} · p. {page[-1]}")
+
+    def completed(self, code, status):
+        if code or status != QProcess.NormalExit:
+            QMessageBox.warning(
+                self,
+                "Indexation",
+                bytes(self.worker.readAllStandardError()).decode(errors="replace")[-500:],
+            )
+        else:
+            db = sqlite3.connect(self.index)
+            (self.read_outline if self.layout_job else self.read_pages)(db, self.active)
+            db.close()
+            self.populate()
+        self.advance()
+
+    def alphabet(self, paths, key):
+        entries = []
+        for path in paths:
+            for group in self.outlines.get(path, ()):
+                title = group[0][0]
+                if key and key not in self.app.fold(title):
+                    continue
+                name = re.sub(r"^(?:\([^)]+\) |[SD][’']|SE |\[)", "", title)
+                entries.append((self.app.fold(name).replace("œ", "oe"), path, group))
+        letters = {}
+        first = None
+        for name, path, group in sorted(entries, key=lambda row: row[0]):
+            letter = name[0].upper() if name else "?"
+            if letter not in letters:
+                letters[letter] = QTreeWidgetItem(self.tree, [letter])
+            book = layout_index.edition(path, self.books[path][0])
+            heading = letters[letter]
+            for title, page, mark, section, preview in group:
+                label = f"{section}  {preview}" if section else title
+                parent = heading if section else letters[letter]
+                node = QTreeWidgetItem(
+                    parent,
+                    [
+                        label,
+                        book if not section else "",
+                        str(layout_index.printed(book, page) or ""),
+                        str(page),
+                    ],
+                )
+                node.setForeground(0, QColor("#984260" if section else "#594883"))
+                node.setData(0, Qt.UserRole, (str(path), page, mark))
+                node.setToolTip(0, label)
+                if not section:
+                    heading = node
+                    if first is None or self.app.fold(title) == key:
+                        first = node
+        if key:
+            for node in letters.values():
+                node.setExpanded(True)
+        return first, len(entries)
+
+    def populate(self):
+        self.timer.stop()
+        self.tree.clear()
+        key = self.app.fold(" ".join(self.search.text().split()))
+        paths = [p for p in self.books if self.scope.currentData() in (None, p)]
+        first, count = self.alphabet(paths, key)
+        for path in paths:
+            if not key and path in self.outlines:
+                continue
+            length, toc = self.books[path]
+            book = layout_index.edition(path, length)
+            root = QTreeWidgetItem(["Texte · " + book if book else path.stem])
+            stack = {0: root}
+            if key:
+                rows = []
+                for page in range(1, length + 1):
+                    _, norm, body = self.pages.get((path, page), ("", "", ""))
+                    start = norm.find(key)
+                    if start >= 0:
+                        rows.append((1, f"{body[max(0, start - 25) : start + 65]}", page))
+            elif sum(1 for _, _, page in toc if 1 <= page <= length) > 1:
+                rows = toc
+            else:
+                rows = []
+                for page in range(1, length + 1):
+                    if (page - 1) % 25 == 0:
+                        rows.append((1, f"Pages {page}–{min(page + 24, length)}", 0))
+                    text = self.pages.get((path, page), ("",))[0].strip()
+                    line = " ".join(text.partition("\n")[0].split()).strip("0123456789 ")
+                    rows.append((2, f"p. {page}  {line[:42]}", page))
+            for level, label, page in rows:
+                node = QTreeWidgetItem(stack.get(level - 1, root), [label])
+                stack[level] = node
+                if 1 <= page <= length:
+                    node.setText(2, str(layout_index.printed(book, page) or ""))
+                    node.setText(3, str(page))
+                    node.setData(0, Qt.UserRole, (str(path), page))
+                    if first is None:
+                        first = node
+                    count += 1
+            if root.childCount():
+                self.tree.addTopLevelItem(root)
+                root.setExpanded(True)
+        if first:
+            if not key and self.outlines and first.parent():
+                self.select(first)
+            else:
+                self.tree.setCurrentItem(first)
+                self.tree.scrollToItem(first)
+        else:
+            self.select(None)
+        self.info.setText(
+            f"{count} résultats · {len(paths)} ouvrage(s)"
+            if self.books
+            else "Ajoutez vos PDF ou placez-les dans sources/difficultes/."
+        )
+
+    def return_to_entry(self, node, column):
+        data = node.data(0, Qt.UserRole)
+        if data and data[1] != self.viewer.number.value():
+            self.select(node)
+
+    def select(self, node):
+        data = node.data(0, Qt.UserRole) if node else None
+        if node and not data:
+            return
+        self.tabs.setVisible(bool(data))
+        if data:
+            self.viewer.open(Path(data[0]), data[1], self.search.text(), *data[2:])
+
+    def display_text(self, path, page):
+        self.source = f"{path.stem} · PDF {page}"
+        self.text.setPlainText(self.pages.get((path, page), ("Indexation en attente…",))[0])
+        if self.search.text():
+            self.text.find(self.search.text())
+
+
+if __name__ == "__main__":
+    index_book(Path(sys.argv[1]), Path(sys.argv[2]))
