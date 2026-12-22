@@ -1,0 +1,49 @@
+# Le Robert OCR
+
+These scripts target the 1,021-page, two-column scan at
+`sources/DICTIONNAIRE DES COMBINAISONS DE MOTS Le Robert.pdf`.
+Keep that original file for the GUI page viewer. The source, generated
+PDF, database and OCR cache are excluded from Git.
+
+Install the Python dependencies from the root requirements file and
+Tesseract with French data. On macOS, use `brew install tesseract tesseract-lang`.
+Alternatively, install just Tesseract and place the French model
+[fra.traineddata](https://github.com/tesseract-ocr/tessdata_fast/blob/main/fra.traineddata)
+in `data/tessdata/`.
+
+From the repository root with the virtual environment activated, run
+the following commands sequentially.
+
+```sh
+python src/ocr.py --workers 4
+python src/searchable.py --workers 4
+```
+
+The first command recognises PDF pages 10–1020, including blank dividers.
+Compressed word coordinates are cached by source SHA-256 in `data/ocr/`.
+Interrupted scans resume when rerun. Parsing always runs again. The import
+replaces only the Robert tables and their FTS5 index in one transaction.
+Reopen the GUI browser after import. The second command can run independently.
+It also recognises the front and end pages and writes a separate searchable
+copy under `exports/`. The scan remains visible beneath an invisible text layer.
+
+## Data and limitations
+
+- `pages_robert` stores the PDF page number, source hash and OCR body in column order.
+- `articles_robert` stores the lemma and original heading. Numbered articles remain separate.
+- `collocations_robert` stores the construction, partner text, optional example,
+  PDF page and average OCR confidence for the source group. Confidence measures
+  word recognition, not the accuracy of the inferred split or article assignment.
+- `recherche_robert` indexes partner text for accent-insensitive reverse lookup.
+  Search matches tokens, without automatic conjugation or lemmatisation.
+
+The book uses dots of different sizes, italics and small grammatical annotations.
+Some OCR readings combine multiple partners, split an example or attach a
+continuation to the wrong heading. Use page links for verification. The results
+remain separate from generated dictionary senses and vocabulary rankings.
+
+```sql
+SELECT a.lemme, c.construction, c.expression, c.exemple, c.page_pdf
+FROM articles_robert a JOIN collocations_robert c ON c.article_id=a.id
+WHERE a.lemme='accord' ORDER BY c.id;
+```

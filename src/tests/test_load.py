@@ -18,13 +18,14 @@ class Loader(unittest.TestCase):
             source = Path(folder) / 'source.db'
             src = sqlite3.connect(source)
             src.executescript("""
-                CREATE TABLE lexique_lemmes(id,lemme);
-                INSERT INTO lexique_lemmes VALUES (1,'de'),(2,'être'),(3,'avoir'),(4,'le'),(5,'le');
+                CREATE TABLE lexique_lemmes(id,lemme,categorie_source DEFAULT 'NOM');
+                INSERT INTO lexique_lemmes(id,lemme) VALUES (1,'de'),(2,'être'),(3,'avoir'),(4,'le'),(5,'le');
+                INSERT INTO lexique_lemmes VALUES (6,'mentez','VER'),(7,'ils','PRO:per');
                 CREATE TABLE frequences_lemmes(lemme_id,corpus,par_million,statut);
                 INSERT INTO frequences_lemmes
-                SELECT id,'films',100-id*16,'unique' FROM lexique_lemmes;
+                SELECT id,'films',abs(100-id*16),'unique' FROM lexique_lemmes;
                 INSERT INTO frequences_lemmes
-                SELECT id,'livres',100-id*18,'unique' FROM lexique_lemmes;
+                SELECT id,'livres',abs(100-id*18),'unique' FROM lexique_lemmes;
             """)
             src.close()
             load.initialize(self.db, source)
@@ -61,3 +62,14 @@ class Loader(unittest.TestCase):
         for obj in schema['$defs'].values():
             self.assertEqual(set(obj['properties']), set(obj['required']))
         self.assertIn('register', schema['$defs']['Sense']['required'])
+
+    def test_priority(self):
+        self.assertFalse(self.db.execute("SELECT 1 FROM load_priority WHERE word='mentez'").fetchone())
+        self.assertEqual(self.db.execute("SELECT content_frequency FROM load_priority WHERE word='ils'").fetchone(), (0,))
+        self.db.execute("UPDATE load_priority SET content_frequency=0 WHERE word='de'")
+        self.db.execute("INSERT INTO entries(word,model,cost_usd) VALUES ('test','mock',0)")
+        self.db.execute("INSERT INTO lexemes(requete,lemme,categorie) VALUES ('test','test','nom')")
+        self.db.executemany("INSERT INTO collocations(lexeme_id,expression) VALUES (1,?)",
+                            [(f'avoir {i}',) for i in range(10)])
+        self.assertEqual(load.pending(self.db, [], 4), ['avoir','être','le','de'])
+        self.assertEqual(load.pending(self.db, ['de'], 1), ['de'])

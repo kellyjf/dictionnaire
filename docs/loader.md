@@ -4,9 +4,19 @@ The default seed is `../openai/fldb/databases/fldb-v56-semantic-s6/successor.db`
 relative to the project root. The loader reads Lexique lemma frequencies marked
 `unique`, sums grammatical categories per spelling in each corpus, and ranks
 the mean occurrences per million across books and films. Ties use spelling order.
-The import runs once. Provisional campaign annotations are excluded.
+Existing databases need the source once more to build the load_priority table. Provisional campaign annotations are excluded.
 
-Without positional words the loader selects the next ten missing spellings.
+Without positional words the loader selects ten missing spellings by default.
+It ranks by mean book and film frequency for NOM, VER, ADJ and ADV only.
+Other categories contribute no weight. Ties use the original frequency rank.
+Each distinct local collocation containing the spelling adds 5% up to 50%.
+This uses exact case-insensitive tokens, without inflection expansion, and
+is recalculated at the start of each automatic run.
+
+Only VER rows ending in -er, -ir, -ïr or -re count as infinitives. This
+heuristic can omit defective verbs. Other readings of a spelling remain
+eligible. Automatic loads discard verb analyses whose lemma differs from
+the query. Explicit lookups retain all readings.
 With words it processes all missing spellings in argument order, including words
 outside the ranking. Quote multiword expressions. `--count` caps new queries
 in either mode. Matching is case-sensitive and preserves accents.
@@ -34,6 +44,7 @@ fields live in ordinary SQLite columns. Order by child `id` to recover list orde
 | Table | One row represents |
 |---|---|
 | frequencies | One ranked spelling with book and film scores |
+| load_priority | Eligible automatic spelling and unboosted content frequency |
 | entries | One completed query, its model, estimated USD cost and UTC timestamp |
 | lexemes | One returned lemma, category and optional gender, linked by `requete` to `entries.word` |
 | sens | One sense with its original number, definition, example and register |

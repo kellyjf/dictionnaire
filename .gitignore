@@ -4,3 +4,8 @@ __pycache__/
 data/*.db*
 exports/*
 !exports/.gitkeep
+
+sources/*.pdf
+data/ocr/
+data/tessdata/
+.DS_Store

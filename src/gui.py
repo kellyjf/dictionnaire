@@ -13,6 +13,7 @@ from PyQt5.QtWidgets import (
     QTableWidgetItem, QTextBrowser, QVBoxLayout, QWidget,
 )
 
+from robert import Combinations
 from load import DB, DEFAULT_MODEL, ROOT, initialize_schema
 
 
@@ -68,6 +69,9 @@ class Dictionary(QMainWindow):
         self.list = QListWidget()
         nav.addWidget(self.list)
         self.refresh_button = QPushButton('Actualiser')
+        self.combinations = QPushButton('Collocations · Le Robert')
+        self.combinations.clicked.connect(self.show_combinations)
+        nav.addWidget(self.combinations)
         nav.addWidget(self.refresh_button)
         bar = QHBoxLayout()
         main.addLayout(bar)
@@ -129,6 +133,11 @@ class Dictionary(QMainWindow):
         QShortcut(QKeySequence('Esc'), self, activated=self.silence)
         self.refresh()
         self.search.setFocus()
+
+    def show_combinations(self):
+        dialog = Combinations(self, self.title.text(), fold)
+        dialog.exec_()
+        dialog.deleteLater()
 
     def resize_rows(self):
         QTimer.singleShot(0, self.table.resizeRowsToContents)
@@ -301,7 +310,7 @@ class Dictionary(QMainWindow):
 
     def menu(self, widget, pos):
         selected = ''
-        if widget is self.detail:
+        if isinstance(widget, QTextBrowser):
             selected = widget.textCursor().selectedText().replace('\u2029', '\n')
             cursor = widget.cursorForPosition(pos)
             cursor.select(QTextCursor.BlockUnderCursor)

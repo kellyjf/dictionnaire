@@ -41,3 +41,11 @@ On macOS, right-click a field to hear it in Flo’s French (France) voice.
 For part of a definition or example, highlight text in the details pane
 and right-click **Écouter la sélection**. **Écouter** reads the headword.
 Press Escape to stop playback. Use Command-F to focus search.
+
+## Le Robert
+
+Choose **Collocations · Le Robert** in the desktop app. Search for a noun
+or a partner word, clear the search to browse everything, and click a PDF
+page to compare the OCR with the scan. This works without paid lookups.
+
+See [Import and searchable PDF](docs/ocr.md) to rebuild the local data.

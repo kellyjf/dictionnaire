@@ -1,3 +1,4 @@
 openai>=3.63
 pydantic>=2.0
 PyQt5>=5.15.11,<6
+PyMuPDF>=1.26

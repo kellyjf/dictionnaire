@@ -70,3 +70,37 @@ CREATE INDEX IF NOT EXISTS idx_coll_lex ON collocations(lexeme_id);
 CREATE INDEX IF NOT EXISTS idx_coll_sens ON collocations(sens_id);
 CREATE INDEX IF NOT EXISTS idx_relations ON relations_lexicales(sens_id);
 CREATE INDEX IF NOT EXISTS idx_constructions ON constructions(sens_id);
+
+-- Automatic loading only. Keep the original corpus rankings intact.
+CREATE TABLE IF NOT EXISTS load_priority (
+    word TEXT PRIMARY KEY REFERENCES frequencies(word),
+    content_frequency REAL NOT NULL
+);
+
+-- Le Robert is independent of generated senses. Pages are numbered from 1.
+CREATE TABLE IF NOT EXISTS pages_robert (
+    page_pdf INTEGER PRIMARY KEY,
+    texte_ocr TEXT NOT NULL,
+    sha256_pdf TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS articles_robert (
+    id INTEGER PRIMARY KEY,
+    lemme TEXT NOT NULL,
+    entete TEXT NOT NULL,
+    page_pdf INTEGER NOT NULL REFERENCES pages_robert
+);
+CREATE INDEX IF NOT EXISTS idx_robert_lemme ON articles_robert(lemme);
+CREATE TABLE IF NOT EXISTS collocations_robert (
+    id INTEGER PRIMARY KEY,
+    article_id INTEGER NOT NULL REFERENCES articles_robert,
+    page_pdf INTEGER NOT NULL REFERENCES pages_robert,
+    construction TEXT NOT NULL,
+    expression TEXT NOT NULL,
+    exemple TEXT,
+    confiance REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_robert_article ON collocations_robert(article_id);
+CREATE VIRTUAL TABLE IF NOT EXISTS recherche_robert USING fts5(
+    expression, content='collocations_robert', content_rowid='id',
+    tokenize='unicode61 remove_diacritics 2'
+);
