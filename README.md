@@ -1,0 +1,43 @@
+# Dictionnaire
+
+Build a French dictionary in SQLite, one spelling at a time.
+
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python src/load.py --budget 0
+```
+
+The first run imports book and film frequencies from a local FLDB database.
+Use `--frequency-source /path/to/successor.db` if it is outside the default
+location. Subsequent runs use only `data/dictionnaire.db`.
+
+Set `OPENAI_API_KEY` in your environment before generating entries.
+Each command below can incur API charges.
+
+```sh
+python src/load.py --budget 1 --verbose faire prendre permettre
+python src/load.py --budget 5 --count 100 --verbose
+```
+
+See [Loader and database](docs/loader.md) for ranking, budget rules and SQL examples.
+Run offline tests with `PYTHONPATH=src python -m unittest discover -s src/tests`.
+
+## Desktop dictionary
+
+Run `python src/gui.py` in the activated environment. Browsing is offline.
+Search by spelling, lemma or recorded inflection. Accents are optional.
+Press Return or click a suggestion. Select a sense to see its relations,
+examples, constructions and collocations. Click a related term to follow it.
+Use **Retour** to return to the previous sense and **Actualiser** after CLI loads.
+
+Words in the frequency list and related terms marked **à charger** can be
+loaded individually. Click **Charger** and confirm the estimated USD budget
+(default $0.02 per lookup). Only confirmed loads call OpenAI. The default
+model is `gpt-6-luna`, subject to `OPENAI_MODEL`.
+
+On macOS, right-click a field to hear it in Flo’s French (France) voice.
+For part of a definition or example, highlight text in the details pane
+and right-click **Écouter la sélection**. **Écouter** reads the headword.
+Press Escape to stop playback. Use Command-F to focus search.
