@@ -63,7 +63,7 @@ HEADING = re.compile(
 WORD = re.compile(r"[a-zà-ÿœ]+(?:[-’'][a-zà-ÿœ]+)*")
 
 
-def lines(path):
+def word_rows(path):
     groups = defaultdict(list)
     with gzip.open(path, 'rt', encoding='utf8') as f:
         for row in f:
@@ -77,6 +77,11 @@ def lines(path):
             groups[(col, *cells[2:5])].append((x, y, w, h, float(cells[10]), cells[11]))
     ordered = sorted(groups.items(), key=lambda g: (g[0][0], min(t[1] for t in g[1])))
     for (col, *_), words in ordered:
+        yield col, words
+
+
+def lines(path):
+    for col, words in word_rows(path):
         raw = ' '.join(t[-1] for t in words)
         margin = words[0][0] - col*675
         # The scan uses centred dots of two sizes. Tesseract often reads

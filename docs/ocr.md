@@ -59,3 +59,20 @@ ranked rows, alphabetically. Click **Mot associé** for an alphabetical view
 or another header to sort by that column. Click again to reverse the order.
 Select a row for the full example, speech and text selection. Click its PDF
 number to check the scan.
+
+## Read-only review of extra colons
+
+Run `python src/robert_review.py` with the original PDF, its cached TSV
+files and the dictionary database available. This opens SQLite in read-only
+mode and closes the connection before processing the scans. No new OCR,
+model calls or database updates are performed.
+
+Open `exports/robert-review.html` locally to compare imported examples
+with the scan. Filter by printed separator, typography alone or uncertain
+cases. The companion CSV uses a vertical bar between proposed entries.
+The ID identifies a row in the audited database.
+
+A colon inside an example can be a misread dot, a missing boundary before
+an upright partner, or punctuation between two italic examples. Proposals
+are heuristics. Check the scan before accepting a split. These files do
+not change the normal import process or the searchable PDF.

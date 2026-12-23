@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Le Robert · Vérification OCR</title>
+<style>
+body{background:#faf9f5;color:#20334a;margin:0 auto;padding:24px;max-width:1100px;font:16px/1.5 system-ui}
+h1{font: bold 30px Georgia;margin:0} header{position:sticky;top:0;background:#faf9f5;padding:12px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+button,input,select{font:inherit;padding:7px 12px;border-radius:6px;border:1px solid #bfcfcf;background:white}
+button{background:#14675f;color:white;cursor:pointer}button:disabled{opacity:.4}
+article{padding:16px;margin:0 0 18px;background:white;border:1px solid #dde3e1;border-radius:10px}
+h2{font-size:18px;margin:0 0 12px;color:#14675f}img{width:100%;height:auto}
+section{display:grid;grid-template-columns:1.3fr 1fr;gap:20px}
+p{margin:5px 0 10px}aside{padding:10px;background:#eff7f5;border-radius:6px}
+small{color:#586975} @media(max-width:760px){section{display:block}}
+</style>
+<h1>Le Robert · Vérification OCR</h1>
+<small>Lecture seule · Comparez le texte importé au scan. Les séparations proposées restent à vérifier.</small>
+<header><input id="query" placeholder="Mot, texte, page ou identifiant">
+<select id="filter"><option value="">Tous les cas</option><option value="print">Point ou carré</option>
+<option value="type">Typographie seule</option><option value="check">Sans proposition</option></select>
+<button id="prev">‹</button><span id="count"></span><button id="next">›</button></header>
+<main></main>
+<script>
+const rows=[/*ROWS*/];
+const el=id=>document.getElementById(id);
+const fold=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+const reason={dot:'point',square:'carré',upright:'texte droit','type change':'fin d’italique','no marker':'séparation incertaine',ambiguous:'ambigu',unmatched:'texte introuvable'};
+function add(parent,tag,text=''){
+ const e=document.createElement(tag);e.textContent=text;parent.append(e);return e;
+}
+function item(container,word,example){
+ const p=add(container,'p');add(p,'b',word);if(example)add(p,'i',' · '+example);
+}
+let offset=0;
+function draw(){
+ const query=fold(el('query').value),filter=el('filter').value;
+ const results=rows.filter(r=>{
+ const group=!r[6].length?'check':/dot|square/.test(r[3])?'print':'type';
+ return (!filter||filter===group)&&fold(r.slice(0,6).join(' ')).includes(query);
+ });
+ const main=document.querySelector('main');main.replaceChildren();
+ el('count').textContent=results.length?(offset+1)+'–'+Math.min(offset+10,results.length)+' / '+results.length:'Aucun résultat';
+ el('prev').disabled=offset===0;el('next').disabled=offset+10>=results.length;
+ for(const [id,page,word,why,expr,ex,parts,jpg] of results.slice(offset,offset+10)){
+ const card=add(main,'article');add(card,'h2',word+' · PDF '+page+' · № '+id);
+ const body=add(card,'section'),left=add(body,'div'),right=add(body,'div');
+ if(jpg){const img=add(left,'img');img.src='data:image/jpeg;base64,'+jpg;img.alt='Extrait de la page '+page;}
+ add(right,'small','Texte importé');item(right,expr,ex);
+ const note=add(right,'aside');add(note,'small',(parts.length?'Proposition':'À vérifier')+' · '+why.split(' + ').map(k=>reason[k]).join(', '));
+ for(const [term,example] of parts)item(note,term,example);
+ }
+ window.scrollTo(0,0);
+}
+el('query').oninput=el('filter').onchange=()=>{offset=0;draw()};
+el('next').onclick=()=>{offset+=10;draw()};el('prev').onclick=()=>{offset-=10;draw()};draw();
+</script></html>

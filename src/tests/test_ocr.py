@@ -15,6 +15,10 @@ from storage import initialize_schema
 
 
 class ImportTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
     def test_columns_and_separators(self):
         with tempfile.TemporaryDirectory() as folder:
             file = Path(folder) / 'scan.gz'
@@ -34,7 +38,6 @@ class ImportTests(unittest.TestCase):
         self.assertEqual(section('© VERBE + accord'), 'VERBE + accord')
 
     def test_replace_search_and_display(self):
-        app = QApplication.instance() or QApplication([])
         db = sqlite3.connect(':memory:')
         self.addCleanup(db.close)
         initialize_schema(db)
@@ -58,10 +61,9 @@ class ImportTests(unittest.TestCase):
         dialog.search.setText('accord')
         dialog.filter()
         self.assertIn('PDF 16', dialog.text.toPlainText())
-        app.processEvents()
+        self.app.processEvents()
 
     def test_table_frequency_and_alphabetical_fallback(self):
-        app = QApplication.instance() or QApplication([])
         db = sqlite3.connect(':memory:')
         self.addCleanup(db.close)
         initialize_schema(db)
@@ -88,4 +90,4 @@ class ImportTests(unittest.TestCase):
         with patch.object(view, 'source_page') as open_page:
             view.table.cellClicked.emit(0, 4)
             open_page.assert_called_once_with(16)
-        app.processEvents()
+        self.app.processEvents()

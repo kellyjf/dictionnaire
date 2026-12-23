@@ -27,7 +27,7 @@ def bundle(dictionary_only=False):
     files = [ROOT / 'data/dictionnaire.db']
     if not dictionary_only:
         files += [ROOT / x for x in ('README.md', 'requirements.txt', '.gitignore')]
-        for pattern in ('src/*.py', 'src/tests/*.py', 'src/*.sql', 'docs/*.md'):
+        for pattern in ('src/*.py', 'src/tests/*.py', 'src/*.sql', 'src/*.html', 'docs/*.md'):
             files.extend(ROOT.glob(pattern))
         for optional in ('data/apprentissage.db', 'sources/grammar.db',
                          'sources/DICTIONNAIRE DES COMBINAISONS DE MOTS Le Robert.pdf'):
