@@ -66,3 +66,11 @@ dictionary or a page number to open the adjacent PDF viewer.
 Each headword appears once in the Collocations index. If Le Robert has
 several articles for a word, choose one from the menu beside the search
 field. Frequencies display as whole numbers and sort at full precision.
+
+## PDF zoom
+
+In Grammaire, Difficultés and Collocations, turn the mouse wheel over
+a page or pinch on a trackpad to zoom around the pointer. Two-finger
+scrolling pans the enlarged page. If your desktop sends scroll events
+instead of a pinch, hold Ctrl or Command while scrolling to zoom.
+The + and − buttons remain available.

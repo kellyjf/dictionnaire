@@ -29,6 +29,7 @@ from PyQt5.QtWidgets import (
 import pymupdf as pdf
 
 from cards import button
+from pdf_zoom import PdfZoom
 import difficulty_index as layout_index
 import re
 
@@ -71,6 +72,7 @@ class PageView(QWidget):
         self.scroll.setStyleSheet("QScrollArea {background:#e0e7e7;border:none}")
         self.image = QLabel()
         self.scroll.setWidget(self.image)
+        self.zoom_input = PdfZoom(self.scroll, lambda: self.zoom, self.scale)
         self.scroll.setMinimumSize(240, 160)
         layout.addWidget(self.scroll, 1)
         self.delay = QTimer(self, interval=65, singleShot=True)

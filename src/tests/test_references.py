@@ -211,3 +211,68 @@ class ReferenceTests(unittest.TestCase):
         w.show_books()
         b.close()
         self.assertTrue(b.d_phrase.isVisible())
+
+    def test_pdf_zoom_inputs_and_pan(self):
+        from PyQt5.QtCore import QPoint
+        from PyQt5.QtGui import QNativeGestureEvent, QWheelEvent
+        from PyQt5.QtTest import QTest
+        from reference import PageView
+
+        path = self.root / "Zoom.pdf"
+        with pymupdf.open() as doc:
+            doc.new_page(width=400, height=420)
+            doc.new_page(width=400, height=420)
+            doc.save(path)
+        page = PageView()
+        self.addCleanup(page.close)
+        page.resize(540, 510)
+        page.show()
+        page.open(path, 1)
+        QTest.qWait(100)
+        viewport = page.scroll.viewport()
+        point = viewport.rect().center() + QPoint(30, 50)
+
+        def wheel(delta, pixels=0, modifier=Qt.NoModifier):
+            event = QWheelEvent(
+                point,
+                viewport.mapToGlobal(point),
+                QPoint(0, pixels),
+                QPoint(0, delta),
+                Qt.NoButton,
+                modifier,
+                Qt.ScrollUpdate if pixels else Qt.NoScrollPhase,
+                False,
+            )
+            self.app.sendEvent(viewport, event)
+
+        def anchor():
+            relative = point - page.image.pos()
+            return (relative.x() / page.image.width(), relative.y() / page.image.height())
+
+        old = anchor()
+        wheel(120)
+        wheel(120)
+        QTest.qWait(80)
+        self.assertAlmostEqual(page.zoom, 1.44)
+        local = page.image.mapFrom(viewport, point)
+        event = QNativeGestureEvent(
+            Qt.ZoomNativeGesture, local, point, viewport.mapToGlobal(point), 0.5, 1, 0
+        )
+        self.app.sendEvent(page.image, event)
+        QTest.qWait(80)
+        self.assertAlmostEqual(page.zoom, 2.16)
+        for before, after in zip(old, anchor()):
+            self.assertAlmostEqual(before, after, delta=0.005)
+        bar = page.scroll.verticalScrollBar()
+        prior = bar.value()
+        wheel(0, -40)
+        QTest.qWait(80)
+        self.assertAlmostEqual(page.zoom, 2.16)
+        self.assertGreater(bar.value(), prior)
+        wheel(-120, -20, Qt.ControlModifier)
+        QTest.qWait(80)
+        self.assertAlmostEqual(page.zoom, 1.8)
+        wheel(120)
+        page.next.click()
+        QTest.qWait(80)
+        self.assertAlmostEqual(page.zoom, 1.8)

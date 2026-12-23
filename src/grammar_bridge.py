@@ -10,6 +10,7 @@ from PyQt5.QtCore import Qt, QThread
 from PyQt5.QtWidgets import QToolBar, QTabWidget
 from openai import OpenAI
 from lexeme import DEFAULT_MODEL
+from pdf_zoom import PdfZoom
 from questions import answer, Questions, linked_answer, open_term
 from html import escape
 import re
@@ -114,6 +115,8 @@ def browser(app):
     class Books(desktop.App):
         def __init__(self):
             super().__init__()
+            self.page_scroll.setAlignment(Qt.AlignHCenter | Qt.AlignTop)
+            self.zoom_input = PdfZoom(self.page_scroll, lambda: self.zoom, self.set_zoom)
             self.fit_box.setCurrentIndex(0)
             self.p_ask.setText("Demander à OpenAI")
             self.p_ask.setToolTip(
@@ -161,6 +164,18 @@ def browser(app):
             for widget in (self.topic_text, self.concept_view, self.p_answer, self.p_table, self.p_panel):
                 widget.setContextMenuPolicy(Qt.CustomContextMenu)
                 widget.customContextMenuRequested.connect(lambda pos, w=widget: app.menu(w, pos))
+
+        def fit_area(self):
+            size = self.page_scroll.maximumViewportSize()
+            return size.width() - 16, size.height() - 4
+
+        def render(self, *args, **kwargs):
+            super().render(*args, **kwargs)
+            self.page_img.adjustSize()
+
+        def rerender(self):
+            super().rerender()
+            self.page_img.adjustSize()
 
         def closeEvent(self, event):
             # The diagrammer and its searches have an independent lifetime.
