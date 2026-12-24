@@ -3,6 +3,8 @@ from interface_language import preferred, ui
 from datetime import datetime
 from html import escape
 import time
+import subprocess
+from library_db import ROOT
 import os
 import credentials
 from PyQt5.QtCore import Qt, QTimer, pyqtSignal
@@ -340,6 +342,18 @@ class Practice(QWidget):
             self.refresh()
 
 
+def git_revision():
+    """Capture this checkout at launch, even if a later pull changes HEAD."""
+    if (ROOT / '.git').exists():
+        try:
+            return subprocess.check_output(
+                ['git', 'log', '-1', '--format=%h  ·  %ci', 'HEAD'],
+                cwd=ROOT, text=True, stderr=subprocess.DEVNULL, timeout=2).strip()
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return ui('Révision indisponible')
+
+
 class Preferences(QWidget):
     language_changed = pyqtSignal()
 
@@ -349,6 +363,9 @@ class Preferences(QWidget):
         self.inputs = {}
         layout = QFormLayout(self)
         layout.setContentsMargins(36, 16, 36, 16)
+        self.revision = QLabel(git_revision())
+        self.revision.setTextInteractionFlags(Qt.TextSelectableByMouse | Qt.TextSelectableByKeyboard)
+        layout.addRow(ui('Révision Git au démarrage'), self.revision)
         self.local_settings = settings
         self.language = QComboBox()
         self.language.addItem('Français', 'fr')

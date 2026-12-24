@@ -56,11 +56,14 @@ def show_export(parent, path, pages):
 
 
 class Export(QThread):
-    def __init__(self, path, groups, paper, up, english):
+    def __init__(self, path, groups, paper, up, english, thematic, collections, cut_stack):
         super().__init__()
         self.path = path
         self.args = groups, paper, up
         self.english = english
+        self.thematic = thematic
+        self.collections = collections
+        self.cut_stack = cut_stack
         self.error = None
 
     def run(self):
@@ -68,7 +71,8 @@ class Export(QThread):
             from booklet import export_booklet
             with TemporaryDirectory(dir=self.path.parent) as folder:
                 temp = Path(folder)/'livret.pdf'
-                self.pages = export_booklet(temp, *self.args, english=self.english)
+                self.pages = export_booklet(temp, *self.args, english=self.english, thematic=self.thematic,
+                                            collections=self.collections, cut_stack=self.cut_stack)
                 temp.replace(self.path)
         except ImportError:
             self.error = ui('Installez les dépendances de requirements.txt, puis relancez l’application.')
@@ -86,10 +90,14 @@ class BookletDialog(QDialog):
         layout = QVBoxLayout(self)
         self.search = QLineEdit(placeholderText=ui('Rechercher un groupe ou un terme…'))
         self.search.setClearButtonEnabled(True)
+        self.search.setText(parent.search.text())
+        self.all_words = QCheckBox(ui('Tous les mots'))
+        self.all_words.setChecked(parent.all_words.isChecked())
         filters = QHBoxLayout()
         filters.addWidget(self.search, 1)
         self.presence = QCheckBox(ui("Avec illustration uniquement"))
         self.presence.setToolTip(ui("Limiter la liste et le PDF sans modifier les cases cochées"))
+        filters.addWidget(self.all_words)
         filters.addWidget(self.presence)
         layout.addLayout(filters)
         choices = QHBoxLayout()
@@ -97,9 +105,14 @@ class BookletDialog(QDialog):
         self.scope.addItems([ui('Sélection Livret'), ui('Tous les résultats')])
         self.scope.setToolTip(ui("Imprimer les groupes cochés ou tous les résultats visibles"))
         self.collection = QComboBox()
-        for name, cid in parent.organization.filters():
-            self.collection.addItem(name, cid)
-        for box in (self.scope, self.collection):
+        self.chapter = QComboBox()
+        self.level = QComboBox()
+        for target, source in ((self.collection, parent.tag_filter), (self.chapter, parent.chapter_filter),
+                               (self.level, parent.level_filter)):
+            for i in range(source.count()):
+                target.addItem(source.itemText(i), source.itemData(i))
+            target.setCurrentIndex(source.currentIndex())
+        for box in (self.scope, self.collection, self.chapter, self.level):
             choices.addWidget(box, 1)
             box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
             if box is not self.scope:
@@ -117,6 +130,7 @@ class BookletDialog(QDialog):
             item.setData(Qt.UserRole, g.id)
             item.setCheckState(Qt.Checked if g.id in parent.marked else Qt.Unchecked)
         self.search.textChanged.connect(self.filter)
+        self.all_words.toggled.connect(lambda: self.filter(self.search.text()))
         self.presence.toggled.connect(lambda: self.filter(self.search.text()))
         self.list.itemChanged.connect(self.update_count)
         bar = QHBoxLayout()
@@ -135,17 +149,21 @@ class BookletDialog(QDialog):
         self.paper = QComboBox()
         self.paper.addItems(['Letter', 'A4'])
         self.mode = QComboBox()
-        self.mode.addItem(ui('Lecture · 1 page'), 1)
-        self.mode.addItem(ui('Couper et empiler · 2 pages'), 2)
-        self.mode.addItem(ui('Couper et empiler · 4 pages'), 4)
+        for up in (1, 2, 4):
+            self.mode.addItem(ui('1 page par feuille') if up == 1 else ui('{} pages par feuille').format(up), up)
+        self.cut_stack = QCheckBox(ui('Couper et empiler'))
         self.english = QCheckBox(ui('Inclure l’anglais'))
         english_checkbox(self.english, parent.settings, 'booklet')
-        for control in (self.paper, self.mode, self.english):
+        self.order = QComboBox()
+        self.order.addItem(ui('Par chapitre'), True)
+        self.order.addItem(ui('Ordre alphabétique'), False)
+        for control in (self.paper, self.mode, self.cut_stack, self.order, self.english):
             line.addWidget(control)
         self.hint = QLabel()
         self.hint.setWordWrap(True)
         layout.addWidget(self.hint)
         self.mode.currentIndexChanged.connect(self.instructions)
+        self.cut_stack.toggled.connect(self.instructions)
         self.instructions()
         actions = QHBoxLayout()
         layout.addLayout(actions)
@@ -159,7 +177,10 @@ class BookletDialog(QDialog):
             btn.setAutoDefault(False)
             actions.addWidget(btn)
         self.scope.currentIndexChanged.connect(self.change_scope)
-        self.update_count()
+        self.filter(self.search.text())
+        if (self.search.text().strip() or self.collection.currentIndex() or self.chapter.currentIndex()
+                or self.level.currentIndex() or not parent.marked):
+            self.scope.setCurrentIndex(1)
 
     def change_scope(self, index):
         # Preserve the user's pending checkmarks while displaying the filtered list.
@@ -176,6 +197,12 @@ class BookletDialog(QDialog):
 
     def instructions(self):
         mode = self.mode.currentData()
+        self.cut_stack.setEnabled(mode > 1)
+        if mode == 1:
+            self.cut_stack.setChecked(False)
+        elif not self.cut_stack.isChecked():
+            self.hint.setText(ui('Lecture · couverture pleine page. Le sommaire, chaque chapitre et l’index commencent sur une nouvelle feuille.'))
+            return
         order = (ui('gauche, droite') if mode == 2 else ui('haut gauche, haut droite, bas gauche, bas droite'))
         self.hint.setText(ui('Couverture, sommaire cliquable et signets. Un groupe peut occuper plusieurs pages.')
                           if mode == 1 else ui('Imprimez en recto simple, taille réelle, une feuille PDF par feuille. Placez la feuille 1 dessus, face visible. Coupez sur les traits. Ordre des piles de haut en bas : ') + order + ui('. Retirez les blancs à la fin.'))
@@ -183,17 +210,22 @@ class BookletDialog(QDialog):
     def items(self):
         return (self.list.item(i) for i in range(self.list.count()))
 
-    def matches_filters(self, gid):
+    def matches_filters(self, gid, query=""):
         org = self.browser.organization
         cid = self.collection.currentData()
+        group = self.browser.catalogue.groups[gid]
         return ((not self.presence.isChecked() or gid in self.illustrated)
-                and org.matches(gid, cid))
+                and self.chapter.currentData() in (None, group.chapter)
+                and org.matches(gid, cid)
+                and any(self.browser.matching_words(group, group.terms(), query,
+                                                    self.all_words.isChecked(), self.level.currentData())))
 
     def filter(self, text):
         fold = self.browser.app.fold
         query = fold(text.strip())
         for item in self.items():
-            item.setHidden(not self.matches_filters(item.data(Qt.UserRole)) or query not in fold(item.text()))
+            gid = item.data(Qt.UserRole)
+            item.setHidden(not self.matches_filters(gid, query))
         self.update_count()
 
     def mark(self, state):
@@ -219,6 +251,13 @@ class BookletDialog(QDialog):
         if self.browser.set_marks(self.ids):
             self.accept()
 
+    def cover_collections(self):
+        org = self.browser.organization
+        cid = self.collection.currentData()
+        if cid in org.names:
+            return {gid: [org.names[cid]] for gid in self.print_ids}
+        return {gid: org.labels(gid) for gid in self.print_ids}
+
     def generate(self):
         name = ROOT/'exports'/datetime.now().strftime('Nuances-%Y%m%d-%H%M%S.pdf')
         name.parent.mkdir(exist_ok=True)
@@ -232,7 +271,9 @@ class BookletDialog(QDialog):
         if not self.scope.currentIndex() and not self.browser.set_marks(self.ids):
             return
         groups = [self.browser.catalogue.groups[i] for i in self.print_ids]
-        self.job = Export(path, groups, self.paper.currentText(), self.mode.currentData(), self.english.isChecked())
+        self.job = Export(path, groups, self.paper.currentText(), self.mode.currentData(),
+                          self.english.isChecked(), self.order.currentData(), self.cover_collections(),
+                          self.cut_stack.isChecked())
         self.setEnabled(False)
         self.export.setText(ui('Création du PDF…'))
         self.job.finished.connect(self.complete)

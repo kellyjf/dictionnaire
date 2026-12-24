@@ -45,7 +45,12 @@ and include it in every push.
   checkmarks for quick selection. Let the image queue prioritize checkmarks.
 - Keep booklet pages visually consistent with the browser. Offer a linked
   reader PDF and 2-up and 4-up cut-and-stack layouts. Filter by tags and
-  illustration availability. Offer to open the PDF or reveal it in Finder.
+  illustration availability. Copy browser filters into PDF export. Default
+  to thematic chapters, offer alphabetical order and index every member.
+  Name included collections and use an illustration from them on the cover.
+  Use one continuous TOC with indented full group listings. Keep the
+  alphabetical word index dense and link every occurrence to its group.
+  Show result counts and distinct groups in word mode. Offer to open the PDF or reveal it in Finder.
 - For new filename sequences use four digits. Keep existing image IDs and
   filenames stable. Sync changed media independently of database updates.
 
@@ -210,3 +215,33 @@ spending authorized. The pilot HTML and JSON receipt are outside the usual
 media sync. Copy both separately to review offline without another call.
 No schema migration is required. Restart the GUI after updating.
 Native Wayland launch still needs desktop testing.
+
+2026-12-24 chapter update. Reviewed 502 Luna proposals ($0.008380
+estimated), adjusted 34 and saved all 502 in chapitres_nuances locally.
+The library carries the assignments. On an older checkout without this
+table, groups appear unclassified until the updated database is synced.
+No further API calls needed. Settings now identifies the Git commit and timestamp at launch.
+114 offline tests passed, including cover selection in all three layouts.
+Verified 503 reader header links back to the exact group listings across
+14 contents pages. Four live filter combinations matched export
+IDs. The illustrated reader now uses a continuous TOC and seven pages of
+word links for 1,340 entries. Chapter and group bookmarks have independent
+destinations even when they open the same page. The reader and receipts
+stay in exports. Review personal and project AGENTS.md during precommit
+documentation updates.
+
+2026-12-24. Page count per sheet and cut-and-stack ordering are independent.
+The GUI defaults to consecutive reader order at all three sizes. For existing
+Python callers, pass cut_stack=False for multi-page readers. Verified all
+644 logical pages of the two-up reader across 326 sheets, without cut marks.
+Reader covers fill the first sheet. Contents, chapters and the index begin
+on fresh sheets. Cut-and-stack ordering is unchanged.
+Chapter headers and TOC headings use matching faint tints keyed by chapter
+ID. Checked all 12 colors in the two-up reader. 116 offline tests passed.
+
+
+2026-12-24 release check. Local suite passed 116 tests. Denver preflight
+found a clean checkout and a changed library. After sync, verify the 502
+assignments across 12 chapters and restart the GUI to see the new revision.
+Generated reader PDFs stay local. Recreate them offline from the Nuances
+export dialog. No dependency changes.

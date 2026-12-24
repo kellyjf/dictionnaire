@@ -1,5 +1,6 @@
 """Editor for imported and personal comparisons."""
 from interface_language import ui
+from nuance_chapters import CHAPTERS, assign
 from contextlib import closing
 import sqlite3
 import re
@@ -7,7 +8,7 @@ import re
 from PyQt5.QtCore import QThread, Qt
 
 from PyQt5.QtWidgets import (QDialog, QDialogButtonBox, QHBoxLayout, QHeaderView,
-                             QCheckBox, QLabel, QMessageBox, QPlainTextEdit, QPushButton, QTableWidget,
+                             QCheckBox, QComboBox, QLabel, QMessageBox, QPlainTextEdit, QPushButton, QTableWidget,
                              QTableWidgetItem, QVBoxLayout)
 from nuances import MODEL, TRANSLATOR, SCHEMA, draft_group, key, save_english, save_group, suggest_members, translate_summary
 
@@ -75,6 +76,14 @@ class GroupEditor(QDialog):
         self.resize(940, 560)
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel(ui('Le premier terme donne son titre au groupe.')))
+        chapter_line = QHBoxLayout()
+        chapter_line.addWidget(QLabel(ui('Chapitre')))
+        self.chapter = QComboBox()
+        self.chapter.addItems([ui(name) for name in CHAPTERS])
+        self.original_chapter = group.chapter if group else 0
+        self.chapter.setCurrentIndex(self.original_chapter)
+        chapter_line.addWidget(self.chapter, 1)
+        layout.addLayout(chapter_line)
         if group is None:
             self.resize(940, 670)
             entry = QHBoxLayout()
@@ -284,13 +293,15 @@ class GroupEditor(QDialog):
                 english = self.english.toPlainText()
                 if self.gid is not None and (rows, summary) == self.original:
                     # A translation alone must preserve the French text and Astra source links.
-                    if english != self.original_english or self.translation:
-                        db.executescript(SCHEMA)
-                        with db:
+                    db.executescript(SCHEMA)
+                    with db:
+                        if self.chapter.currentIndex() != self.original_chapter:
+                            assign(db, self.gid, self.chapter.currentIndex())
+                        if english != self.original_english or self.translation:
                             save_english(db, self.gid, english, self.translation)
                 else:
                     self.gid = save_group(db, self.gid, rows, summary, self.draft, english, self.translation,
-                                          self.suggestions)
+                                          self.suggestions, chapter=self.chapter.currentIndex())
         except (sqlite3.Error, ValueError) as exc:
             self.error.setText(str(exc))
             return

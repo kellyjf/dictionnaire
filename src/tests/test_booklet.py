@@ -16,6 +16,37 @@ class BookletTests(unittest.TestCase):
                 stacks = zip(*sheets(n, up))
                 self.assertEqual([x for pile in stacks for x in pile if x is not None], list(range(n)))
 
+    def test_multi_page_reader_order_and_header_links(self):
+        groups = [Group(i, f'mot{i}', '', '', chapter=1+i//3) for i in range(6)]
+        with TemporaryDirectory() as folder:
+            for up in (2, 4):
+                self.assertEqual(list(sheets(5, up, False))[-1], [4] + [None]*(up-1))
+                path = Path(folder)/'reader.pdf'
+                n = export_booklet(path, groups, up=up, cut_stack=False, thematic=True, pictures=False)
+                with pdf.open(path) as doc:
+                    depth = (3+up-1)//up
+                    self.assertEqual(n, 9)
+                    self.assertEqual(len(doc), 3+2*depth)
+                    self.assertEqual([t[2] for t in doc.get_toc() if t[0] == 1],
+                                     [1, 2, 3, 3+depth, len(doc)])
+                    self.assertAlmostEqual(doc[0].get_drawings()[0]['rect'].width, doc[0].rect.width)
+                    self.assertAlmostEqual(doc[0].get_drawings()[0]['rect'].height, doc[0].rect.height)
+                    self.assertEqual(doc[0].get_links()[0]['page'], 1)
+                    self.assertIn('SOMMAIRE', doc[1].get_text())
+                    for sheet in doc:
+                        self.assertFalse(any((d['dashes'] or '').startswith('[ 2 3') for d in sheet.get_drawings()))
+                    for i in range(6):
+                        page = doc[2 + (i//3)*depth + (i%3)//up]
+                        slot = (i%3)%up
+                        title = max(page.search_for(f'mot{i}'), key=lambda rect: rect.height)
+                        self.assertEqual(int(title.x0 >= page.rect.width/2), slot%2)
+                        y = slot//2 * page.rect.height/2
+                        self.assertTrue(y < title.y0 < y+70)
+                        link = next(link for link in page.get_links()
+                                    if link['from'].contains(pdf.Point(title.x0+3, y+20)))
+                        self.assertEqual(link['page'], 1)
+                        self.assertAlmostEqual(link['to'].x, 0)
+
     def test_all_layouts_have_working_links_and_text(self):
         groups = [Group(i, title, 'Texte français.', '', english='English note.')
                   for i, title in enumerate(('zèbre', 'âne', 'bœuf', 'chat', 'loup'))]
@@ -23,7 +54,7 @@ class BookletTests(unittest.TestCase):
             for up in (1, 2, 4):
                 path = Path(folder)/f'{up}.pdf'
                 n = export_booklet(path, groups, up=up, pictures=False)
-                self.assertEqual(n, 7)
+                self.assertEqual(n, 8)
                 with pdf.open(path) as doc:
                     depth = len(doc)
                     self.assertEqual(depth, (n + up - 1)//up)
@@ -32,7 +63,7 @@ class BookletTests(unittest.TestCase):
                     self.assertEqual(text.count('English note.'), len(groups))
                     self.assertIn('bœuf', text)
                     links = [link for page in doc for link in page.get_links()]
-                    self.assertEqual(len(links), n + len(groups))
+                    self.assertEqual(len(links), n + 2*len(groups) + 1)
                     self.assertTrue(all(link['kind'] == pdf.LINK_GOTO for link in links))
                     page = doc[1]
                     for i, link in enumerate(page.get_links()[:len(groups)], start=2):
@@ -40,6 +71,92 @@ class BookletTests(unittest.TestCase):
                         slot = i // depth
                         self.assertAlmostEqual(link['to'].x, slot % 2 * page.rect.width / 2)
                         self.assertAlmostEqual(link['to'].y, slot // 2 * page.rect.height / 2)
+
+    def test_chapter_navigation_and_repeated_members(self):
+        groups = [Group(1, 'zèle', '', '', words=['ardeur'], chapter=2),
+                  Group(2, 'amour', '', '', words=['ardeur'], chapter=1),
+                  Group(3, 'joie', '', '', chapter=1),
+                  Group(4, 'autre', '', '')]
+        with TemporaryDirectory() as folder:
+            for up in (1, 2, 4):
+                path = Path(folder)/'chapters.pdf'
+                n = export_booklet(path, groups, up=up, pictures=False, thematic=True)
+                with pdf.open(path) as doc:
+                    toc = doc.get_toc()
+                    self.assertEqual([t[1] for t in toc if t[0] == 2], ['amour','joie','zèle','autre'])
+                    self.assertIn('Émotions et sentiments', toc[2][1])
+                    self.assertEqual(toc[-1][1], 'Index des mots')
+                    self.assertEqual(len(doc), (n+up-1)//up)
+                    links = [link for page in doc for link in page.get_links()]
+                    self.assertTrue(all(link['kind'] == pdf.LINK_GOTO for link in links))
+                    if up == 1:
+                        self.assertEqual([l['page'] for l in doc[1].get_links()[:-1]], [2,2,3,4,4,5,5,6])
+                        self.assertEqual(doc[3].get_links()[-1]['page'], 1)
+                        self.assertEqual(doc[1].get_text().count('ardeur'), 2)
+                        self.assertGreater(doc[1].search_for('amour')[0].x0, doc[1].search_for('01')[0].x0)
+                        self.assertEqual([l['page'] for l in doc[-1].get_links()[:3]], [2,2,4])
+
+    def test_chapter_tints_match_contents_and_continuations(self):
+        from booklet import CHAPTER_TINTS
+        from nuance_chapters import CHAPTERS
+        self.assertEqual(len(set(CHAPTER_TINTS)), len(CHAPTERS))
+        groups = [Group(i, f'mot{i}', 'Phrase. '*1400 if i == 1 else '', '', chapter=i)
+                  for i in range(1, len(CHAPTERS))]
+        with TemporaryDirectory() as folder:
+            path = Path(folder)/'tints.pdf'
+            export_booklet(path, groups, thematic=True, pictures=False)
+            with pdf.open(path) as doc:
+                starts = [page-1 for level, _, page in doc.get_toc() if level == 1][2:]
+                self.assertGreater(starts[1]-starts[0], 1)
+                def fills(page):
+                    return {tuple(round(v*255) for v in d['fill'])
+                            for d in page.get_drawings() if d['fill']}
+                contents = fills(doc[1])
+                for n, (first, stop) in enumerate(zip(starts, starts[1:]), 1):
+                    tint = tuple(round(v*255) for v in CHAPTER_TINTS[n].rgb())
+                    self.assertIn(tint, contents)
+                    for i in range(first, stop):
+                        self.assertIn(tint, fills(doc[i]))
+
+    def test_reader_header_returns_to_specific_contents_page(self):
+        groups = [Group(i, f'mot {i:02d}', '', '', chapter=1) for i in range(45)]
+        with TemporaryDirectory() as folder:
+            path = Path(folder)/'headers.pdf'
+            export_booklet(path, groups, thematic=True, pictures=False)
+            with pdf.open(path) as doc:
+                entries = [entry for entry in doc.get_toc() if entry[0] == 2]
+                for entry, expected in ((entries[0], 1), (entries[-1], 2)):
+                    page = doc[entry[2]-1]
+                    heading = page.search_for('ÉMOTIONS ET SENTIMENTS')[0]
+                    links = [link for link in page.get_links() if link['from'].contains(heading)]
+                    self.assertEqual([link['page'] for link in links], [expected])
+                    self.assertTrue(any(link['page'] == page.number for link in doc[expected].get_links()))
+
+    def test_cover_uses_exported_collection_artwork(self):
+        from unittest.mock import patch
+        from PIL import Image
+        groups = [Group(1, 'a', '', ''), Group(2, 'b', '', ''), Group(3, 'c', '', '')]
+        collections = {1: [], 2: ['Voyage', 'Santé'], 3: ['Voyage'], 4: ['Autre']}
+        with TemporaryDirectory() as folder, patch('nuance_view.PICTURES', Path(folder)):
+            Image.new('RGB', (60, 30), 'red').save(groups[0].picture)
+            Image.new('RGB', (60, 30), 'blue').save(groups[1].picture)
+            for up in (1, 2, 4):
+                path = Path(folder)/'cover.pdf'
+                export_booklet(path, groups, up=up, collections=collections)
+                with pdf.open(path) as doc:
+                    page = doc[0]
+                    rect = pdf.Rect(0, 0, page.rect.width/(2 if up > 1 else 1),
+                                    page.rect.height/(2 if up == 4 else 1))
+                    text = page.get_text(clip=rect)
+                    self.assertIn('Santé', text)
+                    self.assertEqual(text.count('Voyage'), 1)
+                    self.assertNotIn('Autre', text)
+                    img = next(i for i in page.get_image_info(xrefs=True) if rect.contains(pdf.Rect(i['bbox'])))
+                    self.assertGreater(pdf.Pixmap(doc, img['xref']).pixel(0, 0)[2], 240)
+            export_booklet(path, [groups[2]], collections=collections)
+            with pdf.open(path) as doc:
+                self.assertIn('Voyage', doc[0].get_text())
+                self.assertFalse(doc[0].get_images())
 
     def test_long_group(self):
         group = Group(1, 'grand', 'Un long passage. '*400 + 'Dernière ligne.', '')

@@ -189,7 +189,7 @@ def save_english(db, gid, english, translation=None, call=None):
         db.execute('DELETE FROM explications_en WHERE groupe_id=?', (gid,))
 
 
-def save_group(db, gid, rows, summary, draft=None, english='', translation=None, suggestions=()):
+def save_group(db, gid, rows, summary, draft=None, english='', translation=None, suggestions=(), chapter=None):
     """The first term names the group. Keep IDs, original page links and raw API records."""
     rows = [tuple(value.strip() for value in row) for row in rows if any(v.strip() for v in row)]
     names = [key(row[0]) for row in rows]
@@ -212,6 +212,9 @@ def save_group(db, gid, rows, summary, draft=None, english='', translation=None,
                 raise ValueError("Groupe introuvable.")
             source = source[0]
             db.execute('UPDATE groupes SET titre=?,cle=? WHERE id=?', (title, names[0], gid))
+        if chapter is not None:
+            from nuance_chapters import assign
+            assign(db, gid, chapter)
         pages = dict(db.execute('SELECT mot,page FROM mots WHERE groupe_id=?', (gid,)))
         db.execute('INSERT OR IGNORE INTO nuances_personnelles VALUES(?,?,?)',
                    (gid, source, json.dumps(sorted({p for p in pages.values() if p}))))

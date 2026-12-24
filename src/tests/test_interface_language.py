@@ -37,6 +37,15 @@ class InterfaceLanguage(unittest.TestCase):
         self.addCleanup(settings.sync)
         return window
 
+    def test_revision_label(self):
+        from unittest.mock import patch
+        with patch('practice.git_revision', return_value='abc1234  ·  2026-12-24 01:05:10 -0700'):
+            window = self.launch()
+        self.assertEqual(window.settings.revision.text(), 'abc1234  ·  2026-12-24 01:05:10 -0700')
+        from practice import git_revision
+        with patch('practice.subprocess.check_output', side_effect=FileNotFoundError):
+            self.assertEqual(git_revision(), 'Révision indisponible')
+
     def test_platform(self):
         env = {}
         configure_platform('linux', env)

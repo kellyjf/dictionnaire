@@ -42,6 +42,9 @@ The browser remembers the selected group, **Tous les mots** mode and
 the exact member row on this computer. Clearing the search keeps the
 selected row. Reopening the window scrolls back to it. Dictionary and flashcard links open their specific group.
 
+The footer below the index shows matching rows out of all rows in the current mode.
+**Tous les mots** also shows how many distinct groups the matching words represent.
+
 The Tags column fills the remaining width. Drag the other column boundaries to resize them. Their widths are saved on this computer.
 Click **Autres mots** to sort alphabetically by the other group members.
 Hover over the cell to see all members and their CECR levels. **Tous les mots**
@@ -278,10 +281,29 @@ Only **Ajouter les étiquettes** saves changes. Existing tags remain intact.
 The saved tags are a snapshot. Live filters use the dictionary on refresh.
 No paid requests are made.
 
+### Chapters
+
+Each group has one primary chapter, independent of its tags. Use **Modifier…**
+to change it. New groups start in **À classer**. The chapter filter above the
+index combines with tags, CECR levels and search. Editing only the chapter
+keeps the original explanation, examples, translations and source attribution.
+
+The reviewed assignments live in `chapitres_nuances` in the library. Opening
+an older library without this table shows unclassified groups. Sync the library
+to transfer assignments. No API access is required for browsing or editing.
+The initial paid batch used `src/classify_nuances.py propose` and retained
+receipts under `exports/chapters/`. Further paid runs require a new budget.
+Inspect `proposals.json` and save reviewed entries to `reviewed.json` before
+running `python src/classify_nuances.py apply`. Import rejects changed terms
+and existing assignments and rolls back the entire import on conflict.
+
 ## Nuances booklets
 
 Check **Livret** for a quick selection that persists across restarts.
-Open **Exporter en PDF…** and choose a starting point.
+**Exporter en PDF…** copies search, word mode, tag, chapter and CECR filters.
+Active filters start in **Tous les résultats**. Each matching group prints
+once, with all members. With no filters, a saved selection takes precedence.
+Adjust the copied filters without changing the browser.
 
 - **Sélection Livret** prints checked groups. Search by any member to
   find groups without narrowing the PDF. **Cocher les résultats** and
@@ -290,9 +312,27 @@ Open **Exporter en PDF…** and choose a starting point.
 - **Tous les résultats** prints all visible matches, including the text
   search, without changing the saved Livret selection.
 
-In either mode, filter by tag and optionally by **Avec illustration uniquement**.
+In either mode, narrow the selection by chapter, tag, CECR or **Avec illustration uniquement**.
 For example, choose **Tous les résultats**, select your conversation tag
 and check the illustration filter to print illustrated conversation groups.
+
+The cover names the selected collection. With no tag filter it lists each
+collection represented in the final selection once. An entirely untagged
+selection reads **Sans étiquette**. The cover uses the first illustrated
+member of the listed collections in alphabetical order, restricted to the
+groups in the PDF. If none has artwork, the cover uses a geometric motif.
+
+**Par chapitre** is the default. A single continuous table of contents
+indents groups under chapter headings. Each chapter has a pale background
+color shared by its contents heading and page headers, including continuation
+pages. The colors stay consistent across filtered exports. Each row shows the group title in
+bold followed by every other member. Click a row to open the group or
+use **Dans le sommaire** to return to its listing. In the reader PDF, click
+the chapter heading at the top of a group page to return directly to the
+contents page listing that group, even when a chapter spans several pages. **Ordre alphabétique**
+lists all groups alphabetically with the same full member lists.
+Both formats end with a compact multicolumn index. Each word links to its
+group, with separate page numbers and links for repeated words.
 
 Choose Letter or A4. **Inclure l’anglais** and **Afficher l’anglais** both
 default to on for the English interface and off for French. Each remembers
@@ -307,10 +347,18 @@ or **Afficher dans le Finder** on macOS. On Ubuntu, **Ouvrir le dossier**
 opens the containing folder. Long
 tables repeat the column headings on continuation pages. Export is offline. The default folder is `exports/`.
 
-- **Lecture** puts one logical page per PDF page for reading on screen.
-- **Couper et empiler · 2 pages** uses a landscape sheet. Cut vertically
+Choose **1, 2 or 4 pages per sheet** independently of **Cut and stack**
+(**Couper et empiler**). Leave it unchecked for a reader. Pages read left
+to right, then top to bottom, without cut marks. The cover fills the first sheet.
+The contents, each chapter and the word index start on fresh sheets.
+Unused space at section breaks does not affect logical page numbers. Links and bookmarks
+target the correct position on each sheet.
+
+For cut-and-stack printing, check the box after selecting two or four pages.
+
+- **2 pages** uses a landscape sheet. Cut vertically
   and place the left pile on top of the right pile.
-- **Couper et empiler · 4 pages** uses a portrait sheet. Cut along both
+- **4 pages** uses a portrait sheet. Cut along both
   guides. Stack the piles from top to bottom in this order — upper left,
   upper right, lower left, lower right.
 

@@ -14,6 +14,7 @@ from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen.canvas import Canvas
 from reportlab.platypus import Paragraph, Table, TableStyle
 
+from nuance_chapters import CHAPTERS
 from nuance_format import summary_runs
 
 INK = HexColor('#20334A')
@@ -22,19 +23,38 @@ BLUE = HexColor('#386FA2')
 GOLD = HexColor('#BD692F')
 RULE = HexColor('#BED4CF')
 PAPER = HexColor('#FAF6EB')
+# Indexed by stable chapter ID, independent of the groups selected for export.
+CHAPTER_TINTS = tuple(map(HexColor, (
+    '#F0F1F2', '#FCE7EC', '#E1F2EA', '#E6EBFC', '#FFF0D8',
+    '#EFE5FA', '#DDF3F4', '#FFE6D9', '#EAF3D9', '#DFEDFA',
+    '#F9E5F4', '#FFF6CE', '#E3E8F0',
+)))
 MARGIN = 21
 PAPERS = {'Letter': letter, 'A4': A4}
 
 
 def order(group):
-    return unicodedata.normalize('NFKD', group.title.casefold().replace('œ','oe')).encode('ascii','ignore')
+    return sort_key(group.title)
 
 
-def sheets(count, up):
-    """Read each slot from top to bottom of the stack before the next slot."""
+def sort_key(text):
+    return unicodedata.normalize('NFKD', text.casefold().replace('œ','oe')).encode('ascii','ignore')
+
+
+def sheets(count, up, cut_stack=True):
+    """Read across the sheet for readers or down each pile for cut-and-stack."""
     depth = ceil(count / up)
     for i in range(depth):
-        yield [n if n < count else None for n in range(i, depth * up, depth)]
+        slots = range(i, depth * up, depth) if cut_stack else range(i * up, (i + 1) * up)
+        yield [n if n < count else None for n in slots]
+
+
+def reader_sheets(count, up, starts):
+    """Keep section breaks physical. Empty slots never consume logical page numbers."""
+    boundaries = sorted({0, 1, *starts, count})
+    for start, end in zip(boundaries, boundaries[1:]):
+        for offset in range(start, end, up):
+            yield range(offset, min(offset + up, end))
 
 
 def paragraph(text, font='Helvetica', size=9.5, color=INK):
@@ -48,6 +68,8 @@ class Page:
     heading: str
     blocks: list = field(default_factory=list)
     used: float = 0
+    chapter_page: int = 0
+    chapter: int = 0
 
 
 def photo(path):
@@ -176,7 +198,18 @@ def rule(c, x, y, end):
     c.line(x, y, end, y)
 
 
-def draw_page(c, page, number, width, height, total, groups, cover):
+def cover_details(groups, collections, pictures):
+    """Only consider memberships and artwork of groups in this export."""
+    labels = {name for g in groups for name in collections.get(g.id, ())}
+    names = sorted(labels, key=sort_key)
+    if collections and not names:
+        names = ['Sans étiquette']
+    picture = next((g for g in groups if pictures and (not labels or collections.get(g.id))
+                    and g.picture.is_file()), None)
+    return names, picture
+
+
+def draw_page(c, page, number, width, height, total, groups, cover, reader):
     m = MARGIN
     right = width - m
     if number == 0:
@@ -191,14 +224,33 @@ def draw_page(c, page, number, width, height, total, groups, cover):
         c.drawString(m, height-110, 'Nuances')
         c.setFont('Times-Italic', 15)
         c.drawString(m, height-132, 'Les mots en contexte')
-        if cover:
-            c.drawImage(photo(cover), m, 79, width-2*m, height-231,
+        names, picture = cover
+        top = height - 152
+        if names:
+            c.setFillColor(TEAL)
+            c.setFont('Helvetica-Bold', 8)
+            c.drawString(m, top-8, 'COLLECTIONS' if len(names) > 1 else 'COLLECTION')
+            top -= 14
+            for size in (13, 11, 9, 8):
+                label = paragraph('   ·   '.join(names), 'Helvetica-Bold', size, INK)
+                label.wrap(width-2*m, height)
+                if label.height <= (top-85)*.45:
+                    break
+            if label.height > top-120:
+                raise ValueError('Trop de noms de collections pour la couverture.')
+            top -= label.height
+            label.drawOn(c, m, top)
+            top -= 12
+        available = top-70
+        if picture:
+            c.drawImage(photo(str(picture.picture)), m, 70, width-2*m, available,
                         preserveAspectRatio=True, anchor='c', mask='auto')
         else:
+            radius = min(43, available*.4)
             for i, color in enumerate((INK, TEAL, GOLD)):
                 c.setStrokeColor(color)
                 c.setLineWidth(1.5)
-                c.circle(width/2+(i-1)*33, height*.415, 43, stroke=1)
+                c.circle(width/2+(i-1)*radius*.77, 70+available/2, radius, stroke=1)
         rule(c, m, 55, right)
         c.setFillColor(TEAL)
         c.setFont('Helvetica-Bold', 9)
@@ -206,37 +258,174 @@ def draw_page(c, page, number, width, height, total, groups, cover):
         c.drawRightString(right, 36, 'Sommaire  >')
         c.linkRect('', 'p1', (right-90, 24, right, 51), relative=1, thickness=0)
         return
+    if page.chapter_page:
+        c.setFillColor(CHAPTER_TINTS[page.chapter])
+        c.rect(m-5, height-27, right-m+10, 19, stroke=0, fill=1)
     c.setFillColor(TEAL)
     c.setFont('Helvetica-Bold', 8)
     c.drawString(m, height-21, page.heading)
+    if reader and page.chapter_page:
+        end = min(right, m + stringWidth(page.heading, 'Helvetica-Bold', 8) + 5)
+        c.linkRect('', f'p{page.chapter_page}', (m-3, height-26, end, height-9),
+                   relative=1, thickness=0)
     rule(c, m, height-27, right)
     for offset, block in page.blocks:
         top = height-36-offset
         if isinstance(block, (Paragraph, Table)):
             block.drawOn(c, m, top-block.wrap(width-2*m, height)[1])
-        elif isinstance(block[0], str):
+        elif isinstance(block, DirectoryEntry):
+            left = m + block.x
+            end = left + block.width
+            title, target = block.label, block.target
+            if block.chapter is not None:
+                c.setFillColor(CHAPTER_TINTS[block.chapter])
+                c.rect(left-5, top-title.height-2, block.width+10, title.height+5, stroke=0, fill=1)
+            title.drawOn(c, left, top-title.height)
+            c.setFillColor(TEAL)
+            c.setFont('Helvetica-Bold', 7.8 if block.dense else 9)
+            c.drawRightString(end, top-title.style.fontSize, str(target+1))
+            if not block.dense and title.style.fontName == 'Helvetica-Bold':
+                rule(c, left, top-title.height-2, end)
+            c.linkRect('', f'p{target}', (left, top-title.height-1, end, top), relative=1, thickness=0)
+        else:
             path, w, h = block
             c.drawImage(photo(path), (width-w)/2, top-h, w, h, mask='auto')
-        else:
-            title, target = block
-            title.drawOn(c, m, top-title.height)
-            c.setFillColor(TEAL)
-            c.setFont('Helvetica-Bold', 9)
-            c.drawRightString(right, top-10, str(target+1))
-            rule(c, m, top-title.height-4, right)
-            c.linkRect('', f'p{target}', (m, top-title.height-5, right, top+3), relative=1, thickness=0)
     rule(c, m, 25, right)
     c.setFillColor(TEAL)
     c.setFont('Helvetica', 8)
     c.drawString(m, 13, 'Sommaire' if number != 1 else 'Couverture')
     c.linkRect('', 'p1' if number != 1 else 'p0', (m, 6, m+70, 24), relative=1, thickness=0)
+    if page.chapter_page:
+        c.drawCentredString(width/2, 13, 'Dans le sommaire')
+        c.linkRect('', f'p{page.chapter_page}', (width/2-38, 6, width/2+38, 24), relative=1, thickness=0)
     c.drawRightString(right, 13, f'{number+1}  /  {total}')
 
 
-def export_booklet(path, groups, paper='Letter', up=1, pictures=True, english=True):
+@dataclass
+class DirectoryEntry:
+    label: Paragraph
+    destination: tuple
+    x: float
+    width: float
+    target: int = 0
+    dense: bool = False
+    chapter: int | None = None
+
+
+def contents_pages(sections, chapters, titles, inner, height, thematic):
+    """Flow chapter headings and indented groups together, keeping headings with the first row."""
+    pages = [Page('SOMMAIRE')]
+    locations = {}
+    inset = 16 if thematic else 0
+
+    def add(label, destination, indent=0, gap=4, chapter=None):
+        page = pages[-1]
+        page.blocks.append((page.used, DirectoryEntry(label, destination, indent, inner-indent, chapter=chapter)))
+        page.used += label.height + gap
+
+    def new_page():
+        pages.append(Page('SOMMAIRE    /    SUITE'))
+
+    for n in sections:
+        for i, group in enumerate(chapters[n]):
+            terms = [escape(t) for t in group.terms()]
+            text = f'<b>{terms[0]}</b>'
+            if len(terms) > 1:
+                text += '   <font color="#53697A">·  ' + '  ·  '.join(terms[1:]) + '</font>'
+            row = Paragraph(text, ParagraphStyle('terms', fontName='Helvetica', fontSize=10, leading=12))
+            row.wrap(inner-inset-32, height)
+            if thematic and (not i or pages[-1].used + row.height > height-67):
+                title = titles[n] + ('   /   suite' if i else '')
+                heading = paragraph(title, 'Helvetica-Bold', 11, TEAL)
+                heading.wrap(inner-32, height)
+                if pages[-1].used + 9 + heading.height + 6 + row.height > height-67:
+                    new_page()
+                if pages[-1].used:
+                    pages[-1].used += 9
+                add(heading, ('group', group.id), gap=6, chapter=n)
+            elif pages[-1].used + row.height > height-67:
+                new_page()
+            if pages[-1].used + row.height > height-67:
+                raise ValueError('Groupe trop long pour le sommaire.')
+            locations[group.id] = len(pages)  # Cover is page zero.
+            add(row, ('group', group.id), inset)
+    index = paragraph('Index des mots', 'Helvetica-Bold', 11, TEAL)
+    index.wrap(inner-32, height)
+    if pages[-1].used + 9 + index.height > height-67:
+        new_page()
+    if pages[-1].used:
+        pages[-1].used += 9
+    add(index, ('index',))
+    return pages, locations
+
+
+def word_index(groups, inner, height):
+    """One compact link per word and group, ordered down each column."""
+    words = [(term, g) for g in groups for term in g.terms()]
+    words.sort(key=lambda pair: (sort_key(pair[0]), order(pair[1])))
+    pages = [Page('INDEX DES MOTS')]
+    columns = max(2, int(inner // 114))
+    width = (inner - 12 * (columns - 1)) / columns
+    col = 0
+    for term, group in words:
+        label = paragraph(term, 'Helvetica', 8.3)
+        label.wrap(width-21, height)
+        if label.height > height-67:
+            raise ValueError('Terme trop long pour l’index.')
+        if pages[-1].used + label.height > height-67:
+            col += 1
+            if col == columns:
+                pages.append(Page('INDEX DES MOTS    /    SUITE'))
+                col = 0
+            pages[-1].used = 0
+        entry = DirectoryEntry(label, ('group', group.id), col*(width+12), width, dense=True)
+        pages[-1].blocks.append((pages[-1].used, entry))
+        pages[-1].used += label.height + 1.5
+    return pages
+
+
+def plan_booklet(groups, inner, height, pictures, compact, english, thematic):
+    pages = [Page('Nuances')]
+    bookmarks = [('Nuances', 0, 0), ('Sommaire', 1, 0)]
+    targets = {}
+    chapters = {}
+    for group in groups:
+        chapters.setdefault(group.chapter if thematic else 0, []).append(group)
+    sections = sorted(chapters, key=lambda n: n or len(CHAPTERS))
+    titles = {n: (f'{n:02d}   ' if n else '') + CHAPTERS[n] for n in sections}
+    toc, locations = contents_pages(sections, chapters, titles, inner, height, thematic)
+    pages.extend(toc)
+    for n in sections:
+        members = chapters[n]
+        if thematic:
+            bookmarks.append((titles[n], len(pages), 0))
+        for group in members:
+            targets['group', group.id] = len(pages)
+            bookmarks.append((group.title, len(pages), int(thematic)))
+            body = comparison(group, inner, height, pictures, compact=compact, english=english)
+            if thematic:
+                for page in body:
+                    if page.heading == 'NUANCES':
+                        page.heading = titles[n].upper()
+                    page.chapter_page = locations[group.id]
+                    page.chapter = n
+            pages.extend(body)
+    targets['index',] = len(pages)
+    bookmarks.append(('Index des mots', len(pages), 0))
+    pages.extend(word_index(groups, inner, height))
+    for page in pages:
+        for _, block in page.blocks:
+            if isinstance(block, DirectoryEntry):
+                block.target = targets[block.destination]
+    return pages, bookmarks
+
+
+def export_booklet(path, groups, paper='Letter', up=1, pictures=True, english=True, thematic=False,
+                   collections=None, cut_stack=True):
     groups = sorted(groups, key=order)
     if not groups or up not in (1, 2, 4):
         raise ValueError('Sélection ou format invalide.')
+    cut_stack = up > 1 and cut_stack
     sw, sh = PAPERS[paper]
     if up == 2:
         sw, sh = sh, sw
@@ -244,39 +433,36 @@ def export_booklet(path, groups, paper='Letter', up=1, pictures=True, english=Tr
     scale = 1.15 if up == 1 else 1
     w, h = sw / cols / scale, sh / rows / scale
     inner = w - 2*MARGIN
-    toc = [Page('SOMMAIRE')]
-    entries = []
-    for group in groups:
-        p = paragraph(group.title, 'Times-Bold', 11.5)
-        size = p.wrap(inner-35, h)[1] + 10
-        if size > h-67:
-            raise ValueError('Titre trop long pour le sommaire.')
-        if toc[-1].used + size > h-67:
-            toc.append(Page('SOMMAIRE    /    SUITE'))
-        entries.append((toc[-1], toc[-1].used, p))
-        toc[-1].used += size
-    pages = [Page('Nuances'), *toc]
-    bookmarks = [('Nuances', 0), ('Sommaire', 1)]
-    for group, (section, offset, p) in zip(groups, entries):
-        section.blocks.append((offset, (p, len(pages))))
-        bookmarks.append((group.title, len(pages)))
-        pages.extend(comparison(group, inner, h, pictures, compact=up == 4, english=english))
-    cover = next((str(g.picture) for g in groups if pictures and g.picture.is_file()), None)
+    pages, bookmarks = plan_booklet(groups, inner, h, pictures, up == 4, english, thematic)
+    cover = cover_details(groups, collections or {}, pictures)
     c = Canvas(str(path), pagesize=(sw, sh), pageCompression=1)
     c.setTitle('Nuances · Les mots en contexte')
-    for sheet in sheets(len(pages), up):
+    chapter_starts = {n for _, n, level in bookmarks if level == 0 and 1 < n < bookmarks[-1][1]}
+    if cut_stack:
+        layout = sheets(len(pages), up)
+    else:
+        starts = chapter_starts if thematic else {bookmarks[2][1]}
+        layout = reader_sheets(len(pages), up, starts | {bookmarks[-1][1]})
+    for sheet in layout:
         for slot, n in enumerate(sheet):
             if n is None:
+                continue
+            if n == 0 and not cut_stack and up > 1:
+                c.bookmarkPage('p0', fit='XYZ', left=0, top=sh, zoom=0)
+                draw_page(c, pages[0], 0, sw, sh, len(pages), groups, cover, reader=True)
                 continue
             x = (slot % cols) * sw / cols
             y = sh - (1 + slot // cols)*sh/rows
             c.bookmarkPage(f'p{n}', fit='XYZ', left=x, top=y+sh/rows, zoom=0)
+            # ReportLab keys outline titles by destination, even for nested entries.
+            if thematic and n in chapter_starts:
+                c.bookmarkPage(f'chapter{n}', fit='XYZ', left=x, top=y+sh/rows, zoom=0)
             c.saveState()
             c.translate(x, y)
             c.scale(scale, scale)
-            draw_page(c, pages[n], n, w, h, len(pages), groups, cover)
+            draw_page(c, pages[n], n, w, h, len(pages), groups, cover, reader=not cut_stack)
             c.restoreState()
-        if up > 1:
+        if cut_stack:
             c.setDash(2, 3)
             c.setLineWidth(.3)
             c.setStrokeColor(HexColor('#A0AAA8'))
@@ -284,7 +470,8 @@ def export_booklet(path, groups, paper='Letter', up=1, pictures=True, english=Tr
             if up == 4:
                 c.line(0, sh/2, sw, sh/2)
         c.showPage()
-    for title, n in bookmarks:
-        c.addOutlineEntry(title, f'p{n}')
+    for title, n, level in bookmarks:
+        destination = f'chapter{n}' if thematic and n in chapter_starts and level == 0 else f'p{n}'
+        c.addOutlineEntry(title, destination, level=level)
     c.save()
     return len(pages)

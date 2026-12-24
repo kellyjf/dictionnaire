@@ -14,6 +14,7 @@ from PyQt5.QtWidgets import (QComboBox, QShortcut, QMenu, QPushButton, QWidget, 
 
 import study_collections as study
 from nuance_tags import TagPicker
+from nuance_chapters import CHAPTERS
 from nuance_levels import LEVELS, VARIABLE, DIFFERENT, LevelDialog, group_tags, word_levels
 from cards import button
 from booklet_dialog import BookletDialog, selection, save_selection
@@ -72,6 +73,7 @@ class Group:
     english: str = ""
     cecr: dict = field(default_factory=dict)
     provisional: set = field(default_factory=set)
+    chapter: int = 0
 
     def level_label(self, word):
         prefix = '≈' if word in self.provisional else ''
@@ -129,7 +131,9 @@ class Group:
         body += picture
         if comparison and text:
             body += '<h4 style="color:#14675f">' + ui('À retenir') + '</h4>'
+        chapter = escape(ui(CHAPTERS[self.chapter]))
         return (f'<h2 style="color:#20334a">{escape(self.title)}</h2>'
+                f'<div style="color:#14675f;font-size:13px">{chapter}</div>'
                 f'{body}{text}'
                 f'<p style="font-size:13px;color:#53697a">{credit} &nbsp; {source}</p>')
 
@@ -164,6 +168,10 @@ class Catalogue:
                     for gid, english in db.execute('SELECT groupe_id,texte FROM explications_en'):
                         if gid in groups:
                             groups[gid].english = english
+                if db.execute("SELECT 1 FROM sqlite_master WHERE name='chapitres_nuances'").fetchone():
+                    for gid, chapter in db.execute('SELECT groupe_id,chapitre FROM chapitres_nuances'):
+                        if gid in groups:
+                            groups[gid].chapter = chapter
                 for gid, pages in personal(db).items():
                     if gid in groups:
                         groups[gid].pages.update(pages)
@@ -248,8 +256,6 @@ class Nuances(QWidget):
         self.all_words = QCheckBox(ui('Tous les mots'))
         self.all_words.setToolTip(ui('Une ligne par mot et par groupe'))
         top.addWidget(self.all_words)
-        self.count = QLabel()
-        top.addWidget(self.count)
         top.addWidget(button(ui('Actualiser'), lambda: self.refresh()))
         self.attach = QPushButton('Image…')
         menu = QMenu(self.attach)
@@ -323,7 +329,20 @@ class Nuances(QWidget):
         self.index.setColumnHidden(0, True)
         self.index.setSortingEnabled(True)
         self.index.sortItems(1, Qt.AscendingOrder)
-        panes.addWidget(self.index)
+        index_panel = QWidget()
+        column = QVBoxLayout(index_panel)
+        column.setContentsMargins(0, 0, 0, 0)
+        self.chapter_filter = QComboBox()
+        self.chapter_filter.addItem(ui('Tous les chapitres'))
+        for chapter, name in enumerate(CHAPTERS):
+            self.chapter_filter.addItem(ui(name), chapter)
+        self.chapter_filter.currentIndexChanged.connect(lambda: self.filter())
+        column.addWidget(self.chapter_filter)
+        column.addWidget(self.index, 1)
+        self.count = QLabel()
+        self.count.setStyleSheet('font-weight:600; padding:3px 6px')
+        column.addWidget(self.count)
+        panes.addWidget(index_panel)
         self.tabs = QTabWidget()
         self.text = ComparisonView()
         self.english = QCheckBox(ui("Afficher l’anglais"))
@@ -436,6 +455,9 @@ class Nuances(QWidget):
             QMessageBox.warning(self, ui('Livret'), str(exc))
         self.sync_tags(reset=gid is not None)
         if gid is not None:
+            self.chapter_filter.blockSignals(True)
+            self.chapter_filter.setCurrentIndex(0)
+            self.chapter_filter.blockSignals(False)
             self.level_filter.blockSignals(True)
             self.level_filter.setCurrentIndex(0)
             self.level_filter.blockSignals(False)
@@ -451,6 +473,29 @@ class Nuances(QWidget):
         self.search.setFocus()
         self.search.selectAll()
 
+    def matching_words(self, group, terms, term, expanded, level):
+        """Share search and CECR semantics with the PDF selection dialog."""
+        profile = group_tags(group, True)
+        names = [self.app.fold(w) for w in terms]
+        for word in terms if expanded else [group.title]:
+            levels = group.cecr.get(word, ())
+            if level:
+                criteria = profile
+                if expanded and level != DIFFERENT:
+                    criteria = set(levels)
+                    if len(levels) > 1:
+                        criteria.add(VARIABLE)
+                matches_level = not criteria if level == 'Sans niveau' else level in criteria
+                if not matches_level:
+                    continue
+            folded = self.app.fold(word)
+            candidates = [folded] if expanded else names
+            rank = (0 if term in candidates else 1 if any(w.startswith(term) for w in candidates)
+                    else 2 if any(term in w for w in candidates) else 3)
+            if rank == 3 and (expanded or not self.match_text(group, term)):
+                continue
+            yield word, folded, rank
+
     def filter(self, gid=None):
         term = self.app.fold(self.search.text().strip())
         expanded = self.all_words.isChecked()
@@ -463,32 +508,22 @@ class Nuances(QWidget):
         best = 4
         cid = self.tag_filter.currentData()
         level = self.level_filter.currentData()
+        chapter = self.chapter_filter.currentData()
+        total = 0
+        visible_groups = set()
         for group in self.catalogue.groups.values():
+            terms = group.terms()
+            total += len(terms) if expanded else 1
+            if chapter is not None and group.chapter != chapter:
+                continue
             if not self.organization.matches(group.id, cid):
                 continue
-            profile = group_tags(group, True)
             tags = self.organization.labels(group.id)
-            terms = group.terms()
             title = self.app.fold(group.title)
-            names = [self.app.fold(w) for w in terms]
-            for word in terms if expanded else [group.title]:
+            for word, folded, rank in self.matching_words(group, terms, term, expanded, level):
                 levels = group.cecr.get(word, ())
-                if level:
-                    criteria = profile
-                    if expanded and level != DIFFERENT:
-                        criteria = set(levels)
-                        if len(levels) > 1:
-                            criteria.add(VARIABLE)
-                    matches_level = not criteria if level == 'Sans niveau' else level in criteria
-                    if not matches_level:
-                        continue
-                folded = self.app.fold(word)
-                candidates = [folded] if expanded else names
-                rank = (0 if term in candidates else 1 if any(w.startswith(term) for w in candidates)
-                        else 2 if any(term in w for w in candidates) else 3)
-                if rank == 3 and (expanded or not self.match_text(group, term)):
-                    continue
                 others = ', '.join(t for t in terms if t != word)
+                visible_groups.add(group.id)
                 item = IndexRow(self.index, [word, group.title, others or '—'])
                 item.setData(0, Qt.UserRole, group.id)
                 for col, value in enumerate((folded, title, self.app.fold(others))):
@@ -515,7 +550,10 @@ class Nuances(QWidget):
         self.index.setSortingEnabled(True)
         self.index.blockSignals(False)
         count = self.index.topLevelItemCount()
-        self.count.setText(ui('{} entrées' if expanded else '{} groupes').format(count))
+        summary = ui('Lignes  {} / {}').format(count, total)
+        if expanded:
+            summary += ui('   ·   Groupes  {} / {}').format(len(visible_groups), len(self.catalogue.groups))
+        self.count.setText(summary)
         if count:
             item = selected or self.index.topLevelItem(0)
             self.index.setCurrentItem(item)
@@ -608,7 +646,7 @@ class Nuances(QWidget):
     def link(self, url):
         if url.scheme() == 'scan':
             if not PDF.is_file():
-                self.count.setText(ui('Nuances.pdf introuvable'))
+                QMessageBox.warning(self, 'Nuances', ui('Nuances.pdf introuvable'))
                 return
             self.tabs.blockSignals(True)
             self.tabs.setCurrentIndex(1)
