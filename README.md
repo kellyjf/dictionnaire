@@ -40,7 +40,7 @@ Run offline tests with `PYTHONPATH=src python -m unittest discover -s src/tests`
 Run `python src/gui.py` in the activated environment. Browsing is offline.
 
 Choose **Paramètres → Langue de l’interface** or **Settings → Interface
-language**, select **Français** or **English**, save and restart. French
+language**, select **Français** or **English**, and save. The app restarts automatically when idle. French
 is the initial default. Use `python src/gui.py --language en` or
 `--language fr` to override it for one launch. The preference is local to
 this computer. French study material and your own content stay unchanged.
@@ -107,7 +107,7 @@ all options. Startup does not submit paid lookups or questions.
 - **Phonétique** compares loaded IPA transcriptions locally. Red marks the
   differing sounds. **A**, **B** and **A/B** play the words using the
   system voice, which may choose a different pronunciation. **A/B** pauses
-  for one second between words. Escape cancels playback. **Quiz** picks
+  for 0.5 seconds between words. Escape cancels playback. **Quiz** picks
   a word at random. **★ Carte** opens a listening card with one possible
   answer per line. Each review chooses one word, and **P** repeats it.
   Homophones have playback only. Rhyme matching starts at the last vowel.

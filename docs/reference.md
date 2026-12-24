@@ -42,7 +42,7 @@ The browser remembers the selected group, **Tous les mots** mode and
 the exact member row on this computer. Clearing the search keeps the
 selected row. Reopening the window scrolls back to it. Dictionary and flashcard links open their specific group.
 
-Drag any column boundary to resize it. Widths are saved on this computer.
+The Tags column fills the remaining width. Drag the other column boundaries to resize them. Their widths are saved on this computer.
 Click **Autres mots** to sort alphabetically by the other group members.
 Hover over the cell to see all members and their CECR levels. **Tous les mots**
 adds a sortable **Mot** column with one row per term per group. For instance,
@@ -234,7 +234,7 @@ model, settings and prompt. The dialog also offers these controls for cards.
 ## Nuance tags
 
 Click a cell in **Étiquettes** to open the tag picker for that group.
-Check as many tags as you like. Type a name and press Return to create
+Click anywhere on a tag row to toggle it, or press Space on the focused row. Type a name and press Return to create
 and assign a tag or apply an existing one. Changes save immediately.
 Uncheck a tag to remove it from this group. **Renommer…** and
 **Supprimer…** affect the tag across all groups.
@@ -252,7 +252,10 @@ The sortable **CECR** column shows the title’s levels or, in **Tous les mots**
 mode, the levels for each word. The comparison table and printed booklet
 also show the dictionary’s estimated levels below each word. Hover over the index title for the full list. All recorded senses
 of matching lemmas contribute. A recorded inflection with one matching
-lemma can supply a missing level. A dash means no level was found.
+lemma can supply a missing level. **≈** marks a provisional learner estimate
+for an otherwise unclassified source term. It participates in filtering and bulk
+tagging like a recorded level. A dictionary level automatically takes precedence
+on refresh. Existing saved tags stay unchanged. A dash means no level was found.
 These estimates do not classify the specific example sentence.
 
 Combine the tag dropdown with **Tous niveaux** to filter the index.
@@ -352,3 +355,13 @@ reserves $0.50 before each request, then replaces the reservation with the
 estimated cost from reported tokens at $5 per million input and $30 per
 million output tokens. Interrupted requests keep their reservation.
 Check Flare pricing before a new campaign. The budget is enforced locally.
+
+### Robert example pilot
+
+Open `exports/robert_luna.html` to compare the 30 generated sentences with
+the source constructions. Four editorial notes appear below the original
+sentences. The OCR and library remain unchanged. Run
+`python src/trial_robert.py` to rebuild the report from its local JSON
+receipt. Keep that receipt to prevent repeat spending. Only use `--run`
+with fresh approval if the receipt is missing. The fixed pilot is limited
+to one request and a $0.05 ceiling.

@@ -37,6 +37,7 @@ def ui(text):
 
 
 ENGLISH = {
+    ' · estimation provisoire': ' · provisional estimate',
     'Tout déplier': 'Expand all',
     'Replier': 'Collapse',
     'Question en cours…': 'Waiting for answer…',
@@ -400,7 +401,7 @@ ENGLISH = {
     'Vocabulaire': 'Vocabulary',
     'Libre': 'Free form',
     'Discrimination auditive': 'Listening discrimination',
-    'Langue de l’interface · au prochain lancement': 'Interface language · next launch',
+    'Langue de l’interface · redémarrage automatique': 'Interface language · automatic restart',
     'Langue enregistrée. Relancez le dictionnaire.': 'Language saved. Restart the dictionary.',
     'Charger « {} » avec {}…': 'Load “{}” with {}…',
     'Chargement de « {} »…': 'Loading “{}”…',

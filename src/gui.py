@@ -1,6 +1,7 @@
 """French dictionary browser. Run with python src/gui.py."""
 from interface_language import configure, ui
 import argparse
+import os
 from card_media import start_clip
 from speech import VOICE_KEY, command
 from sense_view import GlossDelegate, SensePane, render, valence
@@ -104,7 +105,7 @@ class Dictionary(QMainWindow):
         """)
         self.clip = None
         self.next_word = None
-        self.pair_pause = QTimer(self, singleShot=True, interval=1000)
+        self.pair_pause = QTimer(self, singleShot=True, interval=500)
         self.pair_pause.setTimerType(Qt.PreciseTimer)
         self.pair_pause.timeout.connect(lambda: self.speak(self.next_word))
         self.player = QProcess(self)
@@ -956,7 +957,18 @@ class Dictionary(QMainWindow):
         event.accept()
 
 
+def configure_platform(platform, env):
+    if platform.startswith('linux') and env.get('WAYLAND_DISPLAY'):
+        env.setdefault('QT_QPA_PLATFORM', 'wayland;xcb')
+
+
+def restart_on_language_change(window):
+    if window.close():
+        QApplication.exit(42)
+
+
 if __name__ == '__main__':
+    configure_platform(sys.platform, os.environ)
     app = QApplication(sys.argv)
     options = startup_options(app.arguments()[1:])
     if not DB.exists():
@@ -968,8 +980,13 @@ if __name__ == '__main__':
     db = sqlite3.connect(DB)
     initialize_schema(db)
     window = Dictionary(db, component('apprentissage.db'), Path(reference_db()), language=options.language)
+    window.settings.language_changed.connect(lambda: restart_on_language_change(window))
     window.show()
     QTimer.singleShot(0, lambda: window.open_startup(options))
     result = app.exec_()
     db.close()
+    if result == 42:
+        window.recent_settings.sync()
+        # A one-launch language override must not mask the saved preference.
+        os.execv(sys.executable, [sys.executable, str(Path(__file__).resolve())])
     sys.exit(result)

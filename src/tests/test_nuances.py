@@ -322,7 +322,8 @@ class NuanceTests(unittest.TestCase):
         window.english.setChecked(False)
         window.all_words.setChecked(True)
         from PyQt5.QtWidgets import QHeaderView
-        for col in range(5):
+        self.assertEqual(window.index.header().sectionResizeMode(3), QHeaderView.Stretch)
+        for col in (0, 1, 2, 4):
             self.assertEqual(window.index.header().sectionResizeMode(col), QHeaderView.Interactive)
             window.index.setColumnWidth(col, 125 + col)
         window.all_words.setChecked(False)
@@ -339,7 +340,7 @@ class NuanceTests(unittest.TestCase):
         first.close()
         second = reopen()
         self.assertFalse(second.nuances.english.isChecked())
-        self.assertEqual([second.nuances.index.columnWidth(col) for col in range(5)], list(range(125, 130)))
+        self.assertEqual([second.nuances.index.columnWidth(col) for col in (0, 1, 2, 4)], [125, 126, 127, 129])
         self.assertTrue(second.nuances.all_words.isChecked())
         self.assertEqual(second.nuances.group.id, 2)
         self.assertEqual(second.nuances.index.currentItem().text(0), 'arrêt')
@@ -597,9 +598,16 @@ class NuanceTests(unittest.TestCase):
             picker.name.setText(tag)
             picker.add.click()
         self.assertEqual(picker.tags.count(), 2)
-        picker.tags.item(0).setCheckState(Qt.Unchecked)
+        from PyQt5.QtTest import QTest
+        picker.show()
+        self.app.processEvents()
+        rect = picker.tags.visualItemRect(picker.tags.item(0))
+        point = rect.center()
+        point.setX(rect.right() - 5)
+        QTest.mouseClick(picker.tags.viewport(), Qt.LeftButton, pos=point)
         self.assertEqual(Organization.load(self.path).labels(2), ['Voyage'])
-        picker.tags.item(0).setCheckState(Qt.Checked)
+        point.setX(40)
+        QTest.mouseClick(picker.tags.viewport(), Qt.LeftButton, pos=point)
         picker.tags.setCurrentRow(1)
         with patch('nuance_tags.QInputDialog.getText', return_value=('Tourisme', True)):
             picker.rename.click()
@@ -624,6 +632,28 @@ class NuanceTests(unittest.TestCase):
         self.assertEqual(tree.topLevelItemCount(), 2)
         for i in range(2):
             self.assertIn('Tourisme', tree.topLevelItem(i).text(3))
+
+    def test_provisional_levels_yield_to_dictionary(self):
+        from nuance_view import Group
+        from nuance_levels import group_tags, word_levels
+        db = sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        initialize_schema(db)
+        group = Group(1, 'coup d’œil', '', '', words=['ramier', 'inconnu'])
+        word_levels(db, iter([group]))
+        self.assertEqual(group.level_label('coup d’œil'), '≈B1')
+        self.assertEqual(group.level_label('ramier'), '≈C2')
+        self.assertEqual(group.level_label('inconnu'), '—')
+        self.assertIn('C2', group_tags(group, True))
+        db.executescript("""
+            INSERT INTO entries(word,model,cost_usd) VALUES ('ramier','test',0);
+            INSERT INTO lexemes VALUES (1,'ramier','ramier','nom',NULL);
+            INSERT INTO sens VALUES (1,1,1,'test','','');
+            INSERT INTO details_sens(sens_id,niveau_cecr) VALUES (1,'C1');
+        """)
+        word_levels(db, [group])
+        self.assertEqual(group.level_label('ramier'), 'C1')
+        self.assertNotIn('C2', group_tags(group, True))
 
     def test_cecr_levels_and_bulk_tags(self):
         from nuance_levels import LevelDialog, VARIABLE, DIFFERENT, group_tags

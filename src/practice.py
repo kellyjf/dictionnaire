@@ -5,7 +5,7 @@ from html import escape
 import time
 import os
 import credentials
-from PyQt5.QtCore import Qt, QTimer
+from PyQt5.QtCore import Qt, QTimer, pyqtSignal
 from PyQt5.QtWidgets import (QCheckBox, QComboBox, QFormLayout, QHBoxLayout,
     QLabel, QLineEdit, QListWidget, QSpinBox, QSplitter, QTextBrowser,
     QVBoxLayout, QWidget)
@@ -341,6 +341,8 @@ class Practice(QWidget):
 
 
 class Preferences(QWidget):
+    language_changed = pyqtSignal()
+
     def __init__(self, store, speak, settings=None):
         super().__init__()
         self.store = store
@@ -352,7 +354,7 @@ class Preferences(QWidget):
         self.language.addItem('Français', 'fr')
         self.language.addItem('English', 'en')
         self.language.setCurrentIndex(self.language.findData(preferred(settings)))
-        layout.addRow(ui('Langue de l’interface · au prochain lancement'), self.language)
+        layout.addRow(ui('Langue de l’interface · redémarrage automatique'), self.language)
         layout.addRow(QLabel(ui('<h2>Apprentissage et révision</h2>')))
         for key, title in [('batch',ui('Cartes par lot')), ('streak',ui('Réussites consécutives')),
                            ('initial',ui('Intervalle initial (h)')), ('minimum','Minimum (h)'),
@@ -445,6 +447,7 @@ class Preferences(QWidget):
             self.local_settings.setValue('interfaceLanguage', self.language.currentData())
             self.local_settings.sync()
             self.message.setText(ui('Langue enregistrée. Relancez le dictionnaire.'))
+            self.language_changed.emit()
             return
         self.message.setText(ui('Enregistré · Les échéances actuelles sont conservées.'))
 

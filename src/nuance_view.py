@@ -71,6 +71,11 @@ class Group:
     contrasts: dict = field(default_factory=dict)
     english: str = ""
     cecr: dict = field(default_factory=dict)
+    provisional: set = field(default_factory=set)
+
+    def level_label(self, word):
+        prefix = '≈' if word in self.provisional else ''
+        return prefix + (' · '.join(self.cecr.get(word, ())) or '—')
 
     @property
     def picture(self):
@@ -97,7 +102,7 @@ class Group:
             link = (f'<a href="word:{quote(lemma(word), safe="")}" style="color:#14675f">'
                     f'<b>{escape(word)}</b></a>')
             if word in self.cecr:
-                levels = ' · '.join(self.cecr[word]) or '—'
+                levels = self.level_label(word)
                 link += f'<br><small style="color:#53697a">{levels}</small>'
             rows.append((link, escape(nuance), escape(example)))
         return table((ui('Mot'), 'Nuance', ui('Exemple en contexte')), (20, 38, 42), rows)
@@ -298,6 +303,9 @@ class Nuances(QWidget):
         header.setMinimumSectionSize(45)
         self.index.setHorizontalScrollMode(QTreeWidget.ScrollPerPixel)
         for col, width in enumerate((97, 102, 163, 101, 85)):
+            if col == 3:
+                header.setSectionResizeMode(col, QHeaderView.Stretch)
+                continue
             if self.settings is not None:
                 width = self.settings.value(f'nuances/columnWidth/{col}', width, type=int)
             header.resizeSection(col, width)
@@ -351,7 +359,7 @@ class Nuances(QWidget):
 
     def save_column_width(self, column, old, width):
         # Hiding the word column also emits sectionResized with zero width.
-        if width > 0:
+        if column != 3 and width > 0:
             self.settings.setValue(f'nuances/columnWidth/{column}', width)
 
     def change_mode(self, enabled):
@@ -485,13 +493,16 @@ class Nuances(QWidget):
                 item.setData(0, Qt.UserRole, group.id)
                 for col, value in enumerate((folded, title, self.app.fold(others))):
                     item.setData(col, Qt.UserRole + 1, value)
-                    item.setToolTip(col, '\n'.join(f"{t} · {', '.join(group.cecr.get(t, ())) or '—'}"
+                    item.setToolTip(col, '\n'.join(f"{t} · {group.level_label(t)}"
                                                    for t in terms))
                 item.setFont(2, self.secondary_font)
                 item.setFont(4, self.secondary_font)
-                item.setText(4, ' · '.join(levels) or '—')
+                item.setText(4, group.level_label(word))
                 item.setData(4, Qt.UserRole + 1, ','.join(levels) or 'Z')
-                item.setToolTip(4, word + ' · ' + (', '.join(levels) or ui('Niveau inconnu')))
+                tip = group.level_label(word) if levels else ui('Niveau inconnu')
+                if word in group.provisional:
+                    tip += ui(' · estimation provisoire')
+                item.setToolTip(4, word + ' · ' + tip)
                 prefix = f'▾ {len(tags)} · ' if len(tags) > 1 else '▾  '
                 item.setText(3, prefix + (', '.join(tags) or ui('Ajouter…')))
                 item.setData(3, Qt.UserRole + 1, self.app.fold(', '.join(tags)))

@@ -2,11 +2,24 @@
 from interface_language import ui
 import sqlite3
 
-from PyQt5.QtCore import Qt
+from PyQt5.QtCore import QEvent, Qt
 from PyQt5.QtWidgets import (QDialog, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
-                             QListWidget, QListWidgetItem, QMessageBox, QPushButton, QVBoxLayout)
+                             QListWidget, QListWidgetItem, QMessageBox, QPushButton, QStyledItemDelegate, QVBoxLayout)
 
 import study_collections as study
+
+
+class CheckRowDelegate(QStyledItemDelegate):
+    """Use the full row as the checkbox target, keeping Qt keyboard handling."""
+
+    def editorEvent(self, event, model, option, index):
+        if event.type() == QEvent.MouseButtonRelease and event.button() == Qt.LeftButton:
+            flags = index.flags()
+            if flags & Qt.ItemIsEnabled and flags & Qt.ItemIsUserCheckable:
+                state = index.data(Qt.CheckStateRole)
+                if state is not None:
+                    return model.setData(index, Qt.Unchecked if state else Qt.Checked, Qt.CheckStateRole)
+        return super().editorEvent(event, model, option, index)
 
 
 class TagPicker(QDialog):
@@ -26,6 +39,7 @@ class TagPicker(QDialog):
         row.addWidget(self.add)
         layout.addLayout(row)
         self.tags = QListWidget()
+        self.tags.setItemDelegate(CheckRowDelegate(self.tags))
         self.tags.setAlternatingRowColors(True)
         self.tags.setStyleSheet('QListWidget::item {padding:5px}')
         layout.addWidget(self.tags)

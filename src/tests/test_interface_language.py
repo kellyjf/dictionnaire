@@ -10,7 +10,7 @@ from PyQt5.QtWidgets import QApplication, QCheckBox
 
 from booklet_dialog import BookletDialog
 from cards import Editor
-from gui import Dictionary, startup_options
+from gui import Dictionary, startup_options, configure_platform
 from interface_language import configure, english_checkbox
 from nuance_levels import VARIABLE
 from storage import initialize_schema
@@ -37,13 +37,28 @@ class InterfaceLanguage(unittest.TestCase):
         self.addCleanup(settings.sync)
         return window
 
+    def test_platform(self):
+        env = {}
+        configure_platform('linux', env)
+        self.assertEqual(env, {})
+        env['WAYLAND_DISPLAY'] = 'wayland-0'
+        configure_platform('linux', env)
+        self.assertEqual(env['QT_QPA_PLATFORM'], 'wayland;xcb')
+        env['QT_QPA_PLATFORM'] = 'offscreen'
+        configure_platform('linux', env)
+        self.assertEqual(env['QT_QPA_PLATFORM'], 'offscreen')
+
     def test_save_restart_and_override(self):
         french = self.launch()
         self.assertEqual(french.tabs.tabText(0), 'Dictionnaire')
         self.assertFalse(french.nuances.english.isChecked())
         self.assertFalse(BookletDialog(french.nuances).english.isChecked())
         french.settings.language.setCurrentIndex(1)
+        from PyQt5.QtTest import QSignalSpy
+        changes = QSignalSpy(french.settings.language_changed)
         french.settings.apply()
+        french.settings.apply()
+        self.assertEqual(len(changes), 1)
         en = self.launch()
         self.assertEqual(en.tabs.tabText(0), 'Dictionary')
         self.assertEqual(en.tabs.tabText(en.tabs.indexOf(en.settings)), 'Settings')

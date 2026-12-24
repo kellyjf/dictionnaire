@@ -1,5 +1,7 @@
 # Ubuntu desktop
 
+On a Wayland desktop the GUI selects Wayland automatically, with XCB as a fallback. An explicit `QT_QPA_PLATFORM` still takes precedence.
+
 On denver, open **Dictionnaire** from the application menu, or run the
 following in a terminal. The launcher uses interactive Bash so it can use
 the same API key as your terminal.

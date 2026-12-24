@@ -74,7 +74,7 @@ def definition_table(group, width, size, padding):
         nuance, example = group.contrasts.get(term, ('', ''))
         label = [paragraph(term, 'Helvetica-Bold', size, TEAL)]
         if term in group.cecr:
-            label.append(paragraph(' · '.join(group.cecr[term]) or '—', size=size*.82, color=HexColor('#53697a')))
+            label.append(paragraph(group.level_label(term), size=size*.82, color=HexColor('#53697a')))
         rows.append([label,
                      paragraph(nuance, size=size), paragraph(example, size=size)])
     return Table(rows, colWidths=[first, rest*.475, rest*.525],

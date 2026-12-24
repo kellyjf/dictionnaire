@@ -28,7 +28,7 @@ and include it in every push.
   Keep study content, stored keys and user tags independent of translated
   labels. English checkboxes default on in English and off in French.
   Remember explicit overrides by language. Interface changes take effect
-  on restart. See `src/interface_language.py` and the README.
+  on automatic restart after saving. See `src/interface_language.py` and the README.
 - Use tables for comparisons and linked entries. Display IPA, valence,
   register and CECR where available. Use blue italics for English.
   Right-click speech targets one cell or just the selected text.
@@ -37,6 +37,7 @@ and include it in every push.
   English last. Show each word’s recorded CECR levels across senses,
   including variation. Keep unknown levels distinct from untagged groups.
 - Keep the Nuances index resizable and remember local column widths.
+  Let the tag column fill the remaining width.
   Show the other group members in place of the count. Use smaller type
   for member lists and CECR levels, with full details available on hover.
 - Prefer editable tags over priority stars. Support multiple tags per group,
@@ -195,6 +196,17 @@ On 2026-12-24 all 107 offline tests passed locally. This release adds
 bilingual study tools, a resizable Nuances index with related words and CECR
 levels, tags for selecting groups, and reader and cut-and-stack booklets.
 All 502 illustrations are external to Git. Use src/sync_denver.py to
-transfer them with the library. Denver's preflight found 13 missing images
-and a changed database. ReportLab 4.5.1 was installed in Denver's venv.
-After syncing, verify the remote tests and restart the GUI.
+transfer them with the library. Denver received all 502 images and passed 107 tests at 186937e.
+ReportLab 4.5.1 is installed in Denver's venv.
+
+2026-12-24 follow-up. Linux defaults to Wayland on Wayland sessions.
+Saving an interface language change requests a restart. Tags fill spare
+index width, collection rows toggle across their full width, and A/B waits
+0.5 seconds. Provisional ≈ levels cover 51 Nuances gaps across 50 terms
+and yield to recorded dictionary levels. All 109 offline tests passed.
+Review the 30-example Luna pilot in exports/robert_luna.html before
+considering expansion. Estimated $0.001303. No OCR changes or further
+spending authorized. The pilot HTML and JSON receipt are outside the usual
+media sync. Copy both separately to review offline without another call.
+No schema migration is required. Restart the GUI after updating.
+Native Wayland launch still needs desktop testing.

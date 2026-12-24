@@ -80,7 +80,7 @@ class WordLinks(unittest.TestCase):
             self.assertFalse(w.pair_pause.isActive())
             w.voice_finished(0, QProcess.NormalExit)
             self.assertTrue(w.pair_pause.isActive())
-            self.assertEqual(w.pair_pause.interval(), 1000)
+            self.assertEqual(w.pair_pause.interval(), 500)
             w.silence()
             self.assertFalse(w.pair_pause.isActive())
             self.assertIsNone(w.next_word)

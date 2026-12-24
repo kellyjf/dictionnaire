@@ -13,6 +13,7 @@ from PyQt5.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QHBoxLa
                              QLabel, QLineEdit, QListWidget, QListWidgetItem,
                              QMessageBox, QPushButton, QVBoxLayout)
 from library_db import ROOT
+from nuance_tags import CheckRowDelegate
 
 
 def selection(path):
@@ -106,6 +107,7 @@ class BookletDialog(QDialog):
         layout.addLayout(choices)
         self.illustrated = {g.id for g in parent.catalogue.groups.values() if g.picture.is_file()}
         self.list = QListWidget()
+        self.list.setItemDelegate(CheckRowDelegate(self.list))
         layout.addWidget(self.list)
         for g in sorted(parent.catalogue.groups.values(), key=lambda g: parent.app.fold(g.title)):
             tags = ', '.join(parent.organization.labels(g.id))

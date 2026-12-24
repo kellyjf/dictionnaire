@@ -16,7 +16,23 @@ VARIABLE = 'Niveaux variables'
 DIFFERENT = 'Profils différents'
 
 
+# Provisional learner estimates for the source vocabulary, not official CEFR ratings.
+# Match whole expressions only. Never infer a phrase's level from one of its words.
+FALLBACK = {key(term): level for level, terms in {
+    'A2': 'tout à coup',
+    'B1': 'coup d’œil|durant|en effet|lorsque|quelques fois|selon',
+    'B2': 'double sens|s’instruire|décombres|déchetterie|dérouté|glossaire|fainéantise',
+    'C1': ('calomniateur|zeppelin|émoluments|spationaute|pugnace|cadreur|périphrase|'
+           'cosmologie|débrayage|défectuosité|destitution|démystifier|dénué|dénutrition|'
+           'égocentrisme|flétri|subside|usité|viticole'),
+    'C2': ('ébaubi|aérostat|taïkonaute|ostraciser|diapré|valétudinaire|sérier|ramier|'
+           'concussion|prévarication|marivaudage|cosmogonie|cosmographie|démythifier|'
+           'dilapidateur|égotisme|vinicole'),
+}.items() for term in terms.split('|')}
+
+
 def word_levels(db, groups):
+    groups = list(groups)
     wanted = {key(lemma(word)) for group in groups for word in group.terms()}
     levels = defaultdict(set)
     for word, level in db.execute('''SELECT l.lemme, d.niveau_cecr FROM lexemes l
@@ -37,9 +53,15 @@ def word_levels(db, groups):
     aliases = {form: next(iter(words)) for form, words in forms.items() if len(words) == 1}
     for group in groups:
         group.cecr = {}
+        group.provisional = set()
         for word in group.terms():
             name = key(lemma(word))
-            group.cecr[word] = tuple(sorted(levels[aliases.get(name, name)]))
+            recorded = levels[aliases.get(name, name)]
+            if not recorded and name in FALLBACK:
+                group.provisional.add(word)
+                group.cecr[word] = (FALLBACK[name],)
+            else:
+                group.cecr[word] = tuple(sorted(recorded))
 
 
 def group_tags(group, members):
