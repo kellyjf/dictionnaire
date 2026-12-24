@@ -29,7 +29,7 @@ from nuance_view import Nuances
 from grammar_bridge import browser
 from grammar.common import reference_db
 from pathlib import Path
-from robert import Combinations
+from robert import Combinations, dictionary_combinations
 from cards import Editor, Grammar, button, cut, selected_card
 from study import Study, LISTENING
 from practice import Library, Practice, Preferences, Statistics
@@ -948,6 +948,7 @@ class Dictionary(QMainWindow):
         sections.append((lambda: difficulty_entries.render(
             books.index, books.directory, self.difficulty_matches)) if self.difficulty_matches else '')
         _, lemma, category, _, _ = self.entries[lid]
+        sections[1] = dictionary_combinations(self.db, lemma, sections[1])
         sections.append((lambda: valence(self.db, lid, sense[0] if sense else None))
                         if category in ('verbe', 'locution verbale') else '')
         sections.append((lambda: self.sound_page(lid, lemma)) if self.ipa.text() else '')
@@ -985,6 +986,8 @@ class Dictionary(QMainWindow):
     def detail_link(self, url):
         if url.isRelative() and url.hasFragment():
             self.detail.scrollToAnchor(url.fragment())
+        elif url.scheme() == 'robert':
+            self.jump(QUrl('robert/' + url.path()))
         elif url.scheme() == 'nuance':
             self.show_nuances(int(url.path()))
         elif url.scheme() == 'lexeme':

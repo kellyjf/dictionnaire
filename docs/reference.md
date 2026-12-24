@@ -464,6 +464,26 @@ receipt. Keep that receipt to prevent repeat spending. Only use `--run`
 with fresh approval if the receipt is missing. The fixed pilot is limited
 to one request and a $0.05 ceiling.
 
+### Examples for dictionary collocations
+
+The dictionary's **Combinations** tab shows general and sense-specific
+phrases first. Purple sentences marked GPT-6 Luna illustrate those phrases.
+The loader supplies the French definition for each sense-specific phrase.
+It leaves grammatical constructions and their original examples untouched.
+Reopen the entry to see newly saved examples.
+
+Preview with `.venv/bin/python src/robert_examples.py --dictionary --count 30 --verbose`.
+To generate examples, add `--run` and an approved `--budget`. In dictionary mode
+the dollar ceiling is **cumulative for this library**, including earlier runs
+and outstanding reservations in `couts_collocations_luna`. Reuse the same
+ceiling when resuming. The processing counts and rates refer to the current
+invocation. Run only one loader. Completed and declined phrases are skipped.
+For pending rows use the recovery instructions below with `--dictionary` added.
+
+The `exemples_collocations_luna` table retains the source phrase, lemma,
+category, gender and definition. A source change hides stale examples.
+Omitting `--dictionary` selects the independent Robert workflow below.
+
 ### Missing Robert examples
 
 Preview the next 30 eligible partners without writing or contacting OpenAI.
@@ -492,6 +512,11 @@ it stops scheduling work and saves successful responses already in flight.
 The loader skips printed examples, remarks and likely OCR problems.
 Screening is heuristic. Review the purple sentences in the collocation
 browser, where the preview credits Luna. Reopen the article to refresh it.
+In the dictionary's **Combinations** tab, matching Robert articles appear
+below the dictionary combinations. Each article covers all senses of that
+headword. Its heading opens the article in the collocation browser. The
+purple count and text identify generated examples. Printed examples take
+precedence.
 Generated examples live in exemples_robert_luna in the dictionary database.
 The original OCR stays intact. Source changes hide outdated sentences.
 

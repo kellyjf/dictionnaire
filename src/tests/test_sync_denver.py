@@ -80,9 +80,17 @@ class SyncTests(unittest.TestCase):
         root = self.db.parent
         included = ['sources/Hansé (1).pdf', 'exports/Hansé (1) - OCR.pdf',
                     'exports/nuances/55.png', 'exports/media/videos/mot.mp4',
-                    'exports/flashcards/test.wav']
+                    'exports/flashcards/test.wav', 'exports/visuals/0001.png',
+                    'exports/cycling/winter.png', 'exports/Visuel - La vie quotidienne.pdf',
+                    'exports/Visuel - La vie quotidienne - Compact.pdf',
+                    'exports/voyelles_user_manual.pdf', 'exports/voyelles_installation.pdf',
+                    'exports/voyelles_reference.pdf', 'data/pronunciation_pack.db',
+                    'data/voices/fr_FR.onnx', 'data/voices/fr_FR.onnx.json',
+                    'data/tessdata/fra.traineddata']
         for name in included + ['exports/Livret.pdf', 'sources/grammar.db', 'exports/backup.tar.gz',
-                                'exports/nuances/.hidden.png', 'exports/nuances/tmp123']:
+                                'exports/nuances/.hidden.png', 'exports/nuances/tmp123',
+                                'data/vowel_lab.db', 'data/dictionnaire.db', 'data/voices/key.json',
+                                'data/old.db', 'exports/visuals/history.json', 'exports/Nuances-1.pdf']:
             path = root / name
             path.parent.mkdir(exist_ok=True, parents=True)
             path.touch()

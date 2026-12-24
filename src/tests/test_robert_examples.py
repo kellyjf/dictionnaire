@@ -1,3 +1,4 @@
+from contextlib import closing
 import json
 import sqlite3
 from types import SimpleNamespace
@@ -128,3 +129,40 @@ class Examples(unittest.TestCase):
             generate(self.db, rows, 50000, lambda **kw: SimpleNamespace(
                 output_text='{}', usage=None), workers=1)
         self.assertEqual(self.db.execute('SELECT count(*) FROM exemples_robert_luna').fetchone(), (90,))
+
+    def test_dictionary_sense_general_and_cumulative_budget(self):
+        from robert_examples import dictionary_candidates, dictionary_spend
+        from sense_view import render
+        from storage import initialize_schema
+        with closing(sqlite3.connect(":memory:")) as db:
+            initialize_schema(db)
+            db.executescript("""
+                INSERT INTO entries VALUES('pluie','test',0,'today');
+                INSERT INTO lexemes VALUES(1,'pluie','pluie','nom','féminin');
+                INSERT INTO sens VALUES(1,1,1,'eau','Il pleut.','courant');
+                INSERT INTO collocations VALUES(1,1,NULL,'pluie fine'),(2,NULL,1,'pluie froide');
+            """)
+            rows = list(dictionary_candidates(db))
+            self.assertEqual([r['definition'] for r in rows], ['', 'eau'])
+
+            def reply(**request):
+                self.assertIn('eau', request['input'])
+                examples = [dict(id=2, sentence='Une pluie froide tombe.'),
+                            dict(id=1, sentence='Une pluie fine tombe.')]
+                return SimpleNamespace(output_text=json.dumps(dict(examples=examples)),
+                                       usage=SimpleNamespace(input_tokens=250, output_tokens=100))
+
+            generate(db, rows, 10000, reply, dictionary=True)
+            self.assertEqual(dictionary_spend(db), 75)
+            self.assertEqual(list(dictionary_candidates(db)), [])
+            entry = (1, 'pluie', 'nom', 'féminin', 'pluie')
+            def panel(gloss):
+                return render(db, entry, (1,1,gloss,'Il pleut.','courant'), {}, set())[0][1]
+            self.assertIn('Une pluie froide tombe.', panel('eau'))
+            self.assertIn('Une pluie fine tombe.', panel('eau'))
+            db.execute("UPDATE sens SET definition='abondance'")
+            self.assertNotIn('Une pluie froide tombe.', panel('abondance'))
+            changed = list(dictionary_candidates(db))
+            self.assertEqual([r['id'] for r in changed], [2])
+            generate(db, changed, 75, self.fail, dictionary=True)
+            self.assertEqual(dictionary_spend(db), 75)

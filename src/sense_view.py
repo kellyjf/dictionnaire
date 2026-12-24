@@ -172,6 +172,19 @@ def render(db, entry, sense, aliases, done):
 
     synonyms, antonyms, others = [], [], []
     combinations = []
+    have_luna = db.execute("SELECT 1 FROM sqlite_master WHERE name='exemples_collocations_luna'").fetchone()
+
+    def collocation(label, cid, phrase, definition=''):
+        sentence = ''
+        if have_luna:
+            row = db.execute("""SELECT exemple FROM exemples_collocations_luna
+                WHERE id=? AND lemme=? AND categorie=? AND genre=? AND definition=? AND expression=?""",
+                (cid, entry[1], entry[2], entry[3] or '', definition, phrase)).fetchone()
+            if row and row[0]:
+                label += '<br><small style="color:#635490">GPT-6 Luna</small>'
+                sentence = f'<span style="color:#635490">{escape(row[0])}</span>'
+        combinations.append((label, escape(phrase), sentence))
+
     example = None
     if sense:
         sid, _, _, example, _ = sense
@@ -200,16 +213,16 @@ def render(db, entry, sense, aliases, done):
                 antonyms.append(link)
             else:
                 others.append((escape(kind), link))
-        for (phrase,) in db.execute(
-                'SELECT expression FROM collocations WHERE sens_id=? ORDER BY id', (sid,)):
-            combinations.append(('Collocation', escape(phrase), ''))
+        for cid, phrase in db.execute(
+                'SELECT id,expression FROM collocations WHERE sens_id=? ORDER BY id', (sid,)):
+            collocation('Collocation', cid, phrase, sense[2])
         for pattern, sentence in db.execute(
                 'SELECT construction,exemple FROM constructions WHERE sens_id=? ORDER BY id', (sid,)):
             combinations.append(('Construction', escape(pattern), escape(sentence or '')))
 
-    for (phrase,) in db.execute(
-            'SELECT expression FROM collocations WHERE lexeme_id=? ORDER BY id', (lid,)):
-        combinations.append((ui('Générale'), escape(phrase), ''))
+    for cid, phrase in db.execute(
+            'SELECT id,expression FROM collocations WHERE lexeme_id=? ORDER BY id', (lid,)):
+        collocation(ui('Générale'), cid, phrase)
     if example:
         combinations.append(('Exemple du sens', '', escape(example)))
     expressions = [(escape(phrase), escape(gloss), escape(sentence or ''))

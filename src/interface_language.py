@@ -406,6 +406,7 @@ ENGLISH = {
     'Fréq.': 'Freq.',
     'Fréquence par million · livres et films': 'Frequency per million · books and films',
     'Articles pour ce mot': 'Entries for this word',
+    'Tous les sens': 'All senses',
     'Associé': 'Associated word',
     'Forme': 'Form',
     'Fréquence du mot associé seul, moyenne des livres et des films par million de mots.': 'Frequency of the associated word alone, averaged across books and films per million words.',

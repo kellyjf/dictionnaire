@@ -58,3 +58,8 @@ Keep USB backups independent of Denver sync. Include both default Voyelles
 profiles, grammar history, Qt preferences, local media and reference PDFs.
 Support separate database and file ZIPs. Preserve newer Denver study data
 and generated examples when deploying code.
+
+Keep dictionary combinations tied to their sense or lexeme. Show Robert
+articles separately in the same tab and label Luna examples in purple.
+Denver sync includes reference artwork, manuals and the exercise pack
+even with --skip-db. Leave personal practice profiles and preferences local.

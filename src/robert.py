@@ -24,6 +24,38 @@ def luna_examples(db, article):
         WHERE c.article_id=? AND trim(coalesce(c.exemple,''))='' AND l.exemple<>''""", (article,)))
 
 
+def dictionary_combinations(db, lemma, original):
+    """Append article-wide combinations only when the user opens the tab."""
+    articles = db.execute("SELECT id,entete FROM articles_robert WHERE lemme=? ORDER BY id",
+                          (lemma,)).fetchall()
+    if not articles:
+        return original
+
+    def display():
+        from sense_view import paragraph, table
+        html = [original]
+        for article, title in articles:
+            generated = luna_examples(db, article)
+            rows = []
+            for rid, word, pattern, printed in db.execute("""
+                    SELECT c.id,c.expression,c.construction,c.exemple
+                    FROM collocations_robert c LEFT JOIN frequencies f ON f.word=c.expression
+                    WHERE c.article_id=? ORDER BY f.frequency DESC,c.expression,c.id""", (article,)):
+                sentence = escape(printed or '')
+                if rid in generated:
+                    sentence = f'<span style="color:#635490">{escape(generated[rid])}</span>'
+                rows.append((escape(word), escape(pattern), sentence))
+            link = f'<a href="robert:{article}">Le Robert · {escape(title or lemma)}</a>'
+            label = ui('Tous les sens')
+            if generated:
+                label += ' · <span style="color:#635490">GPT-6 Luna (' + str(len(generated)) + ')</span>'
+            html.append(paragraph(f'<b>{link}</b> · {label}', margin='12px 0 6px 0'))
+            html.append(table((ui('Associé'), ui('Forme'), ui('Exemple')), (23, 27, 50), rows))
+        return ''.join(html)
+
+    return display
+
+
 def matches(db, query):
     """Return article ids for a literal sequence of tokens in partner text."""
     if not any(ch.isalnum() for ch in query):

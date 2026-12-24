@@ -114,7 +114,24 @@ MEDIA = {'.png', '.jpg', '.jpeg', '.webp', '.gif', '.avif', '.svg',
 
 def supporting_files(root):
     """Limit transfer to reference books and study media, never entire export folders."""
+    # The exercise pack is generated read-only reference data. Never glob
+    # data/*.db here: the other databases include local practice history.
+    data = root / 'data'
+    if not data.is_symlink():
+        pack = data / 'pronunciation_pack.db'
+        if pack.is_file() and not pack.is_symlink():
+            yield pack.relative_to(root)
+        for directory, suffixes in [('voices', ('.onnx', '.onnx.json')),
+                                    ('tessdata', ('.traineddata',))]:
+            base = data / directory
+            if base.is_dir() and not base.is_symlink():
+                for path in base.iterdir():
+                    if (not path.name.startswith('.') and path.name.endswith(suffixes)
+                            and not path.is_symlink() and path.is_file()):
+                        yield path.relative_to(root)
     for folder in ('sources', 'exports'):
+        if (root / folder).is_symlink():
+            continue
         for path in (root / folder).rglob('*'):
             rel = path.relative_to(root)
             if any(part.startswith('.') for part in rel.parts) or path.is_symlink() or not path.is_file():
@@ -125,7 +142,11 @@ def supporting_files(root):
             else:
                 include = (name.endswith(' - ocr.pdf') or
                            name in {'etudiant.pdf', 'enseignant.pdf', 'precis.pdf', 'pbu.pdf'} or
-                           (rel.parts[1] in {'nuances', 'media', 'flashcards', 'audio', 'video', 'videos'}
+                           (len(rel.parts) == 2 and name.startswith('visuel - ') and name.endswith('.pdf')) or
+                           name in {'voyelles_installation.pdf', 'voyelles_reference.pdf',
+                                    'voyelles_user_manual.pdf'} or
+                           (rel.parts[1] in {'nuances', 'media', 'flashcards', 'audio', 'video', 'videos',
+                                            'cycling', 'visuals'}
                             and path.suffix.lower() in MEDIA))
             if include:
                 yield rel
@@ -149,7 +170,7 @@ def sync(check_only=False, force=False, skip_db=False):
     if not shutil.which("rsync"):
         raise ValueError("Install rsync on the Mac before syncing")
     if skip_db:
-        print('Skipping database comparison and transfer.', flush=True)
+        print('Skipping main library comparison and transfer.', flush=True)
         remote('check-files' if check_only else 'pull-files', uuid.uuid4().hex)
     else:
         sync_database(check_only, force)
@@ -222,7 +243,7 @@ if __name__ == '__main__':
     parser.add_argument('--check', action='store_true', help='Compare the database and preview supporting files without uploading or pulling')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--skip-db', '--skip-database', action='store_true',
-                      help='Pull code and sync supporting files only, leaving both databases untouched')
+                      help='Sync code and supporting files including the exercise pack, leaving the main library untouched')
     mode.add_argument('--force', action='store_true', help='Replace even an identical or newer Denver database')
     args = parser.parse_args()
     try:

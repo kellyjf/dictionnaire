@@ -52,8 +52,9 @@ finishes. From the Mac project root run
 ```
 
 To pull code and sync supporting files while keeping Denver’s database,
-use `--skip-db`. This bypasses database checks, snapshots and transfers
-on both machines. The clean checkout and main branch checks still apply.
+use `--skip-db`. This bypasses comparison, snapshots and transfer of
+`data/dictionnaire.db`. The read-only pronunciation exercise pack is
+a supporting file and still syncs. The clean checkout and main branch checks still apply.
 Use the first command to preview and the second to sync.
 
 ```sh
@@ -75,7 +76,12 @@ relative to the project root on both computers.
 - Searchable `* - OCR.pdf` files under `exports/` and the legacy grammar
   PDFs named `etudiant.pdf`, `enseignant.pdf`, `precis.pdf` and `pbu.pdf`.
 - Images, audio and videos under `exports/nuances/`, `exports/media/`,
-  `exports/flashcards/`, `exports/audio/`, `exports/video/` and `exports/videos/`.
+  `exports/flashcards/`, `exports/audio/`, `exports/video/`, `exports/videos/`,
+  `exports/visuals/` and `exports/cycling/`.
+- All `exports/Visuel - *.pdf` guides and the three Voyelles help PDFs.
+- The generated exercise pack `data/pronunciation_pack.db`, local Piper
+  models and their configurations under `data/voices/`, and OCR trained
+  data under `data/tessdata/`. Finish rebuilding the pack before syncing.
 
 Rsync compares size and modification time. It skips newer Denver copies
 even with `--force`, leaves Denver-only files in place and excludes logs,
@@ -149,13 +155,11 @@ download their model and configuration into the same directory.
 
 ## Visual reader and Voyelles
 
-The standard Denver sync omits the visual reader, its artwork and the
-Voyelles databases. For dictionary links, transfer the full reader that
-matches the synced catalog. Run from the Mac project root after sync.
-
-```sh
-scp "exports/Visuel - La vie quotidienne.pdf" denver:src/dictionnaire/exports/
-```
+Both sync modes include the full and compact visual readers, individual
+guides and source artwork. The visual catalog lives in the main library.
+When the page order changes, sync the corresponding library as well.
+Neither mode replaces either Voyelles profile, grammar search history
+or Qt preferences. Back up these files on each computer.
 
 Open **Visual** on a matching word to verify the page. The compact PDF is
 for independent reading. See [rebuilding the catalog](reference.md#everyday-visual-guides).

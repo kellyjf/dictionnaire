@@ -24,6 +24,17 @@ of *penser à*. Keep direct links between these tools.
   library. All 260 offline tests passed on the isolated layout changes.
   Check the layouts on Ubuntu, including the 800 × 560 window.
 
+- **Dictionary examples on Mac** started 2026-12-24 under one cumulative
+  $10 authorization for 173,716 phrases, including a 100-row pilot.
+  Check `exports/dictionary-examples-20261224-154131.log` and
+  `tmux -L dictionnaire-luna ls` before considering any restart. Use
+  [dictionary mode](docs/reference.md#examples-for-dictionary-collocations).
+  Do not overwrite the Mac library. It now includes Denver's Robert
+  examples and the new dictionary examples. Combinations shows both
+  sources with separate scopes. All 263 offline tests passed on macOS.
+  The December 24 Denver deployment uses an online snapshot while Luna
+  runs. Check for newer Denver edits before syncing again after completion.
+  The 96 previously missing supporting files passed checksum verification.
 - **USB backups** now collect local databases, PDF references, study media,
   preferences, grammar history and Voyelles performance. Use one ZIP or
   separate numbered database and supporting file ZIPs. See [recovery](docs/library.md#usb-backups).
@@ -45,7 +56,7 @@ of *penser à*. Keep direct links between these tools.
   macOS. No live retries were made. Once other loaders stop, preview the 150 rows
   pending at last check with `python src/robert_examples.py --retry-pending
   --count 150 --verbose`. Rows must be older than three minutes. Retrying
-  may incur another charge. Preserve Denver's newer rows when deploying
+  may incur another charge. Preserve both machines' rows when deploying
   with `src/sync_denver.py --skip-db`. Running jobs retain their original
   behavior until restarted. Preview current eligibility without spending
   using `.venv/bin/python src/robert_examples.py --verbose`. Get a fresh
@@ -55,8 +66,10 @@ of *penser à*. Keep direct links between these tools.
 - **Visual guides** share a bilingual reader, IPA and French and English
   indexes. The catalog has 3,066 entries across 25 topics, including 186
   cycling entries alongside 2,880 everyday entries. Keep the full PDF
-  with the corresponding library. [Deployment](docs/ubuntu.md#visual-reader-and-voyelles)
-  needs an additional copy outside the normal sync.
+  with the corresponding library. [Denver sync](docs/ubuntu.md#visual-reader-and-voyelles)
+  includes visual guides, artwork, Voyelles manuals, the exercise pack and
+  local voice and OCR models even with `--skip-db`. Keep practice profiles
+  and preferences local. Back up both computers independently.
 - **Nuances** now stages collections and an illustration while creating a
   group. Prefill proposes a chapter only when unassigned. Prompt language
   follows the interface. The booklet offers maximum compression at 432 px.

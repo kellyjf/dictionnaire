@@ -52,6 +52,36 @@ class Browser(unittest.TestCase):
                 actions['Écouter la sélection'].trigger()
                 speak.assert_called_with('un chat')
 
+    def test_robert_in_combinations(self):
+        from robert_examples import SCHEMA
+        db = self.w.db
+        db.executescript("""
+            INSERT INTO pages_robert VALUES(1,'','hash');
+            INSERT INTO articles_robert VALUES(1,'pluie','pluie (nom)',1);
+            INSERT INTO collocations_robert VALUES(1,1,1,'pluie + VERBE','reprendre',NULL,95);
+            INSERT INTO collocations_robert VALUES(2,1,1,'pluie + VERBE','tomber','La pluie tombe.',95);
+        """)
+        db.execute(SCHEMA)
+        db.execute("""INSERT INTO exemples_robert_luna
+            SELECT id,'pluie','pluie (nom)',construction,expression,1,'La pluie reprit.',
+                   'gpt-6-luna',CURRENT_TIMESTAMP FROM collocations_robert""")
+        save(db, 'pluie', [dict(self.word, lemma='pluie', part_of_speech='nom',
+                                collocations=['pluie fine'])], 'test', 0)
+        w = Dictionary(db)
+        self.addCleanup(w.close)
+        w.open_startup(startup_options(['--word', 'pluie']))
+        w.sense_pane.nav.setCurrentIndex(1)
+        text = w.detail.toPlainText()
+        self.assertIn('pluie fine', text)
+        self.assertIn('GPT-6 Luna (1)', text)
+        self.assertIn('La pluie tombe.', text)
+        self.assertEqual(text.count('La pluie reprit.'), 1)
+        self.assertIn('#635490', w.detail.toHtml())
+        from PyQt5.QtCore import QUrl
+        w.detail_link(QUrl('robert:1'))
+        self.assertEqual(w.robert.article, 1)
+        self.assertTrue(w.robert.isVisible())
+
     def test_startup(self):
         w = self.w
         w.db.execute("INSERT INTO sens(lexeme_id, numero, definition, exemple, registre) "
