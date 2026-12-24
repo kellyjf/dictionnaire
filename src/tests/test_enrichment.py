@@ -29,6 +29,7 @@ def response(payload):
     return NS(usage=usage, id='mock', model='luna', status='completed', output_text=json.dumps(payload))
 
 
+@patch('credentials.saved_key', new=lambda: 'offline-test')
 class EnrichmentTests(unittest.TestCase):
     def setUp(self):
         self.db = sqlite3.connect(':memory:')

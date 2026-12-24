@@ -119,7 +119,9 @@ facturation, même si vous annulez ensuite la modification de la carte.
 **Enregistrer** conserve l’image ou le son dans la base locale. La révision
 ne déclenche aucun appel réseau. Les voix OpenAI sont synthétiques.
 
-La génération utilise `OPENAI_API_KEY`, le modèle d’image `gpt-image-2.5-flare`
+La génération utilise la clé enregistrée dans **Paramètres → Clé API OpenAI**.
+Effacez la clé puis cliquez sur **Enregistrer** pour utiliser `OPENAI_API_KEY`.
+La clé reste dans le trousseau de cet ordinateur. Le modèle d’image est `gpt-image-2.5-flare`
 et le modèle vocal Realtime `gpt-realtime-2.1-mini`. Les variables
 `OPENAI_IMAGE_MODEL` et `OPENAI_TTS_MODEL` permettent de choisir des modèles
 compatibles avec les mêmes API.

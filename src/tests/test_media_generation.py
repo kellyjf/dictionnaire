@@ -18,6 +18,7 @@ from storage import initialize_schema
 import sqlite3
 
 
+@patch('credentials.saved_key', new=lambda: 'offline-test')
 class MediaTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

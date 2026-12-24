@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import sqlite3
 import unicodedata
+from credentials import api_key
 from library_db import component
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -158,7 +159,7 @@ def explain(db, budget, batch=6, workers=5, count=None, contrasts=False):
     spent = db.execute('SELECT coalesce(sum(cout_micro_usd),0) FROM appels').fetchone()[0]
     running = {}
     completed = 0
-    with OpenAI(max_retries=0, timeout=120) as client, ThreadPoolExecutor(workers) as pool:
+    with OpenAI(api_key=api_key(), max_retries=0, timeout=120) as client, ThreadPoolExecutor(workers) as pool:
         while todo or running:
             while todo and len(running) < workers:
                 pack = todo[0]

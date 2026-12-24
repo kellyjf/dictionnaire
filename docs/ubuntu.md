@@ -25,10 +25,48 @@ and then run a paid batch when ready.
 .venv/bin/python src/load.py --count 1000 --budget 2 --workers 8 --verbose
 ```
 
-This requires OPENAI_API_KEY in the terminal environment for paid runs.
+For paid runs, use **Paramètres → Clé API OpenAI** in the desktop app or
+set `OPENAI_API_KEY` in the loader environment. The saved key takes priority.
+After updating, install the current requirements in the local virtual
+environment. Saving needs an unlocked Secret Service keyring. SSH and tmux
+sessions without desktop keyring access fall back to the environment.
 Use **Actualiser** to see completed entries. A remote terminal disconnect
 can interrupt a foreground batch. Use a persistent terminal such as tmux
 if available. Each successfully loaded query is committed separately.
+
+## Send the Mac library to Denver
+
+Close the GUI and loader on Denver and keep them closed until the script
+finishes. From the Mac project root run
+
+```sh
+.venv/bin/python src/sync_denver.py --check
+.venv/bin/python src/sync_denver.py
+```
+
+The optional `--check` compares the libraries without uploading or pulling.
+Normal sync skips SCP and backup when the SHA-256 hashes match, and still
+runs `git pull --ff-only origin main` in `~/src/dictionnaire` on Denver.
+SQLite can change the header during backup, so the script may need to
+create and compare a temporary snapshot even when no upload is needed.
+
+If the files differ and Denver’s modification time is newer, sync stops
+before pulling. Timestamps depend on both clocks and cannot detect every
+independent edit. Review Denver’s changes first. Use `--force` to copy
+even if Denver is newer or identical. Combine it with `--check` to preview.
+Open database and Git checks still apply.
+
+For a transfer, the script uploads a consistent SQLite snapshot with SCP,
+checks SHA-256 and SQLite integrity, then pulls the code. It keeps the
+previous database under `data/dictionnaire.db.before-sync-*`
+and atomically replaces the working file. Backups accumulate on Denver.
+If a check fails after the pull, the code may already have advanced.
+
+This is a one-way replacement. Denver will use the Mac’s cards, reviews,
+questions and embedded books. Separate legacy files stay on disk. Denver-only
+changes are not merged. Only pushed code arrives through Git. Existing
+viewer files take precedence over embedded copies, as described in
+[library recovery](library.md).
 
 ## Transfer an updated dictionary
 

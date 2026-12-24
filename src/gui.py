@@ -209,6 +209,7 @@ class Dictionary(QMainWindow):
         tools.addAction('Collocations', lambda: self.present(self.robert))
         tools.addAction('Nuances', lambda: self.show_nuances())
         tools.addAction('Questions', self.show_questions)
+        tools.addAction('Sauvegarder…', self.show_backup)
         self.library = Library(self)
         self.learning = Practice(self, 'learning')
         self.review = Practice(self, 'active')
@@ -815,6 +816,16 @@ class Dictionary(QMainWindow):
             QMessageBox.warning(self, 'Chargement interrompu', output[-1000:] or 'Erreur de chargement')
         else:
             self.statusBar().showMessage(f'{term} · {output.strip()}')
+
+    def show_backup(self):
+        from backup_dialog import BackupDialog
+        try:
+            dialog = BackupDialog(self)
+        except (OSError, sqlite3.Error) as exc:
+            QMessageBox.warning(self, 'Sauvegarde', str(exc))
+            return
+        dialog.exec_()
+        dialog.deleteLater()
 
     def closeEvent(self, event):
         if self.difficulties.worker.state() or (self.books and self.books.p_worker):

@@ -9,6 +9,7 @@ from typing import Literal
 from pathlib import Path
 from decimal import Decimal
 from pydantic import BaseModel, ConfigDict, Field
+from credentials import api_key
 from openai import OpenAI
 
 class Record(BaseModel):
@@ -185,7 +186,7 @@ def main():
     rates = tuple(map(Decimal, rates))
     if any(not r.is_finite() or r < 0 for r in rates): p.error('Rates must be finite and nonnegative')
     if not a.lexeme.strip(): p.error('Empty lexeme')
-    response, meta, _ = lookup(OpenAI(max_retries=0), a.lexeme, a.model, rates, a.max_output_tokens)
+    response, meta, _ = lookup(OpenAI(api_key=api_key(), max_retries=0), a.lexeme, a.model, rates, a.max_output_tokens)
     if a.usage_file: a.usage_file.write_text(json.dumps(meta,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     print(json.dumps(meta,ensure_ascii=False,indent=2),file=sys.stderr)
     words = parse_words(response)

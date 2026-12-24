@@ -10,6 +10,7 @@ import load
 from lexeme import LexicalResult
 
 
+@patch('credentials.saved_key', new=lambda: 'offline-test')
 class Loader(unittest.TestCase):
     def setUp(self):
         self.db = sqlite3.connect(':memory:')

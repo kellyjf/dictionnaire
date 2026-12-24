@@ -2,6 +2,8 @@
 from datetime import datetime
 from html import escape
 import time
+import os
+import credentials
 from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtWidgets import (QCheckBox, QComboBox, QFormLayout, QHBoxLayout,
     QLabel, QLineEdit, QListWidget, QSpinBox, QSplitter, QTextBrowser,
@@ -365,8 +367,51 @@ class Preferences(QWidget):
             self.voice.currentData()))
         preview.setEnabled(self.voice.count() > 0)
         layout.addRow(preview, self.voice)
+        self.key_field = QLineEdit()
+        self.key_field.setEchoMode(QLineEdit.Password)
+        self.key_field.setClearButtonEnabled(True)
+        self.key_field.setPlaceholderText('Vide pour utiliser OPENAI_API_KEY')
+        self.key_field.setToolTip('Effacez la clé puis enregistrez pour revenir à la variable d’environnement.')
+        layout.addRow('Clé API OpenAI', self.key_field)
+        self.key_status = QLabel()
+        self.key_status.setWordWrap(True)
+        layout.addRow(self.key_status)
+        self.key_changed = False
+        self.key_field.textChanged.connect(self.key_edited)
         self.message = QLabel()
         layout.addRow(button('Enregistrer', self.apply), self.message)
+
+    def key_edited(self):
+        self.key_changed = True
+        self.message.clear()
+        self.key_status.setText('Enregistrer dans le trousseau de cet ordinateur.' if self.key_field.text().strip()
+                                else 'Enregistrer pour utiliser OPENAI_API_KEY.')
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not self.key_changed:
+            self.refresh_key()
+
+    def refresh_key(self):
+        try:
+            value = credentials.saved_key()
+        except credentials.CredentialError:
+            self.key_field.clear()
+            self.key_field.setEnabled(False)
+            self.key_changed = False
+            self.key_status.setText('Trousseau inaccessible. OPENAI_API_KEY sera utilisée si disponible.')
+            return
+        self.key_field.setEnabled(True)
+        self.key_field.blockSignals(True)
+        self.key_field.setText(value)
+        self.key_field.blockSignals(False)
+        self.key_changed = False
+        if value:
+            self.key_status.setText('Clé enregistrée dans le trousseau de cet ordinateur.')
+        elif os.getenv('OPENAI_API_KEY', '').strip():
+            self.key_status.setText('Clé fournie par OPENAI_API_KEY.')
+        else:
+            self.key_status.setText('Aucune clé configurée. Les fonctions hors ligne restent disponibles.')
 
     def apply(self):
         try:
@@ -378,6 +423,14 @@ class Preferences(QWidget):
         except ValueError as error:
             self.message.setText(str(error))
             return
+        if self.key_changed:
+            try:
+                credentials.save_key(self.key_field.text())
+            except credentials.CredentialError as error:
+                self.message.setText('Clé non enregistrée.')
+                self.key_status.setText(str(error))
+                return
+            self.refresh_key()
         self.message.setText('Enregistré · Les échéances actuelles sont conservées.')
 
 

@@ -46,3 +46,37 @@ After a successful trial, `python src/consolidate.py --apply` makes a
 to run twice. To roll back, quit all writers, preserve the merged file,
 and restore the pre-merge backup alongside the original component files.
 Changes since migration remain in the merged file.
+
+## USB backups
+
+Open **Sauvegarder…** in the dictionary toolbar. Choose a mounted volume,
+or use **Autre dossier…** to select an existing folder. **Actualiser**
+rescans after you insert a drive. The app remembers the last successful
+destination on this computer. Wait for **Sauvegarde vérifiée** and eject
+the drive through the operating system before unplugging it.
+
+The terminal uses the same preference. From the project root run
+
+```sh
+.venv/bin/python src/backup.py --list
+.venv/bin/python src/backup.py
+.venv/bin/python src/backup.py --last
+.venv/bin/python src/backup.py --destination "/path/to/mounted/folder"
+```
+
+These are alternatives. Without arguments, enter a number or press Return
+to accept the previous destination. `--last` fails if it is unavailable.
+Linux detection uses lsblk and macOS uses diskutil. Use the folder picker
+for volumes the system does not identify as removable.
+
+Sync Denver first. The backup requires a consolidated library and writes
+one new `Dictionnaire-<timestamp>.db` file with the embedded books, pictures
+and personal history. The app may stay open. The script checks free space,
+SQLite integrity and foreign keys before publishing the file. It leaves
+previous backups in place.
+
+Backups contain personal data in plaintext. Keep the drive secure. To
+restore, close all writers and the GUI, preserve the current database,
+and copy the dated file back as `data/dictionnaire.db`. Use the matching
+code version. See the viewer file guidance above if existing images
+differ from the restored versions.

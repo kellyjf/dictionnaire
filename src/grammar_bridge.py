@@ -7,6 +7,7 @@ import sys
 
 from PyQt5.QtCore import Qt, QThread
 from PyQt5.QtWidgets import QToolBar, QTabWidget
+from credentials import api_key
 from openai import OpenAI
 from lexeme import DEFAULT_MODEL
 from pdf_zoom import PdfZoom
@@ -56,7 +57,7 @@ def ask(sentence, question, analysis, history):
     payload = dict(
         phrase=sentence, question=question, historique=history[-6:], analyse=analysis_text(analysis)
     )
-    with OpenAI(max_retries=0, timeout=100) as client:
+    with OpenAI(api_key=api_key(), max_retries=0, timeout=100) as client:
         result = client.responses.create(
             model=DEFAULT_MODEL,
             store=False,
@@ -91,7 +92,7 @@ class Request(QThread):
             try:
                 self.result = ask(self.text, self.question, self.phrase, self.history)
             except Exception as exc:
-                self.error = f"OpenAI · {type(exc).__name__} · Vérifiez OPENAI_API_KEY et la connexion."
+                self.error = f"OpenAI · {type(exc).__name__} · Vérifiez la clé dans Paramètres et la connexion."
 
 
 def browser(app):

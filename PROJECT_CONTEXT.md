@@ -105,6 +105,22 @@ later, offer a choice to skip existing images or overwrite them. Default
 to skipping so manually chosen pictures survive. Confirm a new budget
 before starting a paid run.
 
+## December 23 sync and preferences
+
+The Mac is authoritative for the next Denver sync. The read-only check
+found a different, older Denver library. No live replacement was performed.
+Use [Ubuntu instructions](docs/ubuntu.md) for `src/sync_denver.py`.
+Matching libraries skip SCP while still pulling main. A newer target
+requires explicit `--force`. Run `--check` first. After sync, install
+updated requirements in Denver’s virtual environment and restart the GUI.
+
+The toolbar and `src/backup.py` offer verified single-file USB backups
+after consolidation. The last successful destination and last Nuances
+group are local preferences. The masked OpenAI setting uses the system
+keyring with an environment fallback. Secrets stay out of library copies.
+A temporary macOS Keychain entry was tested and removed. Denver drive
+detection was checked without writing to USB. See [backup](docs/library.md).
+
 ## Restart and verification
 
 Use [README](README.md) and [reference setup](docs/reference.md). Install
@@ -121,7 +137,7 @@ QT_QPA_PLATFORM=offscreen GRAMMAIRE_CONFIG_DIR=$(mktemp -d) PYTHONPATH=src \
   .venv/bin/python -m unittest discover -s src/tests
 ```
 
-On 2026-12-23 all 64 offline tests passed locally. Read-only SQLite
+On 2026-12-23 all 75 offline tests passed locally. Read-only SQLite
 integrity and foreign key checks passed for Nuances. All 1,340 examples
 were distinct across 502 groups. Denver’s earlier 43-test run predates
 these changes. Both machines previously rendered all four grammar books

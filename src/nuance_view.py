@@ -178,6 +178,9 @@ class Nuances(QWidget):
         super().__init__(app, Qt.Window)
         self.app = app
         self.catalogue = Catalogue()
+        self.settings = app.recent_settings
+        self.last_group = (self.settings.value('nuances/lastGroup', 0, type=int)
+                           if self.settings is not None else None)
         self.group = None
         self.setWindowTitle('Nuances · Dictionnaire')
         self.resize(1000, 680)
@@ -251,6 +254,8 @@ class Nuances(QWidget):
 
     def refresh(self, gid=None):
         self.catalogue.reload()
+        if gid is None and not self.group:
+            gid = self.last_group
         if gid is not None:
             self.search.blockSignals(True)
             self.search.clear()
@@ -359,6 +364,10 @@ class Nuances(QWidget):
 
     def select(self, item):
         self.group = self.catalogue.groups[item.data(0, Qt.UserRole)] if item else None
+        if self.group and self.group.id != self.last_group:
+            self.last_group = self.group.id
+            if self.settings is not None:
+                self.settings.setValue('nuances/lastGroup', self.last_group)
         self.tabs.setCurrentIndex(0)
         self.tabs.setTabEnabled(1, bool(self.group and self.group.pages and PDF.is_file()))
         self.card.setEnabled(bool(self.group and (self.group.explanation or self.group.contrasts)))

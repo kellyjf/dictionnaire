@@ -17,6 +17,7 @@ from grammar_bridge import Request, ask
 from storage import initialize_schema
 
 
+@patch('credentials.saved_key', new=lambda: 'offline-test')
 class ReferenceTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

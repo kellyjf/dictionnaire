@@ -6,6 +6,7 @@ from io import BytesIO
 import os
 import wave
 
+from credentials import api_key
 from openai import AsyncOpenAI, OpenAI
 from PyQt5.QtCore import QThread, Qt
 from PyQt5.QtGui import QImage, QPixmap
@@ -24,7 +25,7 @@ VOICE_MODEL = os.getenv("OPENAI_TTS_MODEL", "gpt-realtime-2.1-mini")
 
 
 def picture(prompt, model=IMAGE_MODEL, **options):
-    with OpenAI(max_retries=0, timeout=150) as client:
+    with OpenAI(api_key=api_key(), max_retries=0, timeout=150) as client:
         response = client.images.generate(model=model, prompt=prompt, n=1, output_format="png", **options)
     data = base64.b64decode(response.data[0].b64_json, validate=True)
     if QImage.fromData(data).isNull():
@@ -34,7 +35,7 @@ def picture(prompt, model=IMAGE_MODEL, **options):
 
 async def speech(text, voice):
     audio = BytesIO()
-    async with AsyncOpenAI(max_retries=0) as client:
+    async with AsyncOpenAI(api_key=api_key(), max_retries=0) as client:
         async with client.realtime.connect(model=VOICE_MODEL, max_retries=0) as connection:
             await connection.response.create(
                 response={
@@ -83,7 +84,7 @@ class Generate(QThread):
                 self.file = picture(self.text, self.model, **self.options)
         except Exception as exc:
             self.error = (
-                f"Échec · {type(exc).__name__}. Vérifiez OPENAI_API_KEY, le modèle et la connexion."
+                f"Échec · {type(exc).__name__}. Vérifiez la clé dans Paramètres, le modèle et la connexion."
             )
 
 

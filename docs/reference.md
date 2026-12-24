@@ -27,7 +27,7 @@ Sentence diagrams run locally with the dictionary's `.venv/bin/python`,
 spaCy and `fr_core_news_lg`. **Demander à OpenAI** or Return in the question
 box sends a paid request with the sentence, its automatic analysis, the
 question and up to six previous exchanges for that sentence. It uses
-`OPENAI_API_KEY` and `OPENAI_MODEL` (default `gpt-6-luna`). An analysis
+the key saved in **Paramètres** (fallback `OPENAI_API_KEY`) and `OPENAI_MODEL` (default `gpt-6-luna`). An analysis
 alone never sends a question.
 
 **Questions** searches saved questions and answers in the personal database.
@@ -37,6 +37,9 @@ question and answer into the editor. Highlight a passage first to make a
 fill-in-the-blank card. Saved cards link back to the exchange.
 
 ## Nuances
+
+The browser reopens the last selected group on this computer, even after
+a restart. Dictionary and flashcard links open their specific group.
 
 Click **Nuance** or **Nombre** to sort by heading or group size. **Tous les mots**
 adds a sortable **Mot** column with one row per term per group. For instance,

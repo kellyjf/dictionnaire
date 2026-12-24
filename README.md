@@ -4,7 +4,7 @@ Build a French dictionary in SQLite, one spelling at a time.
 
 [Project history, architecture and session handoff](PROJECT_CONTEXT.md)
 
-[Ubuntu setup, voice selection and transfers](docs/ubuntu.md)
+[Ubuntu setup, voice selection and transfers](docs/ubuntu.md) · [Sync the Mac library to Denver](docs/ubuntu.md#send-the-mac-library-to-denver)
 
 ```sh
 python3 -m venv .venv
@@ -17,7 +17,12 @@ The first run imports book and film frequencies from a local FLDB database.
 Use `--frequency-source /path/to/successor.db` if it is outside the default
 location. Subsequent runs use only `data/dictionnaire.db`.
 
-Set `OPENAI_API_KEY` in your environment before generating entries.
+Under **Paramètres → Clé API OpenAI**, enter a key and click **Enregistrer**.
+The masked field saves to the system keyring on this computer. Clear the
+field and save to remove the stored key. The GUI and command-line tools
+use `OPENAI_API_KEY` when the saved key is empty or the keyring is unavailable.
+The environment key is never copied into the field. Configure each computer
+separately. Backups and sync exclude the keyring.
 Each command below can incur API charges.
 
 ```sh
@@ -115,8 +120,8 @@ The editor accepts a clue picture and a recording for each side.
 Press **P** to hear the visible side. Set autoplay for each side in **Paramètres**.
 
 The consolidated library keeps dictionary entries, books, grammar, study
-history, images and questions in **`data/dictionnaire.db`**. Back up the
-whole file with the app and writers closed. See [library migration and
+history, images and questions in **`data/dictionnaire.db`**. Use **Sauvegarder…** for a
+[verified USB backup](docs/library.md#usb-backups) while the app is open. See [library migration and
 recovery](docs/library.md) before transferring data. Older split installations
 continue to work. No API calls are required to study.
 

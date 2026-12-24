@@ -166,3 +166,31 @@ class NuanceTests(unittest.TestCase):
         for invalid in (rows, [('un','',''), ('UN','','')], [('seul','','')]):
             with self.assertRaises(ValueError):
                 save_group(self.db, None, invalid, '')
+
+    def test_restore_group_and_follow_explicit_link(self):
+        from PyQt5.QtCore import QSettings
+        db = sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        initialize_schema(db)
+        path = str(self.path.with_suffix('.ini'))
+
+        def reopen(gid=None):
+            prefs = QSettings(path, QSettings.IniFormat)
+            app = Dictionary(db, settings=prefs)
+            self.addCleanup(app.close)
+            app.nuances.catalogue = Catalogue(self.path)
+            app.show_nuances(gid)
+            return app
+
+        first = reopen()
+        first.nuances.search.setText('jugement')
+        self.assertEqual(first.nuances.group.id, 2)
+        first.nuances.search.setText('introuvable')
+        first.close()
+        second = reopen()
+        self.assertEqual(second.nuances.group.id, 2)
+        second.close()
+        linked = reopen(1)
+        self.assertEqual(linked.nuances.group.id, 1)
+        linked.close()
+        self.assertEqual(reopen().nuances.group.id, 1)

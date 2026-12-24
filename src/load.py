@@ -10,6 +10,7 @@ from pathlib import Path
 import sqlite3
 import sys
 
+from credentials import api_key
 from openai import OpenAI
 from storage import initialize_schema, save, enrich, existing_words
 from lexeme import DEFAULT_MODEL, RATES, lookup, parse_words, request_for, reserve, Enrichment
@@ -121,7 +122,7 @@ def load(db, args):
             return
         rates = tuple(map(Decimal, RATES[args.model]))
         workers = min(len(words), getattr(args, 'workers', 4))
-        with OpenAI(max_retries=0) as client, ThreadPoolExecutor(workers) as pool:
+        with OpenAI(api_key=api_key(), max_retries=0) as client, ThreadPoolExecutor(workers) as pool:
             while running or (not errors and index < len(words)):
                 # Only the coordinator touches SQLite and the shared budget.
                 while not errors and index < len(words) and len(running) < workers:
