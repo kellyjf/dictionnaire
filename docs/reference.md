@@ -486,8 +486,14 @@ The original OCR stays intact. Source changes hide outdated sentences.
 Rerun to continue. Completed batches persist. An empty sentence records a
 declined pair. NULL means an interrupted or failed request whose billing
 may be uncertain. Both are skipped on subsequent runs. Inspect pending rows
-with `SELECT * FROM exemples_robert_luna WHERE exemple IS NULL`. After checking
-usage, remove only the pending records you want to submit again.
+with `SELECT * FROM exemples_robert_luna WHERE exemple IS NULL`. The loader matches
+answers by ID regardless of order. Missing, repeated or unexpected IDs
+leave that batch pending and the loader continues with subsequent batches.
+
+Once other loaders have stopped, preview pending rows at least three
+minutes old with `python src/robert_examples.py --retry-pending --verbose --count 60`.
+Add `--run --budget 0.02` to pay for another attempt in groups of five.
+The previous requests may already have been billed. No deletion is needed.
 
 ## Visual dictionaries and OCR review
 

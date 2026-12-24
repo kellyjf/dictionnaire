@@ -47,10 +47,20 @@ class Examples(unittest.TestCase):
         rows = list(candidates(self.db))
         generate(self.db, rows, 1, self.fail)
         self.assertEqual(list(candidates(self.db)), rows)
-        with self.assertRaisesRegex(ValueError, 'IDs'):
-            generate(self.db, rows[::-1], 10000, self.answer)
+        def bad(**request):
+            return SimpleNamespace(output_text=json.dumps(dict(examples=[
+                dict(id=i, sentence='Wrong') for i in (1, 1, 3)])), usage=None)
+        generate(self.db, rows, 10000, bad)
         self.assertEqual(list(candidates(self.db)), [])
         self.assertEqual(luna_examples(self.db, 1), {})
+
+        self.assertEqual(list(candidates(self.db, True)), [])
+        self.db.execute("UPDATE exemples_robert_luna SET cree_le=datetime('now','-5 minutes')")
+        retry = list(candidates(self.db, True))
+        self.assertEqual(retry, rows)
+        generate(self.db, retry[::-1], 10000, self.answer, retry_pending=True)
+        self.assertEqual(luna_examples(self.db, 1), {1: 'Une pluie fine tombe sur Paris.'})
+        self.assertEqual(list(candidates(self.db, True)), [])
 
     def test_concurrent_failure_preserves_other_batch(self):
         from threading import Barrier
@@ -82,3 +92,16 @@ class Examples(unittest.TestCase):
         self.assertEqual(len(json.loads(calls[0]['input'])), 30)
         self.assertLessEqual(sum((len(json.dumps(r).encode()) + 2009)//10
                                  + r['max_output_tokens']//2 for r in calls), 3000)
+
+    def test_missing_ids_do_not_stop_next_batch(self):
+        rows = [dict(next(candidates(self.db)), id=i) for i in range(1, 32)]
+
+        def create(**request):
+            batch = json.loads(request['input'])
+            answers = [dict(id=r['id'], sentence='Une pluie fine tombe.') for r in batch[-1:]]
+            return SimpleNamespace(output_text=json.dumps(dict(examples=answers)), usage=None)
+
+        generate(self.db, rows, 10000, create, workers=1)
+        self.assertEqual(self.db.execute(
+            'SELECT count(*), max(id) FROM exemples_robert_luna WHERE exemple IS NOT NULL'
+        ).fetchone(), (1, 31))

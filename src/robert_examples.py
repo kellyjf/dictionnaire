@@ -1,5 +1,6 @@
 """Preview missing Robert examples or generate them with Luna in batches of 30."""
 import argparse
+from collections import Counter
 import json
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from contextlib import closing
@@ -25,12 +26,16 @@ CREATE TABLE IF NOT EXISTS exemples_robert_luna (
 KEY = ('id', 'lemme', 'entete', 'construction', 'expression', 'page_pdf')
 
 
-def candidates(db):
+def candidates(db, retry_pending=False):
     seen = ''
     if db.execute("SELECT 1 FROM sqlite_master WHERE name='exemples_robert_luna'").fetchone():
-        seen = """AND NOT EXISTS (SELECT 1 FROM exemples_robert_luna l
+        condition = "l.exemple IS NULL AND l.cree_le < datetime('now','-3 minutes')" if retry_pending else '1'
+        seen = f"""AND {'' if retry_pending else 'NOT'} EXISTS (SELECT 1 FROM exemples_robert_luna l
             WHERE l.id=c.id AND l.lemme=a.lemme AND l.entete=coalesce(a.entete,'')
-            AND l.construction=c.construction AND l.expression=c.expression AND l.page_pdf=c.page_pdf)"""
+            AND l.construction=c.construction AND l.expression=c.expression AND l.page_pdf=c.page_pdf
+            AND {condition})"""
+    elif retry_pending:
+        return
     query = f"""SELECT c.id,a.lemme,coalesce(a.entete,''),c.construction,c.expression,
             c.page_pdf,c.confiance FROM collocations_robert c
             JOIN articles_robert a ON a.id=c.article_id
@@ -43,19 +48,29 @@ def candidates(db):
             yield dict(zip(KEY, row))
 
 
+class MismatchedIDs(ValueError):
+    pass
+
+
 def save_batch(db, batch, response):
     answers = Trial.model_validate_json(response.output_text).examples
-    if [e.id for e in answers] != [r['id'] for r in batch]:
-        raise ValueError('Unexpected example IDs')
-    sentences = [e.sentence.strip() for e in answers]
+    expected = {r['id'] for r in batch}
+    counts = Counter(e.id for e in answers)
+    repeated = sorted(i for i, n in counts.items() if n > 1)
+    if repeated or counts.keys() != expected:
+        raise MismatchedIDs(f'missing={sorted(expected - counts.keys())}, '
+                            f'unexpected={sorted(counts.keys() - expected)}, repeated={repeated}')
+    by_id = {e.id: e.sentence.strip() for e in answers}
+    sentences = [by_id[r['id']] for r in batch]
     with db:
         db.executemany("""UPDATE exemples_robert_luna SET exemple=?
-            WHERE (id,lemme,entete,construction,expression,page_pdf)=(?,?,?,?,?,?)""",
+            WHERE (id,lemme,entete,construction,expression,page_pdf)=(?,?,?,?,?,?) AND exemple IS NULL""",
             [(sentence, *(r[k] for k in KEY)) for sentence, r in zip(sentences, batch)])
     return sentences.count('')
 
 
-def generate(db, rows, budget, create, verbose=False, workers=4):
+def generate(db, rows, budget, create, verbose=False, workers=4, retry_pending=False):
+    unresolved = 0
     spent = reserved = done = skipped = index = 0
     running = {}
     error = None
@@ -63,7 +78,7 @@ def generate(db, rows, budget, create, verbose=False, workers=4):
     with ThreadPoolExecutor(max_workers=workers) as pool:
         while running or (index < len(rows) and not error):
             while not error and index < len(rows) and len(running) < workers:
-                size = min(30, len(rows) - index)
+                size = min(5 if retry_pending else 30, len(rows) - index)
                 while size:
                     batch = rows[index:index+size]
                     request = example_request(batch)
@@ -79,10 +94,17 @@ def generate(db, rows, budget, create, verbose=False, workers=4):
                 try:
                     with db:
                         db.execute(SCHEMA)
-                        db.executemany("""INSERT INTO exemples_robert_luna
-                            (id,lemme,entete,construction,expression,page_pdf,modele)
-                            VALUES (?,?,?,?,?,?,?)""",
-                            [(*(r[k] for k in KEY), request['model']) for r in batch])
+                        keys = [tuple(r[k] for k in KEY) for r in batch]
+                        if retry_pending:
+                            claimed = db.executemany("""UPDATE exemples_robert_luna SET cree_le=CURRENT_TIMESTAMP
+                                WHERE (id,lemme,entete,construction,expression,page_pdf)=(?,?,?,?,?,?)
+                                AND exemple IS NULL AND cree_le < datetime('now','-3 minutes')""", keys)
+                            if claimed.rowcount != size:
+                                raise ValueError('Pending batch changed. Preview again.')
+                        else:
+                            db.executemany("""INSERT INTO exemples_robert_luna
+                                (id,lemme,entete,construction,expression,page_pdf,modele)
+                                VALUES (?,?,?,?,?,?,?)""", [(*key, request['model']) for key in keys])
                     running[pool.submit(create, **request)] = (batch, reserve)
                 except Exception as exc:
                     error = exc
@@ -104,6 +126,9 @@ def generate(db, rows, budget, create, verbose=False, workers=4):
                         cost = luna_cost(response.usage)
                     skipped += save_batch(db, batch, response)
                     done += len(batch)
+                except MismatchedIDs as exc:
+                    unresolved += len(batch)
+                    print(f'Batch starting at {batch[0]["id"]} left pending: {exc}', flush=True)
                 except Exception as exc:
                     print(f'Unconfirmed batch starting at {batch[0]["id"]}. Check pending rows before retrying.')
                     error = error or exc
@@ -112,9 +137,9 @@ def generate(db, rows, budget, create, verbose=False, workers=4):
                     error = error or RuntimeError('Usage exceeded the reserved cost')
                 if verbose:
                     rate = done * 60 / max(.001, monotonic() - started)
-                    print(f'{done}/{len(rows)} processed, {skipped} declined, {rate:.0f} rows/min, '
+                    print(f'{done+unresolved}/{len(rows)} processed, {skipped} declined, {rate:.0f} rows/min, '
                           f'${spent/1e6:.6f} used, ${reserved/1e6:.6f} in flight', flush=True)
-    print(f'{done-skipped} saved, {skipped} declined, ${spent/1e6:.6f} used or reserved.')
+    print(f'{done-skipped} saved, {skipped} declined, {unresolved} ID mismatches pending, ${spent/1e6:.6f} used or reserved.')
     if error:
         raise error
 
@@ -124,6 +149,8 @@ def main():
     parser.add_argument('--count', type=int, default=30)
     parser.add_argument('--budget', type=Decimal, help='USD ceiling for this invocation')
     parser.add_argument('--run', action='store_true', help='Enable paid requests and database writes')
+    parser.add_argument('--retry-pending', action='store_true',
+                        help='Only select pending rows older than three minutes. Paid retries may repeat charges.')
     parser.add_argument('--workers', type=int, default=4, help='Concurrent Luna requests (default 4)')
     parser.add_argument('--verbose', action='store_true')
     args = parser.parse_args()
@@ -135,11 +162,11 @@ def main():
                                  uri=True, timeout=30)) as db:
         if db.execute("SELECT 1 FROM sqlite_master WHERE name='exemples_robert_luna'").fetchone():
             pending = db.execute("SELECT count(*) FROM exemples_robert_luna WHERE exemple IS NULL").fetchone()[0]
-            if pending:
+            if pending and not args.retry_pending:
                 print(f'{pending} unconfirmed rows excluded to prevent repeat spending.')
         rows = []
         total = 0
-        for total, row in enumerate(candidates(db), 1):
+        for total, row in enumerate(candidates(db, args.retry_pending), 1):
             if total <= args.count:
                 rows.append(row)
         print(f'{total} eligible, {len(rows)} selected. Pilot estimate ${len(rows)*.001303/30:.5f}.')
@@ -150,7 +177,7 @@ def main():
             return
         if rows:
             with OpenAI(api_key=api_key(), max_retries=0, timeout=150) as client:
-                generate(db, rows, int(args.budget * 1_000_000), client.responses.create, args.verbose, args.workers)
+                generate(db, rows, int(args.budget * 1_000_000), client.responses.create, args.verbose, args.workers, args.retry_pending)
 
 
 if __name__ == '__main__':
