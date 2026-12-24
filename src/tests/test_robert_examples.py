@@ -51,3 +51,34 @@ class Examples(unittest.TestCase):
             generate(self.db, rows[::-1], 10000, self.answer)
         self.assertEqual(list(candidates(self.db)), [])
         self.assertEqual(luna_examples(self.db, 1), {})
+
+    def test_concurrent_failure_preserves_other_batch(self):
+        from threading import Barrier
+        barrier = Barrier(2)
+        rows = [dict(next(candidates(self.db)), id=i) for i in range(1, 61)]
+
+        def create(**request):
+            batch = json.loads(request['input'])
+            barrier.wait(timeout=3)
+            if batch[0]['id'] == 1:
+                raise TimeoutError()
+            examples = [dict(id=r['id'], sentence='Une pluie fine tombe.') for r in batch]
+            return SimpleNamespace(output_text=json.dumps(dict(examples=examples)), usage=None)
+
+        with self.assertRaises(TimeoutError):
+            generate(self.db, rows, 50000, create, workers=2)
+        self.assertEqual(self.db.execute(
+            'SELECT count(*), count(exemple) FROM exemples_robert_luna').fetchone(), (60, 30))
+
+    def test_shared_budget(self):
+        rows = [dict(next(candidates(self.db)), id=i) for i in range(1, 91)]
+        calls = []
+        def create(**request):
+            calls.append(request)
+            examples = [dict(id=r['id'], sentence='Une pluie fine tombe.')
+                        for r in json.loads(request['input'])]
+            return SimpleNamespace(output_text=json.dumps(dict(examples=examples)), usage=None)
+        generate(self.db, rows, 3000, create, workers=3)
+        self.assertEqual(len(json.loads(calls[0]['input'])), 30)
+        self.assertLessEqual(sum((len(json.dumps(r).encode()) + 2009)//10
+                                 + r['max_output_tokens']//2 for r in calls), 3000)

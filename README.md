@@ -191,7 +191,9 @@ Press **P** to hear the visible side. Set autoplay for each side in **Paramètre
 
 The consolidated library keeps dictionary entries, books, grammar, study
 history, images and questions in **`data/dictionnaire.db`**. Use **Sauvegarder…** for a
-[verified USB backup](docs/library.md#usb-backups) while the app is open. See [library migration and
+[verified USB backup](docs/library.md#usb-backups) while the app is open.
+The ZIP includes local PDFs, artwork, preferences, history and Voyelles
+progress. Choose separate ZIPs for databases and supporting files if needed. See [library migration and
 recovery](docs/library.md) before transferring data. Older split installations
 continue to work. No API calls are required to study.
 

@@ -471,6 +471,11 @@ heading, construction, partner, page and row ID to gpt-6-luna in groups of
 up to 30. Estimates extrapolate the original 30-row pilot. The budget
 uses the project's Luna token rates and reserves headroom before each call.
 Every invocation has its own budget. Run one loader at a time.
+The loader overlaps up to four API requests by default. Use `--workers 1`
+for sequential processing or reduce to `--workers 2` if rate limited.
+All workers share the same budget. The main thread saves each returned
+batch and reports rows per minute with `--verbose`. After a failed request
+it stops scheduling work and saves successful responses already in flight.
 
 The loader skips printed examples, remarks and likely OCR problems.
 Screening is heuristic. Review the purple sentences in the collocation

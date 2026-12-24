@@ -19,8 +19,8 @@ Original scans used only for rebuilding, OCR work files and past backups
 remain separate. Keep the library private.
 
 The dictionary also holds the visual catalog and, after the first paid
-example batch, `exemples_robert_luna`. Back up the full visual reader and
-its original artwork separately. Voyelles uses a separate profile and
+example batch, `exemples_robert_luna`. The [USB backup](#usb-backups) includes the
+external visual reader and artwork. Voyelles uses a separate profile and
 optional exercise pack. See [additional files](ubuntu.md#visual-reader-and-voyelles).
 
 ## Backup and recovery
@@ -74,14 +74,70 @@ to accept the previous destination. `--last` fails if it is unavailable.
 Linux detection uses lsblk and macOS uses diskutil. Use the folder picker
 for volumes the system does not identify as removable.
 
-Sync Denver first. The backup requires a consolidated library and writes
-one new `Dictionnaire-<timestamp>.db` file with the embedded books, pictures
-and personal history. The app may stay open. The script checks free space,
-SQLite integrity and foreign keys before publishing the file. It leaves
-previous backups in place.
+Use the backup on each machine whose local history matters. Sync the
+dictionary first if Denver needs a newer library. Sync does not merge
+machine-local profiles or settings. Never overwrite newer study history.
 
-Backups contain personal data in plaintext. Keep the drive secure. To
-restore, close all writers and the GUI, preserve the current database,
-and copy the dated file back as `data/dictionnaire.db`. Use the matching
-code version. See the viewer file guidance above if existing images
-differ from the restored versions.
+The default output is one dated ZIP. Select **Separate databases and
+supporting files into multiple ZIPs** or run
+
+```sh
+.venv/bin/python src/backup.py --last --split
+```
+
+Split mode makes a dated folder with numbered, independently readable
+ZIPs. Databases come first. FAT32 drives use this mode automatically
+above 3,900 MiB. Individual files are kept whole. For a single file over
+3,900 MiB use an exFAT drive and leave split mode off. The estimate uses
+uncompressed sizes. Allow local temporary space for the largest database.
+
+Each SQLite database gets a consistent snapshot, integrity check and
+foreign key check. The app can stay open. Finish any large imports, media
+edits or file syncs first. The backup verifies each ZIP before publishing
+the set and leaves prior backups alone. Keep the drive secure. These
+archives are **unencrypted** and contain personal history.
+
+### Contents
+
+- `data/dictionnaire.db`, the local Voyelles practice database and exercise
+  pack, and the standalone Voyelles profile when present. Add
+  `--profile /path/to/custom.db` to include a custom Voyelles profile.
+  These databases preserve calibration, performance and review history.
+- PDFs under `sources/` and `exports/`, Nuances and visual artwork, study
+  media, local Piper models and OCR trained data.
+- Grammar history and supported preferences, plus portable Qt settings
+  for the dictionary and grammar windows, including recent words.
+- The first ZIP contains `manifest.json`. Check it for the complete set.
+  Only files present on this machine are included. Missing assets on
+  another computer cannot be recovered from this backup.
+
+Git supplies the code. Recreate the virtual environment, spaCy model,
+system voices and credentials separately. Old database backups, caches,
+symlinked assets and unrelated exports such as API receipts are excluded.
+
+### Restore a ZIP backup
+
+1. Close the applications and loaders. Preserve the current project data
+   and profiles. Extract every ZIP from the same backup into one empty
+   folder. Check the extracted paths against `manifest.json`.
+2. Restore `data/`, `sources/` and `exports/` to a compatible checkout.
+   Preserve the original folder structure. Do not mix a restored SQLite
+   database with previous journal, WAL or SHM files.
+3. Copy `local/grammaire/` to `~/.config/grammaire/` or the configured
+   `GRAMMAIRE_CONFIG_DIR`. Restore `local/Voyelles/` to
+   `~/Library/Application Support/Voyelles/` on macOS or
+   `${XDG_DATA_HOME:-~/.local/share}/Voyelles/` on Ubuntu.
+   For custom profiles, use the file under `local/custom/` with
+   `voyelles --profile`. Reopen any external packs under `local/packs/`
+   from their new location in the trainer.
+4. To import the saved Qt preferences, run the following with the path
+   to the extracted folder. This replaces matching settings on this machine.
+
+```sh
+.venv/bin/python src/backup.py --restore-preferences "/path/to/extracted"
+```
+
+Reopen the dictionary and verify a PDF, a recent word and the Voyelles
+Progress page before discarding an older copy. For legacy single-file
+backups, restore the dated `.db` as `data/dictionnaire.db`. Those backups
+contain only the consolidated library.

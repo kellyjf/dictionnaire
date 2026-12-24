@@ -1,25 +1,25 @@
 """Choose and verify a portable library backup without blocking Qt."""
 from interface_language import ui
 from PyQt5.QtCore import QThread, Qt, pyqtSignal
-from PyQt5.QtWidgets import (QComboBox, QDialog, QFileDialog, QHBoxLayout, QLabel,
+from PyQt5.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QHBoxLayout, QLabel,
                              QProgressBar, QPushButton, QVBoxLayout)
 from pathlib import Path
 
 from backup import Drive, backup, choices, remember
-from library_db import DB
 
 
 class BackupWorker(QThread):
     progress = pyqtSignal(str)
 
-    def __init__(self, drive):
+    def __init__(self, drive, split=False):
         super().__init__()
         self.drive = drive
+        self.split = split
         self.result = self.error = None
 
     def run(self):
         try:
-            self.result = backup(self.drive, self.progress.emit)
+            self.result = backup(self.drive, self.progress.emit, split=self.split)
         except Exception as exc:
             self.error = str(exc)
 
@@ -31,9 +31,12 @@ class BackupDialog(QDialog):
         self.setWindowTitle(ui('Sauvegarder la bibliothèque'))
         self.setMinimumWidth(580)
         layout = QVBoxLayout(self)
-        size = DB.stat().st_size / 1024**3
-        layout.addWidget(QLabel(ui('Bibliothèque SQLite · 1 fichier · environ {} Gio').format(f'{size:.2f}')))
-        layout.addWidget(QLabel(ui('Copie privée non chiffrée. Chaque sauvegarde crée un nouveau fichier.')))
+        layout.addWidget(QLabel(ui('ZIP · Bibliothèque, PDF, médias, préférences et progrès Voyelles')))
+        layout.addWidget(QLabel(ui('Copie privée non chiffrée. Découpage automatique si nécessaire sur FAT32.')))
+        self.split = QCheckBox(ui('Séparer les bases et les fichiers en plusieurs ZIP'))
+        layout.addWidget(self.split)
+        self.estimate = QLabel()
+        layout.addWidget(self.estimate)
         self.destinations = QComboBox()
         self.destinations.setPlaceholderText(ui('Choisissez une destination'))
         layout.addWidget(self.destinations)
@@ -100,15 +103,22 @@ class BackupDialog(QDialog):
         drive = self.destinations.currentData()
         if not drive or self.job:
             return
+        self.estimate.clear()
         self.busy(True)
-        self.job = BackupWorker(drive)
-        self.job.progress.connect(self.status.setText)
+        self.job = BackupWorker(drive, self.split.isChecked())
+        self.job.progress.connect(self.show_progress)
         self.job.finished.connect(self.complete)
         self.job.start()
 
+    def show_progress(self, message):
+        if ' ZIP · ≈ ' in message:
+            self.estimate.setText(message)
+        else:
+            self.status.setText(ui(message))
+
     def busy(self, running):
         self.bar.setVisible(running)
-        for control in (self.destinations, self.save, self.refresh, self.close_button, self.browse):
+        for control in (self.split, self.destinations, self.save, self.refresh, self.close_button, self.browse):
             control.setEnabled(not running)
 
     def complete(self):

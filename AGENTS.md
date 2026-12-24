@@ -45,3 +45,8 @@ Consult docs/VOYELLES_HANDOFF.md for the trainer. Keep the sidebar and
 recording controls in place during the user's trial. Preserve the standalone
 `voyelles` command in activated environments. Offer every PDF guide through
 Help and show the Git revision, commit time and UTC offset in Help and Settings.
+
+Keep USB backups independent of Denver sync. Include both default Voyelles
+profiles, grammar history, Qt preferences, local media and reference PDFs.
+Support separate database and file ZIPs. Preserve newer Denver study data
+and generated examples when deploying code.

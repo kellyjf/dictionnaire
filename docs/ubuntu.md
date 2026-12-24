@@ -163,4 +163,7 @@ Press **F1** for searchable Help and the three PDF guides. With the project
 dependencies installed, Help builds missing guides locally.
 Built-in practice works without a vocabulary pack. To rebuild the optional
 pack locally, run `.venv/bin/python src/build_pronunciation_pack.py`.
-Back up the trainer profile shown in Settings separately with the app closed.
+The [USB backup](library.md#usb-backups) includes both default trainer
+profiles on this computer. Add `--profile /path/to/profile.db` for a custom
+profile. Denver sync leaves trainer progress and preferences local, so
+back up each computer where you practice.

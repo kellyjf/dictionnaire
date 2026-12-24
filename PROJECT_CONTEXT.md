@@ -15,6 +15,12 @@ of *penser à*. Keep direct links between these tools.
 
 ## Current handoff · 2026-12-24
 
+- **USB backups** now collect local databases, PDF references, study media,
+  preferences, grammar history and Voyelles performance. Use one ZIP or
+  separate numbered database and supporting file ZIPs. See [recovery](docs/library.md#usb-backups).
+  The Mac split trial verified three ZIPs in temporary storage. All 252
+  offline tests passed, including simulated FAT32 and profile restore.
+  Physical USB and Ubuntu restore still need verification.
 - **Robert OCR is paused** at 145,957 rows. The latest local queue is
   `exports/robert-screen-20261224-102730.csv` with 4,480 flagged rows,
   including 2,090 suspected merges. Flags overlap. The last repair passed
@@ -22,10 +28,13 @@ of *penser à*. Keep direct links between these tools.
   `data/before-robert-20261224-102730.db` and its changes are recorded in
   `exports/robert-merged-20261224-102730.json`. Preserve later work when
   recovering. Review the [scan procedure](docs/ocr.md) before resuming.
-- **Luna examples** are ready for an optional paid run. Only the previous
-  pilot was paid. The new loader was tested offline. Preview with
-  `.venv/bin/python src/robert_examples.py --verbose`. The dry run found
-  99,592 eligible rows. Get a fresh budget before any live run.
+- **Luna examples** now overlap four requests by default with one shared
+  budget and SQLite writer. Sequential loads have run on both machines.
+  Concurrency was tested offline. Preserve Denver's newer rows when deploying
+  with `src/sync_denver.py --skip-db`. Running jobs retain their original
+  behavior until restarted. Preview current eligibility without spending
+  using `.venv/bin/python src/robert_examples.py --verbose`. Get a fresh
+  budget before starting a paid run.
   [Generation and recovery](docs/reference.md#missing-robert-examples)
   explains the separate table, interruption handling and source checks.
 - **Visual guides** share a bilingual reader, IPA and French and English
