@@ -30,5 +30,18 @@ and the word index on fresh sheets without altering cut-and-stack order.
 Use a consistent faint tint per chapter in TOC headings and page headers,
 including continuation pages and filtered booklets.
 Keep the Nuances definitions pane slightly wider than the index. Fit
-word labels before shrinking them. Offer Subcompact through High quality
-and preserve the original illustrations.
+word labels before shrinking them. Keep the Subcompact through High presets,
+offer Maximum compression for smaller files and preserve original illustrations.
+
+For Robert, verify ambiguous separators, superscript markers and italic
+examples against the scan. Preserve OCR provenance and label generated
+examples separately. Respect the pause recorded in PROJECT_CONTEXT.md.
+
+Keep the visual reader and its catalog in sync. Use a full-page illustrated
+cover, linked bilingual chapter dividers, IPA, and one bookmark for each
+language index. Preserve both full and compact readers.
+
+Consult docs/VOYELLES_HANDOFF.md for the trainer. Keep the sidebar and
+recording controls in place during the user's trial. Preserve the standalone
+`voyelles` command in activated environments. Offer every PDF guide through
+Help and show the Git revision, commit time and UTC offset in Help and Settings.

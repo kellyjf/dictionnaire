@@ -21,6 +21,11 @@ class RobertReviewTests(unittest.TestCase):
                 image[y, x : x + 3] = 0
             self.assertEqual(slant(image) > 0, bool(offset))
 
+    def test_lost_dot_without_example(self):
+        value = "prévoir programmer"
+        parts, _ = propose(value, "", (compact(value), {7: "dot"}, []), None)
+        self.assertEqual(parts, [("prévoir", ""), ("programmer", "")])
+
     def test_missing_square(self):
         value = "faire"
         ex = "il le fait chercher : elle cherche"
@@ -68,6 +73,13 @@ class RobertReviewTests(unittest.TestCase):
             db.execute("INSERT INTO articles_robert VALUES (1,'accord','accord nom masc.',16)")
             db.execute("""INSERT INTO collocations_robert VALUES
                 (42,1,16,'VERBE + accord','obtenir','signer : il signe',90)""")
+        with db:
+            db.execute("""INSERT INTO collocations_robert VALUES
+                (41,1,16,'VERBE + accord','offrir. payer',NULL,90)""")
+        apply(db,[(41,16,'accord','dot','offrir. payer','',[('offrir',''),('payer','')],'')])
+        self.assertEqual(db.execute("SELECT expression FROM collocations_robert WHERE id=41").fetchone()[0], "offrir")
+        with db:
+            db.execute('DELETE FROM collocations_robert WHERE id != 42')
         row = (42,16,'accord','dot','obtenir','signer : il signe',
                [('obtenir',''), ('signer','il signe')], '')
         with self.assertRaises(ValueError):

@@ -1,5 +1,5 @@
 """Nuances browser and dictionary panel."""
-from interface_language import english_checkbox, ui
+from interface_language import current_language, english_checkbox, ui
 from collections import defaultdict
 from contextlib import closing
 from dataclasses import dataclass, field
@@ -85,6 +85,24 @@ class Group:
         return PICTURES / f'{self.id}.png'
 
     def image_prompt(self):
+        if current_language() == 'en':
+            lines = [
+                "Create a horizontal teaching illustration in gouache on ivory paper with ink outlines.",
+                "Draw one panel per term, in order. Use concrete scenes to show how the meanings differ.",
+                "Under each scene, write only the exact French term, including accents. Do not translate "
+                "the labels or add other text.",
+                "French labels in order: " + " · ".join(self.terms()),
+            ]
+            if self.english.strip():
+                lines.append("Meaning and usage: " + self.english.strip())
+            else:
+                if self.explanation:
+                    lines.append("French source notes: " + self.explanation)
+                for term in self.terms():
+                    context = [s for s in self.contrasts.get(term, ()) if s]
+                    if context:
+                        lines.append("French reference: " + " — ".join([term, *context]))
+            return "\n".join(lines)
         lines = [
             "Illustration pédagogique horizontale en gouache sur papier ivoire, contours à l’encre.",
             "Une vignette par terme, dans l’ordre. Montre la différence par des scènes concrètes.",
@@ -595,10 +613,15 @@ class Nuances(QWidget):
         if dialog.exec_():
             self.catalogue.stamp = None
             self.refresh(dialog.gid)
+            if dialog.pending_image is not None and self.group and self.group.id == dialog.gid:
+                self.save_picture(dialog.pending_image)
             if self.app.current in self.app.entries:
                 self.app.describe()
             elif self.app.title.text():
-                self.app.follow(self.app.title.text())
+                self.app.refresh_nuance_panel()
+            self.tabs.setCurrentIndex(0)
+            self.app.present(self)
+            self.index.setFocus()
         dialog.deleteLater()
 
     def generate_picture(self):

@@ -1,0 +1,99 @@
+# Cadre et position
+taille du cadre f.|frame size
+entrejambe m.|inseam
+hauteur de selle f.|saddle height
+recul de selle m.|saddle setback
+inclinaison f.|tilt
+largeur du cintre f.|handlebar width
+longueur de potence f.|stem length
+serrage m.|tightening
+régler la selle|to adjust the saddle
+se mettre en danseuse|to ride out of the saddle
+# Roues et freinage
+chambre à air f.|inner tube
+fond de jante m.|rim tape
+écrou de rayon m.|spoke nipple
+axe traversant m.|thru-axle
+plaquette de frein f.|brake pad
+usure f.|wear
+pression f.|pressure
+gonfler|to inflate
+dévoiler une roue|to true a wheel
+freiner progressivement|to brake gradually
+# Transmission
+braquet m.|gear ratio
+cadence f.|cadence
+maillon m.|chain link
+attache rapide f.|quick link
+boîtier de pédalier m.|bottom bracket
+patte de dérailleur f.|derailleur hanger
+roue libre f.|freewheel
+changer de vitesse|to shift gears
+dérailler|to drop the chain
+mouliner|to spin a low gear
+# Dépannage
+crevaison f.|puncture
+fuite f.|leak
+rustine f.|patch
+colle à rustines f.|patch glue
+clé Allen f.|hex key
+clé dynamométrique f.|torque wrench
+lubrifiant m.|lubricant
+démonter le pneu|to remove the tire
+réparer une crevaison|to fix a flat
+graisser la chaîne|to lubricate the chain
+# Tenue
+cale f.|cleat
+semelle rigide f.|stiff sole
+jugulaire f.|chin strap
+peau de chamois f.|chamois pad
+manchettes f. pl.|arm warmers
+jambières f. pl.|leg warmers
+couvre-chaussures m. pl.|overshoes
+coupe-vent m.|windbreaker
+gilet réfléchissant m.|reflective vest
+veste imperméable f.|rain jacket
+# En sortie
+sortie f.|ride
+parcours m.|route
+kilométrage m.|distance covered
+dénivelé positif m.|elevation gain
+ravitaillement m.|resupply stop
+fringale f.|hunger knock
+boisson énergétique f.|sports drink
+pastille d’électrolytes f.|electrolyte tablet
+remplir son bidon|to refill one’s bottle
+faire une pause|to take a break
+# Gravel
+chemin de terre m.|dirt road
+gravier m.|gravel
+piste forestière f.|forest track
+ornière f.|rut
+pneu sans chambre m.|tubeless tire
+liquide préventif m.|tire sealant
+section du pneu f.|tire width
+dégagement du cadre m.|frame clearance
+cintre évasé m.|flared bars
+sacoche de guidon f.|handlebar bag
+# VTT
+semi-rigide m.|hardtail
+tout-suspendu m.|full-suspension bike
+débattement m.|suspension travel
+rebond m.|rebound
+plongeur m.|fork stanchion
+tige de selle télescopique f.|dropper post
+adhérence f.|grip
+virage relevé m.|banked turn
+franchir un obstacle|to clear an obstacle
+déraper|to skid
+# Assistance électrique
+autonomie f.|range
+couple m.|torque
+puissance f.|power
+capteur de pédalage m.|pedal sensor
+niveau d’assistance m.|assist level
+chargeur m.|charger
+prise de recharge f.|charging port
+batterie amovible f.|removable battery
+recharger la batterie|to charge the battery
+couper l’assistance|to turn off assistance

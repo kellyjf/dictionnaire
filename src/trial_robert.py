@@ -40,14 +40,18 @@ def sample(db):
     return rows
 
 
-def generate(rows, run=False):
-    request = dict(model='gpt-6-luna', store=False, service_tier='default',
+def example_request(rows):
+    return dict(model='gpt-6-luna', store=False, service_tier='default',
         instructions="""Write one original, natural French sentence per row in ID order for a learner.
 Use BOTH the exact noun (lemme) and the partner (expression) in the given syntactic relationship.
 Respect the sense in entete despite OCR noise. Inflect verbs, nouns and adjectives naturally.
 Give concrete context that clarifies meaning, about 9 to 18 words. Vary situations and structures.
 Do not quote a source. If the pair is corrupt or unnatural return an empty sentence.""",
         input=json.dumps(rows, ensure_ascii=False), text=output_format(Trial), max_output_tokens=4000)
+
+
+def generate(rows, run=False):
+    request = example_request(rows)
     reserve = (len(json.dumps(request).encode()) + 2000 + 9)//10 + request['max_output_tokens']//2
     ledger = OUT.with_suffix('.json')
     if not ledger.exists():

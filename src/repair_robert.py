@@ -26,7 +26,7 @@ def update_rows(db, changes):
         if before != after or len(parts) < 2:
             raise ValueError(f'Invalid split {cid}')
         result = db.execute("""UPDATE collocations_robert SET expression=?,exemple=?
-            WHERE id=? AND page_pdf=? AND expression=? AND exemple=?
+            WHERE id=? AND page_pdf=? AND expression=? AND coalesce(exemple,'')=coalesce(?,'')
             AND article_id IN (SELECT id FROM articles_robert WHERE lemme=?)
             AND construction != 'Remarque'""",
             (parts[0][0], parts[0][1] or None, cid, page, expr, ex, word))

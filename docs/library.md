@@ -18,6 +18,11 @@ Python packages, spaCy models and credentials stay on each computer.
 Original scans used only for rebuilding, OCR work files and past backups
 remain separate. Keep the library private.
 
+The dictionary also holds the visual catalog and, after the first paid
+example batch, `exemples_robert_luna`. Back up the full visual reader and
+its original artwork separately. Voyelles uses a separate profile and
+optional exercise pack. See [additional files](ubuntu.md#visual-reader-and-voyelles).
+
 ## Backup and recovery
 
 Quit the app and stop all writers, then copy `data/dictionnaire.db` to

@@ -141,3 +141,21 @@ CREATE TABLE IF NOT EXISTS generations (
     tokens_entree INTEGER, tokens_cache INTEGER, tokens_sortie INTEGER, tokens_raisonnement INTEGER,
     date_creation TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Generated from visuals.txt. Images are cells in external sheets.
+CREATE TABLE IF NOT EXISTS categories_visuelles (
+    id INTEGER PRIMARY KEY, titre TEXT NOT NULL, anglais TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS images_visuelles (
+    id INTEGER PRIMARY KEY,
+    categorie_id INTEGER NOT NULL REFERENCES categories_visuelles(id) ON DELETE CASCADE,
+    fichier TEXT NOT NULL, cellule INTEGER NOT NULL, rubrique TEXT NOT NULL,
+    page_pdf INTEGER NOT NULL, exemple TEXT NOT NULL, api TEXT NOT NULL,
+    UNIQUE(fichier, cellule)
+);
+CREATE TABLE IF NOT EXISTS mots_visuels (
+    image_id INTEGER NOT NULL REFERENCES images_visuelles(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL, mot TEXT NOT NULL, anglais TEXT NOT NULL,
+    cle TEXT NOT NULL, PRIMARY KEY(image_id, position)
+);
+CREATE INDEX IF NOT EXISTS idx_mots_visuels_cle ON mots_visuels(cle);

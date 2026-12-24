@@ -23,6 +23,7 @@ rl_config.useA85 = False
 
 # Maximum pixel dimensions and JPEG quality. Only the embedded copies change.
 IMAGE_PRESETS = {
+    'smallest': (432, 288, 60),
     'subcompact': (576, 384, 70),
     'compact': (768, 512, 74),
     'standard': (1024, 683, 82),

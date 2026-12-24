@@ -120,7 +120,7 @@ def confident(parts, offsets, words):
 
 def propose(value, example, mapping, image, strict=False):
     stream, marks, spans = mapping
-    original = value + " : " + example
+    original = value + " : " + example if example else value
     needle = compact(original)
     start = stream.find(needle)
     if start < 0 or stream.find(needle, start + 1) >= 0:
@@ -210,7 +210,7 @@ def propose(value, example, mapping, image, strict=False):
 def excerpt(image, mapping, value, example):
     """Include the surrounding line in each affected column for visual verification."""
     stream, _, spans = mapping
-    needle = compact(value + ":" + example)
+    needle = compact(value + ":" + example if example else value)
     start = stream.find(needle)
     if start < 0 or stream.find(needle, start + 1) >= 0:
         return ""

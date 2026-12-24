@@ -32,12 +32,25 @@ def english_checkbox(box, settings, feature):
         box.toggled.connect(lambda checked: settings.setValue(key, checked))
 
 
+def current_language():
+    return _language
+
+
 def ui(text):
     return ENGLISH.get(text, text) if _language == 'en' else text
 
 
 ENGLISH = {
+    'Visuel': 'Visual',
+    'Dictionnaire visuel': 'Visual dictionary',
+    'Nouvelle collection…': 'New collection…',
+    'Ajouter un terme': 'Add term',
+    'Retirer la ligne': 'Remove row',
+    'Monter': 'Move up',
+    'Descendre': 'Move down',
+    'Retirer l’image': 'Remove image',
     'Qualité des images': 'Image quality',
+    'Compression maximale · 432 px': 'Maximum compression · 432 px',
     'Ultra-compact · 576 px': 'Subcompact · 576 px',
     'Standard · 1 024 px': 'Standard · 1,024 px',
     'Haute qualité · 1 550 px': 'High quality · 1,550 px',

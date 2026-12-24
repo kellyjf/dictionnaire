@@ -141,3 +141,26 @@ mkdir -p data/voices
 
 Restart the GUI after installing voices. To add other French Piper voices,
 download their model and configuration into the same directory.
+
+## Visual reader and Voyelles
+
+The standard Denver sync omits the visual reader, its artwork and the
+Voyelles databases. For dictionary links, transfer the full reader that
+matches the synced catalog. Run from the Mac project root after sync.
+
+```sh
+scp "exports/Visuel - La vie quotidienne.pdf" denver:src/dictionnaire/exports/
+```
+
+Open **Visual** on a matching word to verify the page. The compact PDF is
+for independent reading. See [rebuilding the catalog](reference.md#everyday-visual-guides).
+
+Launch [Voyelles](vowel_lab.md) with `.venv/bin/python src/vowel_lab.py`
+for dictionary voice preferences. For the independent trainer, install
+`.venv/bin/python -m pip install -e ./src/voyelles` once from the repository
+root. With the environment active, type `voyelles` from any directory.
+Press **F1** for searchable Help and the three PDF guides. With the project
+dependencies installed, Help builds missing guides locally.
+Built-in practice works without a vocabulary pack. To rebuild the optional
+pack locally, run `.venv/bin/python src/build_pronunciation_pack.py`.
+Back up the trainer profile shown in Settings separately with the app closed.

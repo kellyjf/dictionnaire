@@ -39,17 +39,21 @@ class Organization:
         return [name for cid, name in self.names.items() if gid in self.members[cid]]
 
 
+def ensure_tables(db):
+    db.execute('''CREATE TABLE IF NOT EXISTS collections_etude(
+        id INTEGER PRIMARY KEY, nom TEXT NOT NULL UNIQUE COLLATE NOCASE CHECK(length(trim(nom))>0))''')
+    db.execute('''CREATE TABLE IF NOT EXISTS collections_nuances(
+        collection_id INTEGER REFERENCES collections_etude ON DELETE CASCADE,
+        groupe_id INTEGER REFERENCES groupes ON DELETE CASCADE,
+        PRIMARY KEY(collection_id, groupe_id))''')
+
+
 @contextmanager
 def edit(path):
     with closing(sqlite3.connect(path, timeout=3)) as db, db:
         db.execute('PRAGMA foreign_keys=ON')
         db.execute('BEGIN IMMEDIATE')
-        db.execute('''CREATE TABLE IF NOT EXISTS collections_etude(
-            id INTEGER PRIMARY KEY, nom TEXT NOT NULL UNIQUE COLLATE NOCASE CHECK(length(trim(nom))>0))''')
-        db.execute('''CREATE TABLE IF NOT EXISTS collections_nuances(
-            collection_id INTEGER REFERENCES collections_etude ON DELETE CASCADE,
-            groupe_id INTEGER REFERENCES groupes ON DELETE CASCADE,
-            PRIMARY KEY(collection_id, groupe_id))''')
+        ensure_tables(db)
         yield db
 
 
@@ -80,11 +84,16 @@ def assign(path, cid, gid, included):
 def add_tags(path, assignments):
     """Add a batch atomically, retaining unrelated tags and memberships."""
     with edit(path) as db:
-        existing = {name.casefold(): cid for cid, name in db.execute('SELECT id, nom FROM collections_etude')}
-        for name, gids in assignments.items():
-            cid = existing.get(name.casefold())
-            if cid is None:
-                cid = db.execute('INSERT INTO collections_etude(nom) VALUES(?)', (name,)).lastrowid
-                existing[name.casefold()] = cid
-            db.executemany('INSERT OR IGNORE INTO collections_nuances VALUES(?,?)',
-                           [(cid, gid) for gid in gids])
+        assign_tags(db, assignments)
+
+
+def assign_tags(db, assignments):
+    """Add memberships inside the caller's transaction."""
+    existing = {name.casefold(): cid for cid, name in db.execute('SELECT id, nom FROM collections_etude')}
+    for name, gids in assignments.items():
+        cid = existing.get(name.casefold())
+        if cid is None:
+            cid = db.execute('INSERT INTO collections_etude(nom) VALUES(?)', (name,)).lastrowid
+            existing[name.casefold()] = cid
+        db.executemany('INSERT OR IGNORE INTO collections_nuances VALUES(?,?)',
+                       [(cid, gid) for gid in gids])

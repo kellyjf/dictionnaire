@@ -176,14 +176,17 @@ class BookletTests(unittest.TestCase):
             Image.new('RGB', (1600, 800), 'orange').save(group.picture)
             original = group.picture.read_bytes()
             path = Path(folder)/'quality.pdf'
+            sizes = {}
             for key, (width, _, _) in IMAGE_PRESETS.items():
                 export_booklet(path, [group], quality=key)
+                sizes[key] = path.stat().st_size
                 with pdf.open(path) as doc:
                     image = doc[0].get_images()[0]
                     self.assertEqual(image[2], width)
                     self.assertEqual(image[8], 'DCTDecode')
                     self.assertEqual(image[0], doc[2].get_images()[0][0])
                 self.assertEqual(group.picture.read_bytes(), original)
+            self.assertLess(sizes['smallest'], sizes['subcompact'])
 
     def test_long_group(self):
         group = Group(1, 'grand', 'Un long passage. '*400 + 'Dernière ligne.', '')

@@ -1,4 +1,7 @@
 .venv
+src/voyelles/*.egg-info/
+src/voyelles/build/
+src/voyelles/dist/
 
 __pycache__/
 data/*.db*

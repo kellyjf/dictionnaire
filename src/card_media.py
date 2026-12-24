@@ -1,6 +1,6 @@
 """Optional local image and audio attachments for study cards."""
 
-from interface_language import ui
+from interface_language import current_language, ui
 from pathlib import Path
 from urllib.parse import urlencode
 import shutil
@@ -106,12 +106,19 @@ class Attachment(QWidget):
     def generate(self):
         image = self.slot == "picture"
         if image:
-            prompt = (
-                "Crée une illustration simple pour une carte de français. "
-                "Suggère la réponse par une scène concrète, sans aucun texte, lettre ou légende.\n"
-                f"Question : {self.text('front')}\nRéponse : {self.text('back')}\n"
-                f"Contexte : {self.text('sentence')}"
-            )
+            if current_language() == 'en':
+                template = (
+                    "Create a simple illustration for a French flashcard. "
+                    "Hint at the answer with a concrete scene. Include no text, letters or captions.\n"
+                    "Question: {}\nAnswer: {}\nContext: {}"
+                )
+            else:
+                template = (
+                    "Crée une illustration simple pour une carte de français. "
+                    "Suggère la réponse par une scène concrète, sans aucun texte, lettre ou légende.\n"
+                    "Question : {}\nRéponse : {}\nContexte : {}"
+                )
+            prompt = template.format(self.text('front'), self.text('back'), self.text('sentence'))
         else:
             prompt = self.spoken_text()
         dialog = GenerationDialog(self, prompt, image)

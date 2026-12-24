@@ -193,8 +193,18 @@ To explore a group from one word or expression, enter it in **Nouveau
 groupe…** and click **Suggérer des termes · payant**. Astra considers the
 terms in the list and the table together. Review up to six suggestions
 with short French explanations, check the ones you want and click
-**Ajouter la sélection**. Existing rows are preserved. Prefilling the
+**Ajouter la sélection**. The explanations expand as they wrap. Scroll the
+list to read longer suggestions while the action buttons stay visible.
+Existing rows are preserved. Prefilling the
 comparison is a separate paid request.
+
+In **Nouveau groupe…**, use **Collections…** next to the chapter selector
+to check any number of existing collections. To create one, enter its name
+and click **Ajouter** or press Return. Confirm with **OK**. The button shows
+the number selected. Hover over it to see the names. Collections and
+memberships are saved with the group. Cancelling the draft leaves the
+library unchanged. Saving returns to the Nuances browser with the group
+selected. Later, use its **Étiquettes** cell to change membership.
 
 In **Nouveau groupe…**, paste a list such as *regarder, observer, jeter un
 coup d’œil*. Separate terms with commas, semicolons or line breaks. Leave
@@ -205,7 +215,23 @@ the distinctions, examples and both summaries before saving. The original
 response is kept in `appels` alongside your saved comparison. Cancelling
 discards the draft but cannot undo the API charge.
 
-The same prefill request generates both French and English. To add English
+The same prefill request generates both French and English and suggests a
+chapter. The editor applies it only if the chapter is still **À classer**.
+You can change the selection before saving.
+
+To illustrate a new group before saving, click **Illustrer avec OpenAI…**.
+Nuances and flashcard image instructions follow the interface language.
+In English, the Nuances prompt uses the English summary when available,
+otherwise it labels the French summary and examples as source material.
+French terms retain their original spelling and accents in the artwork.
+If the table is empty, enter at least two distinct terms in the list first.
+Choose a model, edit the prompt or add guidance, then explicitly start the
+paid generation. **Utiliser cette image** adds a thumbnail to the draft and
+copies the terms into an empty table. You can regenerate or remove the
+image. Saving attaches the accepted image to the new group. Cancelling the
+group discards the draft and does not refund a generation.
+
+To add English
 to an older group or refresh it after changing the French, open **Modifier…**
 and choose **Traduire en anglais · payant**. This sends just the French
 summary to Luna. Review the translation and click **Enregistrer**. You can
@@ -335,7 +361,9 @@ Both formats end with a compact multicolumn index. Each word links to its
 group, with separate page numbers and links for repeated words.
 
 Choose **Image quality** independently of page layout. Standard (1,024 px)
-is the initial default. Subcompact (576 px) targets small attachments,
+is the initial default. Choose **Maximum compression · 432 px** for the
+smallest file. It reduces picture detail while preserving text and links.
+Subcompact (576 px) targets small attachments,
 Compact (768 px) offers more detail, and High quality (1,550 px) suits
 printing. These widths are upper bounds. Only the embedded copies are
 resized. The full two-up reader with 502 illustrations measured 19.48 MB
@@ -423,3 +451,170 @@ sentences. The OCR and library remain unchanged. Run
 receipt. Keep that receipt to prevent repeat spending. Only use `--run`
 with fresh approval if the receipt is missing. The fixed pilot is limited
 to one request and a $0.05 ceiling.
+
+### Missing Robert examples
+
+Preview the next 30 eligible partners without writing or contacting OpenAI.
+
+```sh
+.venv/bin/python src/robert_examples.py --verbose
+```
+
+To generate up to 500 examples with a fresh USD 0.05 limit for this invocation, run
+
+```sh
+.venv/bin/python src/robert_examples.py --run --count 500 --budget 0.05 --verbose
+```
+
+The loader uses the Preferences key or OPENAI_API_KEY. It sends the lemma,
+heading, construction, partner, page and row ID to gpt-6-luna in groups of
+up to 30. Estimates extrapolate the original 30-row pilot. The budget
+uses the project's Luna token rates and reserves headroom before each call.
+Every invocation has its own budget. Run one loader at a time.
+
+The loader skips printed examples, remarks and likely OCR problems.
+Screening is heuristic. Review the purple sentences in the collocation
+browser, where the preview credits Luna. Reopen the article to refresh it.
+Generated examples live in exemples_robert_luna in the dictionary database.
+The original OCR stays intact. Source changes hide outdated sentences.
+
+Rerun to continue. Completed batches persist. An empty sentence records a
+declined pair. NULL means an interrupted or failed request whose billing
+may be uncertain. Both are skipped on subsequent runs. Inspect pending rows
+with `SELECT * FROM exemples_robert_luna WHERE exemple IS NULL`. After checking
+usage, remove only the pending records you want to submit again.
+
+## Visual dictionaries and OCR review
+
+Run `.venv/bin/python src/link_visual.py` to create linked copies of the three
+Dictionnaire Visuel volumes in exports/. Click a contents row to jump to the
+printed page and Sommaire in the footer to return. The page mapping is specific
+to these editions. Keep the originals in sources/.
+
+Run `.venv/bin/python src/cycling_reference.py` to rebuild the expanded bilingual cycling
+guide. Also keep sheet 0009 described below. Keep the local illustrations in exports/cycling/ (bike.png and gear.png)
+with your backups. They are outside Git.
+
+Run `.venv/bin/python src/screen_robert.py` with the Robert PDF and cached OCR
+available. The read-only scan writes exports/robert-screen.csv and a standalone
+exports/robert-splits.html with source excerpts. Compare each proposed split
+with its scan before correcting data. Passing the automated checks does not
+guarantee that a phrase is suitable for example generation.
+
+## Everyday visual guides
+
+Run `.venv/bin/python src/visual_guides.py` to rebuild the individual guides and
+the combined *La vie quotidienne* reader. Edit the French labels, English
+glosses and French usage examples in src/visuals.txt. Each standard topic has three, four, six, nine or twelve
+illustrated pages. Each page contains six pictures with three terms per
+picture. Topic headers give the sheet IDs in order, then the French and
+English titles. Each vocabulary row gives the French label, English gloss,
+French example, two more bilingual pairs and the main label’s IPA.
+The combined reader and individual everyday guides include separate French
+and English alphabetical indexes. Use the contents, sidebar or INDEX FR
+and INDEX EN footer links. Each entry links to its illustrated page.
+Repeated terms retain separate links for each occurrence.
+Both combined editions use exports/visuals/la_vie_quotidienne.png as the
+cover illustration. Click anywhere on the cover to open the contents. Each of the six
+bilingual chapter dividers links to its topics and shows their page ranges.
+The contents and sidebar link to both dividers and topics. Existing catalogs
+from the previous reader use the plate bookmarks to follow the new pagination.
+In src/visual_guides.py, CHAPTERS lists each guide by its first sheet ID.
+The last chapter includes Le vélo as its fifth guide. After changing the order,
+rebuild the readers and run `.venv/bin/python src/visual_catalog.py` so
+dictionary links follow the new page order.
+
+Back up exports/visuals/ alongside exports/cycling/. Sheets 0001–0008 and
+0010–0057 supply the everyday guides. Gestures alternate between sheets
+0017 and 0027. Sheet 0009 supplies the three additional bicycle types
+in *Le vélo*. The combined readers reuse the ten illustrated cycling pages
+and three glossary pages from src/cycling_reference.py and src/cycling_terms.txt.
+The combined editions include IPA from src/cycling_ipa.txt and the bike type
+labels in cycling_reference.py. Run the cycling script separately to rebuild
+the standalone edition with its own contents and page numbers.
+
+The hygiene guide uses sheet 0039 for the after-bath plate, including the terry bathrobe. Keep exports/cycling/winter.png with the other cycling artwork for the cold-weather clothing plate.
+
+The combined reader includes *Au concert et au cinéma*, *Fêtes et traditions*,
+*Les commerces et services*, *Hôtel et location de vacances* and
+*La location de voiture*. The latter covers different bicycle carriers.
+The two clothing guides each have 216 entries, including sportswear and travel clothing on sheets 0046 and 0047. The kitchen, food market, restaurant and holiday guides each have 162
+indexed entries. The beach and cinema guides have 108 each.
+
+*Maquillage et accessoires* has 12 plates with 72 pictures and 216 indexed entries. Sheets 0042–0045 cover makeup, brushes and tools, jewelry, hair accessories and bags.
+
+The lodging guide also has 216 entries. Its last six plates (0048–0049) cover room furniture, bedding, air conditioning, heating, TV controls, power and appliances. Search *télécommande* to choose between the TV and AC remotes.
+
+*En voyage* now includes 216 entries on 12 illustrated plates. Sheets
+0050–0053 supplement sheet 0011 with airport procedures, transit, ferries,
+packing, connectivity and sightseeing. Sheet 0053 supplies the last row
+of the excursions plate.
+
+The builder writes both *Visuel - La vie quotidienne.pdf* and
+*Visuel - La vie quotidienne - Compact.pdf*. The latter recompresses the
+embedded pictures at JPEG quality 82 without reducing their pixel dimensions.
+The dictionary opens the full reader. The compact copy is suitable for sharing
+or carrying on a phone and retains searchable text and navigation.
+
+After rebuilding the PDFs, run `.venv/bin/python src/visual_catalog.py` to
+refresh the generated categories, sheet and cell references, IPA, vocabulary
+and reader page numbers in data/dictionnaire.db. This checks the printed
+labels and IPA against the PDF before committing. Use the matching copy of
+exports/Visuel - La vie quotidienne.pdf on every machine. The separate PNGs
+are needed for rebuilding only. On Ubuntu the IPA font is DejaVu Sans.
+
+Open **Visuel** (English **Visual**) beside the word to see the illustrated
+page. Multiple matches offer a menu, e.g. *lunettes*. Use the Tools menu
+to open the reader at the contents. The standalone cycling guide is separate.
+
+## Prioritizing Robert corrections
+
+Once screening finishes, run `.venv/bin/python src/robert_queue.py`.
+Open exports/robert-priority.html for a read-only selection of likely center
+dots. Each side must occur independently with at least three headwords in
+the same grammatical pattern. This is a review aid. Check the printed heading,
+position markers, neighboring examples and quotations before applying changes.
+Use `.venv/bin/python src/robert_queue.py --broad` to include square
+separators and dots lost in OCR in exports/robert-broad.html. For less frequent
+pairs, run `.venv/bin/python src/robert_queue.py --rare`. The separate
+exports/robert-rare.html uses the same scan criteria as the broad report
+when the less common word has only one or two supporting headwords.
+All three reports exclude previously repaired entries and their new rows.
+Record exceptions in the local exports/robert-deferred.csv with columns
+`id,lemma,expression,reason`. They stay in the full report.
+
+Run `.venv/bin/python src/robert_sentences.py` for a read-only list of
+possible examples in the expression field. Open exports/robert-sentences.csv
+and compare each candidate with the printed page. The preceding row is
+a clue only. Earlier repairs can separate a sentence from its partner,
+and a long noun phrase may be a valid expression.
+Use `--embedded` to write exports/robert-embedded.csv separately. It flags
+expressions of six or more words containing a subject pronoun after the
+first word. Use `--auxiliaries` for a separate report of long expressions
+containing common forms of *être* or *avoir* in exports/robert-auxiliaries.csv.
+Check the scan for an italic example, quotation, definition or usage note.
+For example, *repentir actif* includes a parenthetical legal definition.
+
+Run `.venv/bin/python src/robert_language.py` to list possible subheadings
+and spelling errors in exports/robert-language.csv. This read-only check
+includes rows with examples. It compares rare words against repeated forms
+using common OCR confusions. Check each suggestion against the scan. A heading
+such as *avec exactitude* may govern several verbs on the same page.
+
+Run `.venv/bin/python src/robert_short_examples.py` to find single-word
+examples that look like infinitives and occur as verb partners under at
+least three other headwords. Review exports/robert-short-examples.html
+against the printed separators, italics and surrounding constructions.
+The CSV records support counts. This report makes no database changes.
+The CSV column `related_ids` lists other rows in the same article and
+construction that already contain the proposed verb or would introduce it
+if split. Check those rows together before deciding whether to split.
+When a preposition appears alone, `preceding_id` and `preceding_expression`
+show the previous ID if it shares the page, article and construction. Check
+the scan before joining anything, since earlier repairs can change row order.
+
+Use `.venv/bin/python src/robert_short_examples.py --all-single` for
+a broader audit of verb constructions. It includes hyphenated verbs,
+parenthesized forms and sentence fragments regardless of word length or
+frequency. Check exports/robert-single-tokens.html against the scans before
+editing. A single token may be a sentence whose spaces disappeared.

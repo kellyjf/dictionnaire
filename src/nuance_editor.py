@@ -6,10 +6,15 @@ import sqlite3
 import re
 
 from PyQt5.QtCore import QThread, Qt
+from PyQt5.QtGui import QImage, QPixmap
+from media_generation import GenerationDialog
+from nuance_tags import CheckRowDelegate
+from study_collections import Organization
 
-from PyQt5.QtWidgets import (QDialog, QDialogButtonBox, QHBoxLayout, QHeaderView,
+from PyQt5.QtWidgets import (QDialog, QDialogButtonBox, QGridLayout, QHBoxLayout, QHeaderView,
                              QCheckBox, QComboBox, QLabel, QMessageBox, QPlainTextEdit, QPushButton, QTableWidget,
-                             QTableWidgetItem, QVBoxLayout)
+                             QScrollArea, QTableWidgetItem, QVBoxLayout, QWidget,
+                             QLineEdit, QListWidget, QListWidgetItem)
 from nuances import MODEL, TRANSLATOR, SCHEMA, draft_group, key, save_english, save_group, suggest_members, translate_summary
 
 
@@ -44,16 +49,23 @@ class MemberPicker(QDialog):
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel(ui('Cochez les termes à ajouter à la comparaison.')))
         self.options = []
-        for term, reason in candidates:
-            line = QHBoxLayout()
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        content = QWidget()
+        rows = QGridLayout(content)
+        rows.setColumnStretch(1, 1)
+        rows.setVerticalSpacing(12)
+        for row, (term, reason) in enumerate(candidates):
             check = QCheckBox(term.replace('&', '&&'))
             self.options.append((term, check))
-            line.addWidget(check)
+            rows.addWidget(check, row, 0, Qt.AlignTop)
             detail = QLabel(reason)
             detail.setTextFormat(Qt.PlainText)
             detail.setWordWrap(True)
-            line.addWidget(detail, 1)
-            layout.addLayout(line)
+            rows.addWidget(detail, row, 1)
+        rows.setRowStretch(len(candidates), 1)
+        scroll.setWidget(content)
+        layout.addWidget(scroll, 1)
         buttons = QDialogButtonBox()
         buttons.addButton(ui('Annuler'), QDialogButtonBox.RejectRole)
         buttons.addButton(ui('Ajouter la sélection'), QDialogButtonBox.AcceptRole)
@@ -65,6 +77,56 @@ class MemberPicker(QDialog):
         return [term for term, check in self.options if check.isChecked()]
 
 
+class CollectionPicker(QDialog):
+    """Keep membership changes local until the new group is saved."""
+
+    def __init__(self, parent, names, selected):
+        super().__init__(parent)
+        self.setWindowTitle(ui('Collections'))
+        self.resize(380, 350)
+        layout = QVBoxLayout(self)
+        line = QHBoxLayout()
+        self.name = QLineEdit(placeholderText=ui('Nouvelle collection…'))
+        self.name.setClearButtonEnabled(True)
+        line.addWidget(self.name)
+        add = QPushButton(ui('Ajouter'))
+        add.setAutoDefault(False)
+        add.clicked.connect(self.add_name)
+        self.name.returnPressed.connect(self.add_name)
+        line.addWidget(add)
+        layout.addLayout(line)
+        self.list = QListWidget()
+        self.list.setItemDelegate(CheckRowDelegate(self.list))
+        self.list.setStyleSheet('QListWidget::item {padding:5px}')
+        layout.addWidget(self.list)
+        self.items = {}
+        for name in [*names, *selected]:
+            self.add_item(name, name in selected)
+        buttons = QDialogButtonBox()
+        buttons.addButton(ui('Annuler'), QDialogButtonBox.RejectRole).setAutoDefault(False)
+        buttons.addButton('OK', QDialogButtonBox.AcceptRole).setAutoDefault(False)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+    def add_item(self, name, checked):
+        item = self.items.get(name.casefold())
+        if item is None:
+            item = QListWidgetItem(name, self.list)
+            self.items[name.casefold()] = item
+        item.setCheckState(Qt.Checked if checked else Qt.Unchecked)
+        return item
+
+    def add_name(self):
+        name = self.name.text().strip()
+        if name:
+            self.list.scrollToItem(self.add_item(name, True))
+            self.name.clear()
+
+    def selected(self):
+        return [item.text() for item in self.items.values() if item.checkState() == Qt.Checked]
+
+
 class GroupEditor(QDialog):
     def __init__(self, parent, path, group=None):
         super().__init__(parent)
@@ -72,6 +134,8 @@ class GroupEditor(QDialog):
         self.suggestions = []
         self.job = self.draft = self.translation = None
         self.gid = group.id if group else None
+        self.pending_image = None
+        self.collections = []
         self.setWindowTitle(ui('Modifier le groupe') if group else ui('Nouveau groupe'))
         self.resize(940, 560)
         layout = QVBoxLayout(self)
@@ -85,6 +149,10 @@ class GroupEditor(QDialog):
         chapter_line.addWidget(self.chapter, 1)
         layout.addLayout(chapter_line)
         if group is None:
+            self.collections_button = QPushButton(ui('Collections…'))
+            self.collections_button.setAutoDefault(False)
+            self.collections_button.clicked.connect(self.choose_collections)
+            chapter_line.addWidget(self.collections_button)
             self.resize(940, 670)
             entry = QHBoxLayout()
             self.terms = QPlainTextEdit()
@@ -117,7 +185,7 @@ class GroupEditor(QDialog):
         for label, action in [('Ajouter un terme', lambda: self.append()),
                               ('Retirer la ligne', self.remove), ('Monter', lambda: self.move(-1)),
                               ('Descendre', lambda: self.move(1))]:
-            button = QPushButton(label)
+            button = QPushButton(ui(label))
             button.setAutoDefault(False)
             button.clicked.connect(action)
             bar.addWidget(button)
@@ -149,8 +217,40 @@ class GroupEditor(QDialog):
         buttons.addButton(ui('Enregistrer'), QDialogButtonBox.AcceptRole)
         buttons.rejected.connect(self.reject)
         buttons.accepted.connect(self.accept)
-        layout.addWidget(buttons)
+        footer = QHBoxLayout()
+        if group is None:
+            self.illustrate = QPushButton(ui('Illustrer avec OpenAI…'))
+            self.illustrate.setAutoDefault(False)
+            self.illustrate.clicked.connect(self.generate_image)
+            footer.addWidget(self.illustrate)
+            self.thumbnail = QLabel()
+            footer.addWidget(self.thumbnail)
+            self.discard_image = QPushButton(ui('Retirer l’image'))
+            self.discard_image.setAutoDefault(False)
+            self.discard_image.clicked.connect(self.clear_image)
+            self.discard_image.hide()
+            footer.addWidget(self.discard_image)
+        footer.addStretch()
+        footer.addWidget(buttons)
+        layout.addLayout(footer)
         self.table.setCurrentCell(0, 0)
+
+    def choose_collections(self):
+        try:
+            names = Organization.load(self.path).names.values()
+        except sqlite3.Error as exc:
+            self.error.setText(str(exc))
+            return
+        picker = CollectionPicker(self, names, self.collections)
+        if picker.exec_():
+            picker.add_name()
+            self.collections = picker.selected()
+            label = ui('Collections…')
+            if self.collections:
+                label += f' ({len(self.collections)})'
+            self.collections_button.setText(label)
+            self.collections_button.setToolTip(' · '.join(self.collections))
+        picker.deleteLater()
 
     def append(self, term='', nuance='', example=''):
         row = self.table.rowCount()
@@ -228,6 +328,45 @@ class GroupEditor(QDialog):
         self.prefill.setText(ui('Comparaison en cours…'))
         self.start_job(DraftWorker(terms))
 
+    def clear_image(self):
+        self.pending_image = None
+        self.thumbnail.clear()
+        self.discard_image.hide()
+        self.illustrate.setText(ui('Illustrer avec OpenAI…'))
+
+    def generate_image(self):
+        from nuance_view import Group
+        rows = [row for row in self.rows() if any(row)]
+        terms = [row[0] for row in rows] if rows else self.seed_terms()
+        if len(terms) < 2 or not all(terms) or len({key(w) for w in terms}) != len(terms):
+            self.error.setText(ui('Saisissez au moins deux termes distincts, sans doublons.'))
+            return
+        self.error.clear()
+        draft = Group(0, terms[0], self.summary.toPlainText().strip(), '', words=terms,
+                      english=self.english.toPlainText().strip(),
+                      contrasts={term: (nuance, example) for term, nuance, example in rows})
+        dialog = GenerationDialog(self, draft.image_prompt(), True)
+        dialog.setWindowTitle('Illustration · ' + draft.title)
+        try:
+            if not dialog.exec_():
+                return
+            image = QImage.fromData(dialog.file[1])
+            if image.isNull():
+                self.error.setText(ui('Image illisible.'))
+                return
+            if not rows:
+                self.table.setRowCount(0)
+                for term in terms:
+                    self.append(term)
+                self.terms.clear()
+            self.pending_image = image
+            self.thumbnail.setPixmap(QPixmap.fromImage(image).scaled(
+                96, 48, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+            self.discard_image.show()
+            self.illustrate.setText(ui('Régénérer avec OpenAI…'))
+        finally:
+            dialog.deleteLater()
+
     def translate_clicked(self):
         summary = self.summary.toPlainText().strip()
         if not summary:
@@ -269,7 +408,9 @@ class GroupEditor(QDialog):
             english, self.translation = job.result
             self.english.setPlainText(english)
             return
-        rows, summary, english, self.draft = job.result
+        rows, summary, english, chapter, self.draft = job.result
+        if self.chapter.currentIndex() == 0:
+            self.chapter.setCurrentIndex(chapter)
         self.translation = None
         self.english.setPlainText(english)
         self.table.setRowCount(0)
@@ -301,7 +442,8 @@ class GroupEditor(QDialog):
                             save_english(db, self.gid, english, self.translation)
                 else:
                     self.gid = save_group(db, self.gid, rows, summary, self.draft, english, self.translation,
-                                          self.suggestions, chapter=self.chapter.currentIndex())
+                                          self.suggestions, chapter=self.chapter.currentIndex(),
+                                          collections=self.collections)
         except (sqlite3.Error, ValueError) as exc:
             self.error.setText(str(exc))
             return

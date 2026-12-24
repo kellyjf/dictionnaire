@@ -13,6 +13,39 @@ checks its meaning and construction, then makes a card about the part worth
 remembering. For example, hiding *y* in *J’y pense* practices the complement
 of *penser à*. Keep direct links between these tools.
 
+## Current handoff · 2026-12-24
+
+- **Robert OCR is paused** at 145,957 rows. The latest local queue is
+  `exports/robert-screen-20261224-102730.csv` with 4,480 flagged rows,
+  including 2,090 suspected merges. Flags overlap. The last repair passed
+  replay, SQLite quick check and foreign key checks. Its rollback snapshot is
+  `data/before-robert-20261224-102730.db` and its changes are recorded in
+  `exports/robert-merged-20261224-102730.json`. Preserve later work when
+  recovering. Review the [scan procedure](docs/ocr.md) before resuming.
+- **Luna examples** are ready for an optional paid run. Only the previous
+  pilot was paid. The new loader was tested offline. Preview with
+  `.venv/bin/python src/robert_examples.py --verbose`. The dry run found
+  99,592 eligible rows. Get a fresh budget before any live run.
+  [Generation and recovery](docs/reference.md#missing-robert-examples)
+  explains the separate table, interruption handling and source checks.
+- **Visual guides** share a bilingual reader, IPA and French and English
+  indexes. The dictionary catalog contains 2,880 terms. Keep the full PDF
+  with the corresponding library. [Deployment](docs/ubuntu.md#visual-reader-and-voyelles)
+  needs an additional copy outside the normal sync.
+- **Nuances** now stages collections and an illustration while creating a
+  group. Prefill proposes a chapter only when unassigned. Prompt language
+  follows the interface. The booklet offers maximum compression at 432 px.
+- **Voyelles** has a standalone launcher, a two-word first lesson and
+  searchable Help with three PDF guides. To run it from any directory,
+  install once from the project root with
+  `.venv/bin/python -m pip install -e ./src/voyelles`. Activate the environment
+  and type `voyelles`. See [the trainer handoff](docs/VOYELLES_HANDOFF.md)
+  for profile recovery and rebuilding the ZIP after a commit.
+- **Verification** on macOS passed 248 offline tests, including 101 for
+  Voyelles. The PDF checks cover contents and index links. Recheck on Ubuntu
+  after deployment. Native audio and live batch generation remain unverified.
+  See the [dated development log](docs/history-20261224.md) for earlier checks.
+
 ## Standing preferences and design decisions
 
 Record new user preferences here as they come up. Revise the relevant
@@ -20,10 +53,19 @@ entry when a preference changes. Keep the current decision easy to find
 and leave implementation history below. Update this handoff with each commit
 and include it in every push.
 
+Use a light, full-page original scene for both unified visual reader covers.
+Keep chapter lists and sample plates off the cover. Link the whole cover to
+the contents. Keep one bilingual divider per major category with topic links.
+
 - Use PyQt5 on macOS and Ubuntu. Prefer one SQLite library and relative
   paths for large external media. Keep local settings, recent searches
   and credentials out of Git. Preserve the last dictionary word and nuance
   selection. Allow direct launches to a specific entry or window.
+- Favor icon toolbars with tooltips, menus, visible keyboard shortcuts
+  and a bottom status bar to reduce button clutter. Keep Voyelles recording
+  controls in place while the user tries the current layout. Offer all
+  Voyelles PDF manuals through Help. Show the Git revision and timestamp
+  with UTC offset in Help and Settings. Keep the one-word `voyelles` launcher.
 - Offer French and English interfaces. French is the initial default.
   Keep study content, stored keys and user tags independent of translated
   labels. English checkboxes default on in English and off in French.
@@ -51,6 +93,9 @@ and include it in every push.
   Use one continuous TOC with indented full group listings. Keep the
   alphabetical word index dense and link every occurrence to its group.
   Show result counts and distinct groups in word mode. Offer to open the PDF or reveal it in Finder.
+- For Robert repairs check center dots, italics and superscripts against
+  the page. Preserve position markers and usage labels. Keep AI examples
+  distinct from printed examples and hide them when the source changes.
 - For new filename sequences use four digits. Keep existing image IDs and
   filenames stable. Sync changed media independently of database updates.
 
@@ -82,6 +127,7 @@ and include it in every push.
 | `src/grammar/` | Four-book browser, concept hierarchies, full-text search, French spaCy mappings, OCR, book outlines, SQL schemas, builders and optional local web UI. The reader prefers the consolidated library, then `data/grammar.db` and `sources/grammar.db`. PDF lookup prefers `exports/` then `sources/`. |
 | `src/grammar_bridge.py`, `src/parse_sentence.py`, `src/questions.py` | The independent diagrammer runs the parser in a subprocess with the current interpreter. Only an explicit question invokes OpenAI. Question history supports follow-ups, grammar links and flashcards. |
 | `src/reference.py`, `src/pdf_zoom.py` | Larousse and Hanse difficulties, Le Robert and shared PDF navigation. Keep printed page numbers distinct from PDF positions. |
+| `src/voyelles/`, `src/vowel_lab.py` | The standalone trainer has its own local profile. The dictionary adapter uses the same practice screens with dictionary speech preferences. Keep saved calibration audio out of distributions. |
 | `src/study.py`, `src/cards.py` | Cards, reviews, questions, media and settings share the library. Cards can target dialogues, cloze passages, examples and constructions. Default batches of ten require four consecutive successes. Reviews start at 20 hours and change by 25% within 20–2000 hours. All are configurable. See [study](docs/study.md). |
 
 Keep source and tests under `src/`, documentation in `docs/`, databases in
@@ -110,7 +156,7 @@ Keep source and tests under `src/`, documentation in `docs/`, databases in
   with spaced A/B playback and listening cards to practice confusable words.
   Added a sortable Nuances browser and dictionary tab. The comparison
   table pairs each term with its distinction and a sentence showing why
-  it fits. Optional local pictures appear above the table.
+  it fits. The current view places the illustration below the table.
 
 ## Nuances handoff
 
@@ -124,10 +170,10 @@ were all present on the Mac. Verified a clean GUI restore, PDF rendering,
 FTS, integrity, foreign keys and a private-data-free lexical export.
 Avoid replacing the library with a loader snapshot.
 
-## December 23 follow-up
+## Historical notes · December 23
 
 The Mac OCR repair split 1,219 merged rows and added 2,008 searchable
-partners. Review the remaining 731 cases in `exports/robert-review.html`.
+partners. Later passes superseded the initial queue.
 See [OCR notes](docs/ocr.md) for the audit and backup procedure.
 
 Ten Nuances illustrations were generated with the built-in image tool,
@@ -175,9 +221,8 @@ detection was checked without writing to USB. See [backup](docs/library.md).
   concrete examples or figurative meanings for sensitive vocabulary.
   The local ledger retains the earlier reservations. The campaign ended
   within budget. No automatic retries or new budget are implied.
-- The Mac offline suite passed 107 tests, including language persistence,
-  overrides, English checkboxes and preserving stored card types. Verify
-  on Ubuntu after deployment. See the README for startup destinations,
+- Language checks cover persistence, overrides, English checkboxes and
+  preserving stored card types. See the README for startup destinations,
   docs/reference.md for tags and booklets, and docs/ubuntu.md for the
   incremental sync and `--skip-db` mode.
 
@@ -196,67 +241,3 @@ git status -sb
 QT_QPA_PLATFORM=offscreen GRAMMAIRE_CONFIG_DIR=$(mktemp -d) PYTHONPATH=src \
   .venv/bin/python -m unittest discover -s src/tests
 ```
-
-On 2026-12-24 all 107 offline tests passed locally. This release adds
-bilingual study tools, a resizable Nuances index with related words and CECR
-levels, tags for selecting groups, and reader and cut-and-stack booklets.
-All 502 illustrations are external to Git. Use src/sync_denver.py to
-transfer them with the library. Denver received all 502 images and passed 107 tests at 186937e.
-ReportLab 4.5.1 is installed in Denver's venv.
-
-2026-12-24 follow-up. Linux defaults to Wayland on Wayland sessions.
-Saving an interface language change requests a restart. Tags fill spare
-index width, collection rows toggle across their full width, and A/B waits
-0.5 seconds. Provisional ≈ levels cover 51 Nuances gaps across 50 terms
-and yield to recorded dictionary levels. All 109 offline tests passed.
-Review the 30-example Luna pilot in exports/robert_luna.html before
-considering expansion. Estimated $0.001303. No OCR changes or further
-spending authorized. The pilot HTML and JSON receipt are outside the usual
-media sync. Copy both separately to review offline without another call.
-No schema migration is required. Restart the GUI after updating.
-Native Wayland launch still needs desktop testing.
-
-2026-12-24 chapter update. Reviewed 502 Luna proposals ($0.008380
-estimated), adjusted 34 and saved all 502 in chapitres_nuances locally.
-The library carries the assignments. On an older checkout without this
-table, groups appear unclassified until the updated database is synced.
-No further API calls needed. Settings now identifies the Git commit and timestamp at launch.
-114 offline tests passed, including cover selection in all three layouts.
-Verified 503 reader header links back to the exact group listings across
-14 contents pages. Four live filter combinations matched export
-IDs. The illustrated reader now uses a continuous TOC and seven pages of
-word links for 1,340 entries. Chapter and group bookmarks have independent
-destinations even when they open the same page. The reader and receipts
-stay in exports. Review personal and project AGENTS.md during precommit
-documentation updates.
-
-2026-12-24. Page count per sheet and cut-and-stack ordering are independent.
-The GUI defaults to consecutive reader order at all three sizes. For existing
-Python callers, pass cut_stack=False for multi-page readers. Verified all
-644 logical pages of the two-up reader across 326 sheets, without cut marks.
-Reader covers fill the first sheet. Contents, chapters and the index begin
-on fresh sheets. Cut-and-stack ordering is unchanged.
-Chapter headers and TOC headings use matching faint tints keyed by chapter
-ID. Checked all 12 colors in the two-up reader. 116 offline tests passed.
-
-
-2026-12-24 release check. Local suite passed 116 tests. Denver preflight
-found a clean checkout and a changed library. After sync, verify the 502
-assignments across 12 chapters and restart the GUI to see the new revision.
-Generated reader PDFs stay local. Recreate them offline from the Nuances
-export dialog. No dependency changes.
-
-2026-12-24. PDF export offers four local image presets, initially Standard.
-The 576 px Subcompact two-up reader measured 19.48 MB with all 502 images
-and the same 3,747 link destinations. Source PNGs stay unchanged. All 117
-offline tests passed. File sizes vary with content.
-
-2026-12-24. Nuances browser and PDF word columns adapt to each group.
-All 1,340 labels fit on single lines in the 450 and 560 pixel offscreen
-browser checks and in the two-up Subcompact reader. 119 tests passed.
-
-2026-12-24 release check. Shifted about 50 pixels from the Nuances index
-to the definitions pane to give examples more room. Both index modes fit
-without horizontal scrolling in the default offscreen window. All 119
-local tests passed. No database or dependency changes in this release.
-Restart the GUI to load the new export controls and default split.

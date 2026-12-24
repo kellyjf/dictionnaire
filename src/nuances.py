@@ -121,7 +121,10 @@ def draft_group(terms):
         nuance: str
         exemple: str
 
+    from nuance_chapters import CHAPTERS
+
     class Comparaison(BaseModel, extra='forbid'):
+        chapitre: int
         lignes: list[Ligne]
         resume: str
         resume_en: str
@@ -132,6 +135,8 @@ Explique en quelques phrases le sens commun et comment choisir entre ces termes.
 Signale les différences de construction ou de registre utiles.
 Dans resume_en, traduis fidèlement ce résumé en anglais naturel, sans titre.
 Garde en français les termes comparés et les constructions citées."""
+    prompt += ("\nDans chapitre, indique le numéro du chapitre qui correspond le mieux au sens partagé "
+               "du groupe parmi ces choix : " + json.dumps(dict(enumerate(CHAPTERS[1:], 1)), ensure_ascii=False))
     request_text = json.dumps(terms, ensure_ascii=False)
     with OpenAI(api_key=api_key(), max_retries=0, timeout=120) as client:
         response = client.responses.create(
@@ -148,7 +153,8 @@ Garde en français les termes comparés et les constructions citées."""
         if key(term) != key(line.mot) or not line.nuance.strip() or not line.exemple.strip():
             raise ValueError('Terme ou exemple manquant.')
         rows.append((term, line.nuance.strip(), line.exemple.strip()))
-    return rows, data.resume.strip(), data.resume_en.strip(), api_record(response, request_text)
+    chapter = data.chapitre if 0 < data.chapitre < len(CHAPTERS) else 0
+    return rows, data.resume.strip(), data.resume_en.strip(), chapter, api_record(response, request_text)
 
 
 def translate_summary(text):
@@ -189,7 +195,8 @@ def save_english(db, gid, english, translation=None, call=None):
         db.execute('DELETE FROM explications_en WHERE groupe_id=?', (gid,))
 
 
-def save_group(db, gid, rows, summary, draft=None, english='', translation=None, suggestions=(), chapter=None):
+def save_group(db, gid, rows, summary, draft=None, english='', translation=None, suggestions=(), chapter=None,
+               collections=()):
     """The first term names the group. Keep IDs, original page links and raw API records."""
     rows = [tuple(value.strip() for value in row) for row in rows if any(v.strip() for v in row)]
     names = [key(row[0]) for row in rows]
@@ -212,6 +219,10 @@ def save_group(db, gid, rows, summary, draft=None, english='', translation=None,
                 raise ValueError("Groupe introuvable.")
             source = source[0]
             db.execute('UPDATE groupes SET titre=?,cle=? WHERE id=?', (title, names[0], gid))
+        if collections:
+            from study_collections import ensure_tables, assign_tags
+            ensure_tables(db)
+            assign_tags(db, {name: [gid] for name in collections})
         if chapter is not None:
             from nuance_chapters import assign
             assign(db, gid, chapter)

@@ -37,6 +37,18 @@ class InterfaceLanguage(unittest.TestCase):
         self.addCleanup(settings.sync)
         return window
 
+    def test_nuance_row_buttons(self):
+        from PyQt5.QtWidgets import QPushButton
+        from nuance_editor import GroupEditor
+        french = {'Ajouter un terme', 'Retirer la ligne', 'Monter', 'Descendre'}
+        english = {'Add term', 'Remove row', 'Move up', 'Move down'}
+        for language, expected in [('en', english), ('fr', french)]:
+            configure(None, language)
+            editor = GroupEditor(None, Path(self.path))
+            self.addCleanup(editor.close)
+            labels = {button.text() for button in editor.findChildren(QPushButton)}
+            self.assertEqual(labels & (french | english), expected)
+
     def test_revision_label(self):
         from unittest.mock import patch
         with patch('practice.git_revision', return_value='abc1234  ·  2026-12-24 01:05:10 -0700'):

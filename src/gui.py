@@ -21,7 +21,8 @@ from PyQt5.QtWidgets import (
 )
 
 from questions import Questions, import_history
-from reference import Difficulties
+from reference import Difficulties, PageView
+import visual_catalog
 import difficulty_entries
 from nuance_view import Nuances
 from grammar_bridge import browser
@@ -163,6 +164,12 @@ class Dictionary(QMainWindow):
         self.ipa.setStyleSheet('color:#14675f;font-size:20px;padding-left:8px')
         self.ipa.setToolTip(ui('Prononciation · Alphabet phonétique international'))
         bar.addWidget(self.ipa, 1)
+        self.visual_button = QPushButton(ui('Visuel'))
+        self.visual_button.hide()
+        self.visual_menu = QMenu(self.visual_button)
+        self.visual_view = None
+        self.visual_button.clicked.connect(self.open_first_visual)
+        bar.addWidget(self.visual_button)
         self.listen = QPushButton(ui('Écouter'))
         self.stop = QPushButton(ui('Arrêter'))
         bar.addWidget(self.listen)
@@ -234,6 +241,7 @@ class Dictionary(QMainWindow):
         tools.addAction(ui('Diagrammeur'), self.show_diagram)
         tools.addAction(ui('Difficultés'), self.show_difficulties)
         tools.addAction('Collocations', lambda: self.present(self.robert))
+        tools.addAction(ui('Dictionnaire visuel'), lambda: self.open_visual(1))
         tools.addAction('Nuances', lambda: self.show_nuances())
         tools.addAction('Questions', self.show_questions)
         tools.addAction(ui('Sauvegarder…'), self.show_backup)
@@ -565,6 +573,8 @@ class Dictionary(QMainWindow):
         self.done = {r[0].casefold() for r in self.db.execute('SELECT word FROM entries')}
         self.known = {r[0].casefold(): r[0] for r in self.db.execute(
             'SELECT word FROM frequencies ORDER BY rank')}
+        self.visual_words = {visual_catalog.label(r[0]) for r in self.db.execute(
+            'SELECT DISTINCT mot FROM mots_visuels')}
         self.words = [(fold(w), w) for k, w in self.known.items()
                       if k not in self.done and k not in self.aliases]
         self.filter()
@@ -595,6 +605,10 @@ class Dictionary(QMainWindow):
             if not key or lid in matches:
                 suffix = f' · {query}' if query != lemma else ''
                 self.add(f'{lemma}  ·  {cat}{suffix}', lid)
+        if key:
+            for word in sorted(self.visual_words):
+                if fold(word).startswith(key) and word.casefold() not in self.aliases:
+                    self.add(word + '  ·  ' + ui('Visuel'), word)
         if key or not self.entries:
             candidates = [w for normalized, w in self.words if normalized.startswith(key)]
             candidates.sort(key=lambda w: fold(w) != key)
@@ -613,7 +627,7 @@ class Dictionary(QMainWindow):
         key = term.casefold()
         if key in self.aliases or key in self.known or key in self.done:
             self.follow(self.known.get(key, term))
-        elif self.nuances.panel(term):
+        elif visual_catalog.matches(self.db,term) or self.nuances.panel(term):
             self.follow(term)
         elif self.list.count():
             self.choose(self.list.item(0))
@@ -660,6 +674,34 @@ class Dictionary(QMainWindow):
         else:
             self.follow(target)
 
+    def update_visual(self, *terms):
+        self.visual_hits = visual_catalog.matches(self.db, *terms)
+        self.visual_button.setVisible(bool(self.visual_hits))
+        self.visual_menu.clear()
+        self.visual_button.setMenu(self.visual_menu if len(self.visual_hits)>1 else None)
+        for page, category, heading, word in self.visual_hits:
+            caption = category if category == heading else f'{category} · {heading} · {word}'
+            self.visual_menu.addAction(f'{caption} · p. {page}',
+                lambda checked=False, p=page, w=word: self.open_visual(p,w))
+
+    def open_first_visual(self):
+        if len(self.visual_hits)==1:
+            page, _, _, word = self.visual_hits[0]
+            self.open_visual(page,word)
+
+    def open_visual(self, page, word=''):
+        if self.visual_view is None:
+            self.visual_view = PageView()
+            self.visual_view.setParent(self, Qt.Window)
+            self.visual_view.setWindowTitle(ui('Dictionnaire visuel'))
+            self.visual_view.resize(1120,850)
+        try:
+            self.visual_view.open(visual_catalog.PDF, page, word)
+        except (OSError, ValueError, RuntimeError) as error:
+            QMessageBox.warning(self,ui('Dictionnaire visuel'),str(error))
+            return
+        self.present(self.visual_view)
+
     def follow(self, term):
         key = term.casefold()
         ids = sorted(self.aliases.get(key, ()))
@@ -672,6 +714,7 @@ class Dictionary(QMainWindow):
             return
         self.remember(term)
         self.title.setText(term)
+        self.update_visual(term)
         self.ipa.clear()
         self.table.setRowCount(0)
         self.table.hide()
@@ -691,6 +734,7 @@ class Dictionary(QMainWindow):
         _, lemma, cat, genre, query = self.entries[lid]
         self.lookup_term = term or lemma
         self.title.setText(lemma)
+        self.update_visual(lemma, self.lookup_term)
         self.ipa.setText('  ·  '.join(r[0] for r in self.db.execute(
             'SELECT api FROM prononciations WHERE lexeme_id=? ORDER BY id', (lid,))))
         self.offer.hide()

@@ -106,6 +106,36 @@ class MediaTests(unittest.TestCase):
             dialog.use.click()
             self.assertTrue(dialog.result())
 
+    def test_english_image_prompts(self):
+        from interface_language import configure
+        from nuance_view import Group
+        from nuance_editor import GroupEditor
+        self.addCleanup(configure, None)
+        configure(None, 'en')
+        group = Group(7, 'appétit', 'Une distinction', '', words=['faim'], english='A distinction')
+        prompt = group.image_prompt()
+        self.assertIn('French labels in order: appétit · faim', prompt)
+        self.assertIn('A distinction', prompt)
+        self.assertNotIn('Une distinction', prompt)
+        group.english = ''
+        self.assertIn('French source notes: Une distinction', group.image_prompt())
+        editor = GroupEditor(None, None)
+        self.addCleanup(editor.close)
+        editor.terms.setPlainText('appétit, faim')
+        editor.english.setPlainText('An English draft')
+        with patch('nuance_editor.GenerationDialog') as dialog:
+            dialog.return_value.exec_.return_value = False
+            editor.illustrate.click()
+            self.assertIn('Meaning and usage: An English draft', dialog.call_args.args[1])
+        card = SimpleNamespace(slot='picture', text=lambda field: 'appétit')
+        with patch('card_media.GenerationDialog') as dialog:
+            dialog.return_value.exec_.return_value = False
+            Attachment.generate(card)
+            self.assertIn('Answer: appétit', dialog.call_args.args[1])
+            configure(None, 'fr')
+            Attachment.generate(card)
+            self.assertIn('Réponse : appétit', dialog.call_args.args[1])
+
     def test_nuance_prompt_uses_contrasts(self):
         from nuance_view import Group
         group = Group(7, "appétit", "Une distinction", "Astra", words=["faim"],

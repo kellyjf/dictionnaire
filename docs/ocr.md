@@ -60,6 +60,15 @@ or another header to sort by that column. Click again to reverse the order.
 Select a row for the full example, speech and text selection. Click its PDF
 number to check the scan.
 
+Purple examples with a Luna credit are generated study material. The
+page link identifies the source construction. The printed sentence field
+remains unchanged. See [generating examples](reference.md#missing-robert-examples).
+
+Before splitting an entry, check the printed center dots, superscript
+position and register labels, and where italics begin and end. A colon can
+introduce an example. A lone preposition can complete the preceding verb.
+Check adjacent entries and the article heading before changing either.
+
 ## Read-only review of extra colons
 
 Run `python src/robert_review.py` with the original PDF, its cached TSV

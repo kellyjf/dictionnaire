@@ -166,11 +166,13 @@ class BookletDialog(QDialog):
         images = QHBoxLayout()
         images.addWidget(QLabel(ui('Qualité des images')))
         self.quality = QComboBox()
-        for key, label in [('subcompact', 'Ultra-compact · 576 px'), ('compact', 'Compact · 768 px'),
+        for key, label in [('smallest', 'Compression maximale · 432 px'),
+                           ('subcompact', 'Ultra-compact · 576 px'), ('compact', 'Compact · 768 px'),
                            ('standard', 'Standard · 1 024 px'), ('high', 'Haute qualité · 1 550 px')]:
             self.quality.addItem(ui(label), key)
         saved = parent.settings.value('nuances/pdfQuality', 'standard') if parent.settings is not None else 'standard'
-        self.quality.setCurrentIndex(self.quality.findData(saved if saved in ('subcompact', 'compact', 'high') else 'standard'))
+        index = self.quality.findData(saved)
+        self.quality.setCurrentIndex(index if index >= 0 else self.quality.findData('standard'))
         images.addWidget(self.quality, 1)
         layout.addLayout(images)
         self.hint = QLabel()

@@ -287,6 +287,116 @@ class NuanceTests(unittest.TestCase):
         linked.close()
         self.assertEqual(reopen().nuances.group.id, 1)
 
+    def test_new_group_collections_and_return_to_browser(self):
+        from nuance_editor import CollectionPicker
+        from study_collections import Organization, create
+        from PyQt5.QtCore import Qt, QTimer
+        db = sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        initialize_schema(db)
+        app = Dictionary(db)
+        self.addCleanup(app.close)
+        browser = app.nuances
+        browser.catalogue = Catalogue(self.path)
+        create(self.path, 'Voyage', 1)
+        app.show()
+        app.show_nuances(1)
+        app.title.setText('marcher')
+        self.app.processEvents()
+
+        def choose(picker):
+            picker.list.item(0).setCheckState(Qt.Checked)
+            picker.name.setText('Conversation')
+            picker.add_name()
+            picker.name.setText('conversation')
+            picker.add_name()
+            return True
+
+        def fill():
+            editor = QApplication.activeModalWidget()
+            editor.collections_button.click()
+            editor.table.item(0, 0).setText('marcher')
+            editor.table.item(1, 0).setText('courir')
+            editor.accept()
+
+        with patch.object(CollectionPicker, 'exec_', choose), patch.object(app, 'follow') as follow:
+            QTimer.singleShot(0, fill)
+            browser.edit_group(None)
+            self.app.processEvents()
+            follow.assert_not_called()
+        self.assertEqual(browser.group.title, 'marcher')
+        self.assertEqual(browser.organization.labels(browser.group.id), ['Conversation', 'Voyage'])
+        self.assertEqual(Organization.load(self.path).labels(1), ['Voyage'])
+        self.assertEqual(browser.tabs.currentIndex(), 0)
+        self.assertIs(browser.focusWidget(), browser.index)
+
+    def test_cancel_new_group_discards_collections(self):
+        from nuance_editor import GroupEditor, CollectionPicker
+        from study_collections import Organization
+        editor = GroupEditor(None, self.path)
+        self.addCleanup(editor.close)
+        def choose(picker):
+            picker.name.setText('Essentiel')
+            return True
+        with patch.object(CollectionPicker, 'exec_', choose):
+            editor.collections_button.click()
+        self.assertEqual(editor.collections, ['Essentiel'])
+        editor.reject()
+        self.assertFalse(Organization.load(self.path).names)
+
+    def test_prefill_respects_selected_chapter(self):
+        from nuance_editor import GroupEditor, DraftWorker
+        editor = GroupEditor(None, self.path)
+        self.addCleanup(editor.close)
+        editor.chapter.setCurrentIndex(3)
+        editor.job = DraftWorker(['voir', 'regarder'])
+        editor.job.result = ([('voir', '', ''), ('regarder', '', '')], 'Résumé', '', 7, None)
+        editor.complete()
+        self.assertEqual(editor.chapter.currentIndex(), 3)
+
+    def test_generate_draft_image_then_save(self):
+        from nuance_editor import GroupEditor
+        from PyQt5.QtGui import QImage
+        db = sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        initialize_schema(db)
+        app = Dictionary(db)
+        self.addCleanup(app.close)
+        browser = app.nuances
+        browser.catalogue = Catalogue(self.path)
+        browser.refresh(1)
+        editor = GroupEditor(browser, self.path)
+        image = QImage(20, 10, QImage.Format_RGB32)
+        image.fill(0xff226655)
+        sample = self.path.with_name('sample.png')
+        image.save(str(sample))
+        with patch('nuance_editor.GenerationDialog') as generate, patch('nuance_view.PICTURES', self.path.parent):
+            editor.illustrate.click()
+            generate.assert_not_called()
+            editor.terms.setPlainText('marcher, courir')
+            dialog = generate.return_value
+            dialog.exec_.return_value = True
+            dialog.file = ('sample.png', sample.read_bytes())
+            editor.illustrate.click()
+            self.assertEqual([r[0] for r in editor.rows()], ['marcher', 'courir'])
+            self.assertIsNotNone(editor.pending_image)
+            editor.discard_image.click()
+            self.assertIsNone(editor.pending_image)
+            editor.table.item(0, 1).setText('À pied')
+            editor.summary.setPlainText('La vitesse')
+            editor.illustrate.click()
+            self.assertIn('À pied', generate.call_args.args[1])
+            self.assertIn('La vitesse', generate.call_args.args[1])
+            dialog.exec_.return_value = False
+            editor.illustrate.click()
+            self.assertIsNotNone(editor.pending_image)
+            self.assertFalse(self.path.with_name('4.png').exists())
+            editor.accept()
+            with patch('nuance_editor.GroupEditor', return_value=editor), patch.object(editor, 'exec_', return_value=1):
+                browser.edit_group(None)
+            self.assertEqual(browser.group.title, 'marcher')
+            self.assertEqual(QImage(str(browser.group.picture)), image)
+
     def test_prefill_new_group(self):
         import json
         from PyQt5.QtCore import QEventLoop, QTimer
@@ -295,7 +405,7 @@ class NuanceTests(unittest.TestCase):
         dialog = GroupEditor(None, self.path)
         self.addCleanup(dialog.close)
         terms = ['regarder', 'observer', 'jeter un coup d’œil']
-        data = dict(resume='Choisir selon la durée.', resume_en='Choose by duration.', lignes=[
+        data = dict(chapitre=7, resume='Choisir selon la durée.', resume_en='Choose by duration.', lignes=[
             dict(mot=word, nuance='Sens ' + word, exemple='Exemple ' + word) for word in terms])
         with patch('nuances.api_key', return_value='offline'), patch('openai.OpenAI') as client:
             create = client.return_value.__enter__.return_value.responses.create
@@ -316,6 +426,8 @@ class NuanceTests(unittest.TestCase):
             self.assertEqual(json.loads(create.call_args.kwargs['input']), terms)
             self.assertFalse(create.call_args.kwargs['store'])
             self.assertEqual([row[0] for row in dialog.rows()], terms)
+            self.assertIn('Perception et apparence', create.call_args.kwargs['instructions'])
+            self.assertEqual(dialog.chapter.currentIndex(), 7)
             self.assertEqual(dialog.summary.toPlainText(), data['resume'])
             self.assertEqual(dialog.english.toPlainText(), data['resume_en'])
             self.assertEqual(self.db.execute('SELECT count(*) FROM groupes').fetchone()[0], 3)
@@ -420,6 +532,29 @@ class NuanceTests(unittest.TestCase):
         self.assertEqual(second.nuances.index.currentItem().text(0), 'arrêt')
         second.show_nuances(1)
         self.assertEqual(second.nuances.group.id, 1)
+
+    def test_suggestion_rows_follow_wrapped_text(self):
+        from nuance_editor import MemberPicker
+        from PyQt5.QtWidgets import QLabel, QScrollArea
+        reason = 'Ce terme exprime une attention soutenue et une observation minutieuse. '
+        picker = MemberPicker(None, [(str(i), reason * (i + 1)) for i in range(6)])
+        self.addCleanup(picker.close)
+        picker.show()
+        scroll = picker.findChild(QScrollArea)
+        labels = scroll.widget().findChildren(QLabel)
+        self.assertEqual(len(labels), 6)
+        heights = []
+        for width in (450, 900, 450):
+            picker.resize(width, 270)
+            self.app.processEvents()
+            self.app.processEvents()
+            for label in labels:
+                self.assertGreaterEqual(label.height(), label.heightForWidth(label.width()))
+            heights.append(labels[-1].height())
+        self.assertGreater(heights[0], heights[1])
+        self.assertEqual(heights[0], heights[2])
+        self.assertGreater(scroll.verticalScrollBar().maximum(), 0)
+        self.assertEqual(scroll.horizontalScrollBar().maximum(), 0)
 
     def test_suggestions_single_seed_and_checkbox_pick(self):
         import json
@@ -582,8 +717,6 @@ class NuanceTests(unittest.TestCase):
             self.assertFalse(cat.groups[other].picture.exists())
 
     def test_tags_and_export_scope(self):
-        from PyQt5.QtCore import Qt
-        from PyQt5.QtTest import QTest
         from booklet_dialog import BookletDialog, selection
         import study_collections as study
         db = sqlite3.connect(':memory:')
@@ -674,7 +807,6 @@ class NuanceTests(unittest.TestCase):
             picker.name.setText(tag)
             picker.add.click()
         self.assertEqual(picker.tags.count(), 2)
-        from PyQt5.QtTest import QTest
         picker.show()
         self.app.processEvents()
         rect = picker.tags.visualItemRect(picker.tags.item(0))

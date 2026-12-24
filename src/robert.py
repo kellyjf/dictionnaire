@@ -12,6 +12,17 @@ from PyQt5.QtWidgets import (QComboBox, QHBoxLayout, QLabel, QLineEdit,
     QAbstractItemView, QHeaderView)
 
 
+def luna_examples(db, article):
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE name='exemples_robert_luna'").fetchone():
+        return {}
+    return dict(db.execute("""SELECT c.id,l.exemple FROM collocations_robert c
+        JOIN articles_robert a ON a.id=c.article_id
+        JOIN exemples_robert_luna l ON l.id=c.id AND l.lemme=a.lemme
+          AND l.entete=coalesce(a.entete,'') AND l.construction=c.construction
+          AND l.expression=c.expression AND l.page_pdf=c.page_pdf
+        WHERE c.article_id=? AND trim(coalesce(c.exemple,''))='' AND l.exemple<>''""", (article,)))
+
+
 def matches(db, query):
     """Return article ids for a literal sequence of tokens in partner text."""
     if not any(ch.isalnum() for ch in query):
@@ -205,10 +216,14 @@ class Combinations(QWidget):
         self.article = article
         self.source = f'Le Robert · {name} · PDF {page}'
         self.heading = f'{escape(name)} {escape(gloss)}'
+        self.generated = luna_examples(self.db, article)
         self.rows = self.db.execute("""
             SELECT c.expression,f.frequency,c.construction,c.exemple,c.page_pdf,c.id
             FROM collocations_robert c LEFT JOIN frequencies f ON f.word=c.expression
             WHERE c.article_id=? ORDER BY c.id""", (article,)).fetchall()
+        if self.generated:
+            self.rows = [(word, freq, pattern, self.generated.get(rid, example), page, rid)
+                         for word, freq, pattern, example, page, rid in self.rows]
         self.fill()
 
     def sort_by(self, col):
@@ -246,6 +261,9 @@ class Combinations(QWidget):
                     font = cell.font()
                     font.setUnderline(True)
                     cell.setFont(font)
+                if j == 3 and rid in self.generated:
+                    cell.setForeground(QColor('#635490'))
+                    cell.setToolTip('GPT-6 Luna · ' + label)
                 if match and j == 0:
                     cell.setBackground(QColor('#ffebac'))
                 self.table.setItem(i, j, cell)
@@ -262,11 +280,12 @@ class Combinations(QWidget):
         row = self.table.currentRow()
         if not 0 <= row < len(self.rows):
             return
-        word, _, pattern, example, page, _ = self.rows[row]
+        word, _, pattern, example, page, rid = self.rows[row]
+        credit = '<small>GPT-6 Luna · </small>' if rid in self.generated else ''
         self.source = f'Le Robert · {self.items.item(self.items.currentRow(), 0).data(Qt.UserRole)[1]} · PDF {page}'
         self.text.setHtml(f'<b>{self.heading}</b> · <a href="{page}">PDF {page}</a>'
                           f'<p>{escape(pattern)} · <b>{escape(word)}</b></p>'
-                          + (f'<p>{escape(example)}</p>' if example else ''))
+                          + (f'<p>{credit}{escape(example)}</p>' if example else ''))
 
     def click_cell(self, row, col):
         if col == 0:
