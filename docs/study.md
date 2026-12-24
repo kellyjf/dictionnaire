@@ -66,9 +66,11 @@ terminées, la répartition des intervalles et la réussite en révision.
 
 ## Données locales
 
-Le fichier personnel `data/apprentissage.db` contient les cartes, leurs liens,
-les notes de révision et les paramètres. Le fichier `sources/grammar.db` est
-facultatif et ouvert en lecture seule. Les textes sont enregistrés dans les
+Après regroupement, `data/dictionnaire.db` contient les cartes, les liens,
+les médias, les révisions, les questions et les paramètres. Les anciennes
+installations utilisent encore `data/apprentissage.db` pour ces données.
+
+Les textes sont enregistrés dans les
 cartes et restent disponibles en l’absence de la source. Les liens reposent
 sur les identifiants locaux. Si vous remplacez une source par une autre édition
 ou reconstruisez une base, vérifiez les liens. Fermez l’application avant de
@@ -80,7 +82,7 @@ Dans **Mes cartes**, créez ou modifiez une carte. Choisissez une image pour
 la question et, si vous le souhaitez, un enregistrement pour chaque face.
 Une image ou un son peut remplacer le texte de la question. Un son peut aussi
 remplacer le texte de la réponse. **Retirer** prend effet à l’enregistrement.
-Les fichiers sont copiés dans `data/apprentissage.db`.
+Les fichiers sont enregistrés dans la base avec la carte.
 
 **P** joue l’enregistrement de la face visible ou lit le texte avec la voix
 choisie. **Paramètres** permet d’activer séparément la lecture automatique
@@ -132,3 +134,11 @@ pour créer une carte à trous. Le lien source permet de revoir le groupe.
 Dans **Phonétique**, écoutez les deux mots en mode A/B. Une seconde
 les sépare. Pour travailler la distinction à l’oreille, essayez le quiz
 puis créez une carte d’écoute pour les sons que vous confondez.
+
+### Personnaliser une illustration
+
+Dans **Indice visuel avec OpenAI**, choisissez un modèle ou saisissez son
+identifiant. Modifiez la consigne et précisez le décor, le style ou les
+détails à éviter. **Générer** et **Régénérer** lancent chacun une requête
+payante. Examinez l’aperçu, puis choisissez **Utiliser cette image** et
+enregistrez la carte. Annuler conserve l’image précédente.

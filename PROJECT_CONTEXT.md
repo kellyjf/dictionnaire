@@ -15,10 +15,10 @@ of *penser à*. Keep the French interface and direct links between these tools.
 
 ## Operating constraints
 
-- At the last handoff the user had a loader running on another machine and
-  requested read-only database access. Keep this constraint until lifted.
-  Use SQLite URI `mode=ro` and temporary or in-memory test databases. Normal
-  GUI startup initializes schemas. A zero-dollar load can also write data.
+- The loader finished and the user authorized Mac database writes on
+  2026-12-23. The Mac now uses a single private library. See
+  [migration and recovery](docs/library.md). Keep tests isolated.
+
 - Mac and Ubuntu host `denver` use `~/src/dictionnaire` and independent
   Python environments. Denver is preferred for long loads under tmux.
   Check which machine has the current data before transferring anything.
@@ -37,10 +37,10 @@ of *penser à*. Keep the French interface and direct links between these tools.
 | --- | --- |
 | `src/load.py`, `src/lexeme.py`, `data/dictionnaire.db` | FLDB provides book and film frequency seeds. Automatic runs favor missing nouns, verbs, adjectives and adverbs, reward collocations and avoid conjugated verb readings. Explicit words retain all readings. A coordinator writes structured results and commits each successful lookup. See [loader](docs/loader.md). |
 | `src/gui.py`, `src/sense_view.py` | PyQt5 dictionary with linked senses, examples, IPA, pronunciation and optional loading of missing words. Reference windows share the dictionary’s lifetime. |
-| `src/grammar/` | Four-book browser, concept hierarchies, full-text search, French spaCy mappings, OCR, book outlines, SQL schemas, builders and optional local web UI. The reader prefers `data/grammar.db` and accepts the existing `sources/grammar.db`. PDF lookup prefers `exports/` then `sources/`. |
+| `src/grammar/` | Four-book browser, concept hierarchies, full-text search, French spaCy mappings, OCR, book outlines, SQL schemas, builders and optional local web UI. The reader prefers the consolidated library, then `data/grammar.db` and `sources/grammar.db`. PDF lookup prefers `exports/` then `sources/`. |
 | `src/grammar_bridge.py`, `src/parse_sentence.py`, `src/questions.py` | The independent diagrammer runs the parser in a subprocess with the current interpreter. Only an explicit question invokes OpenAI. Question history supports follow-ups, grammar links and flashcards. |
 | `src/reference.py`, `src/pdf_zoom.py` | Larousse and Hanse difficulties, Le Robert and shared PDF navigation. Keep printed page numbers distinct from PDF positions. |
-| `src/study.py`, `src/cards.py`, `data/apprentissage.db` | Personal cards, reviews, questions, media and settings are separate so vocabulary refreshes preserve them. Cards can target dialogues, cloze passages, examples and constructions. Default batches of ten require four consecutive successes. Reviews start at 20 hours and change by 25% within 20–2000 hours. All are configurable. See [study](docs/study.md). |
+| `src/study.py`, `src/cards.py` | Cards, reviews, questions, media and settings share the library. Cards can target dialogues, cloze passages, examples and constructions. Default batches of ten require four consecutive successes. Reviews start at 20 hours and change by 25% within 20–2000 hours. All are configurable. See [study](docs/study.md). |
 
 Keep source and tests under `src/`, documentation in `docs/`, databases in
 `data/`, private inputs in `sources/` and output in `exports/`. Keep
@@ -72,13 +72,38 @@ Keep source and tests under `src/`, documentation in `docs/`, databases in
 
 ## Nuances handoff
 
-The Mac’s private `data/nuances.db` contains 502 Astra group explanations
-and 1,340 term comparisons including headings. Preserve the database for
-stable card links and to avoid paying again. See [reference](docs/reference.md)
-for the index and generation workflow and [Ubuntu](docs/ubuntu.md) for
-selective transfer. Git updates code only. Copy the completed database,
-PDF, index and optional assets separately without replacing the live
-dictionary on Denver. No dictionary rebuild is required.
+The Mac library contains 502 Astra group explanations and 1,340 comparisons.
+Preserve the group IDs and paid results. See [reference](docs/reference.md).
+
+On 2026-12-23 the user requested a single portable file. Merged the study,
+Nuances, Difficultés and grammar databases, etymologies and 15 viewer files
+into the Mac dictionary. Denver remained unchanged. Its 25,266 lookups
+were all present on the Mac. Verified a clean GUI restore, PDF rendering,
+FTS, integrity, foreign keys and a private-data-free lexical export.
+Avoid replacing the library with a loader snapshot.
+
+## December 23 follow-up
+
+The Mac OCR repair split 1,219 merged rows and added 2,008 searchable
+partners. Review the remaining 731 cases in `exports/robert-review.html`.
+See [OCR notes](docs/ocr.md) for the audit and backup procedure.
+
+Ten Nuances illustrations were generated with the built-in image tool,
+then embedded in the Mac library. No project API cost was measured.
+Nuances and flashcards now share model selection, guidance and preview
+for paid image requests. Offline tests mock the API. Restart the app to
+pick up the new controls.
+
+Nuances now supports local group creation and editing. The first term
+names the group. The editor preserves group IDs and original PDF links.
+The index importer and Astra loader skip personal edits. The shared image
+dialog offers explicit size and quality.
+
+On 2026-12-23 the user chose to test individual illustrations before
+considering a bulk run. No batch is scheduled or authorized. If requested
+later, offer a choice to skip existing images or overwrite them. Default
+to skipping so manually chosen pictures survive. Confirm a new budget
+before starting a paid run.
 
 ## Restart and verification
 
@@ -96,7 +121,7 @@ QT_QPA_PLATFORM=offscreen GRAMMAIRE_CONFIG_DIR=$(mktemp -d) PYTHONPATH=src \
   .venv/bin/python -m unittest discover -s src/tests
 ```
 
-On 2026-12-23 all 56 offline tests passed locally. Read-only SQLite
+On 2026-12-23 all 64 offline tests passed locally. Read-only SQLite
 integrity and foreign key checks passed for Nuances. All 1,340 examples
 were distinct across 502 groups. Denver’s earlier 43-test run predates
 these changes. Both machines previously rendered all four grammar books

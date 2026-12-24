@@ -73,3 +73,42 @@ class MediaTests(unittest.TestCase):
             speak.assert_called_with("J’y pense.")
         editor.commit()
         self.assertEqual(app.study.media(editor.cid)["picture"][1], data)
+
+    def test_custom_model_and_preview_survive_failed_retry(self):
+        from media_generation import GenerationDialog, Generate
+        from PyQt5.QtCore import QBuffer, QIODevice
+        dialog = GenerationDialog(None, "Une scène", True)
+        self.addCleanup(dialog.close)
+        dialog.model.setEditText("modele-test")
+        dialog.guidance.setPlainText("Au bord de la mer")
+        buf = QBuffer()
+        buf.open(QIODevice.WriteOnly)
+        im = QImage(12, 12, QImage.Format_RGB32)
+        im.fill(0)
+        im.save(buf, "PNG")
+        file = ("test.png", bytes(buf.data()))
+        with patch.object(Generate, "start"), patch("media_generation.picture", return_value=file) as api:
+            dialog.generate()
+            dialog.job.run()
+            dialog.complete()
+            api.assert_called_once_with("Une scène\n\nAu bord de la mer", "modele-test")
+            self.assertFalse(dialog.result())
+            self.assertTrue(dialog.use.isEnabled())
+            dialog.dimensions.setCurrentText("1536x768")
+            dialog.quality.setCurrentText("high")
+            api.side_effect = RuntimeError()
+            dialog.generate()
+            dialog.job.run()
+            dialog.complete()
+            self.assertEqual(api.call_args.kwargs, dict(size="1536x768", quality="high"))
+            self.assertEqual(dialog.file, file)
+            dialog.use.click()
+            self.assertTrue(dialog.result())
+
+    def test_nuance_prompt_uses_contrasts(self):
+        from nuance_view import Group
+        group = Group(7, "appétit", "Une distinction", "Astra", words=["faim"],
+                      contrasts={"faim": ("Besoin physique", "J’ai faim.")})
+        prompt = group.image_prompt()
+        self.assertIn("appétit", prompt)
+        self.assertIn("faim — Besoin physique — J’ai faim.", prompt)

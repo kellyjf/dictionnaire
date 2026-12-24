@@ -45,3 +45,35 @@ class RobertReviewTests(unittest.TestCase):
         with patch("robert_review.slant", side_effect=[-0.6, 0.3, 0.4, 0.3]):
             parts, _ = propose("voir", "ici agir : elle", (text, {}, spans), image)
             self.assertEqual(parts, [])
+
+    def test_strict_rejects_italic_partner_or_etc(self):
+        from robert_review import confident
+        parts = [('offrir',''), ('proposer','il propose')]
+        offsets = [(0,6),(7,25)]
+        words = [(0,5,-0.4),(7,14,-0.6),(16,17,0.2),(18,24,0.2)]
+        self.assertTrue(confident(parts, offsets, words))
+        self.assertFalse(confident([parts[0], ('etc','')], offsets, words))
+        words[1] = (7,14,0.3)
+        self.assertFalse(confident(parts, offsets, words))
+
+    def test_apply_preserves_ids_and_rolls_back_stale_changes(self):
+        import sqlite3
+        from storage import initialize_schema
+        from repair_robert import apply
+        db = sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        initialize_schema(db)
+        with db:
+            db.execute("INSERT INTO pages_robert VALUES (16,'texte','test')")
+            db.execute("INSERT INTO articles_robert VALUES (1,'accord','accord nom masc.',16)")
+            db.execute("""INSERT INTO collocations_robert VALUES
+                (42,1,16,'VERBE + accord','obtenir','signer : il signe',90)""")
+        row = (42,16,'accord','dot','obtenir','signer : il signe',
+               [('obtenir',''), ('signer','il signe')], '')
+        with self.assertRaises(ValueError):
+            apply(db, [row, row])
+        self.assertEqual(db.execute('SELECT exemple FROM collocations_robert').fetchone()[0], row[5])
+        apply(db,[row])
+        self.assertEqual(db.execute('SELECT id,article_id,expression,exemple FROM collocations_robert ORDER BY id').fetchall(),
+                         [(42,1,'obtenir',None),(43,1,'signer','il signe')])
+        self.assertEqual(db.execute("SELECT rowid FROM recherche_robert WHERE recherche_robert MATCH 'signer'").fetchone(), (43,))

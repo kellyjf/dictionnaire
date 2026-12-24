@@ -5,7 +5,8 @@ Run `python src/gui.py`. Closing the dictionary also closes its reference window
 ## Grammaire
 
 The book browser and diagrammer ship in `src/grammar/`. The application
-opens `data/grammar.db` read-only, falling back to `sources/grammar.db`.
+reads grammar from the [consolidated library](library.md). Split installations
+use `data/grammar.db` or `sources/grammar.db`.
 For each of `pbu.pdf`, `precis.pdf`, `etudiant.pdf` and `enseignant.pdf`,
 it checks `exports/`, then `sources/`, then the original book filename.
 Keep the PDF editions matched to the database.
@@ -57,13 +58,12 @@ order (PDF page, word, group). A word can occur under several headings.
 Parenthetical forms keep their original wording. Browser searches ignore
 accents, while dictionary matches preserve them.
 
-The private SQLite file `data/nuances.db` contains `groupes`, membership
+The library (formerly `data/nuances.db`) contains `groupes`, membership
 and PDF positions in `mots`, one current French explanation per group in
 `explications`, per-term distinctions and examples in `contrastes`,
 and API records in `appels`. These include the returned model,
 input groups, raw response, token usage and cost estimate. The dictionary
-opens the database read-only. Copy these three files to a new machine
-or use the full private transfer. Git excludes the scans, index and database.
+opens the database read-only. Use a full private transfer to move the library. Git excludes the scans, index and database.
 
 Use **Créer une carte** for a whole comparison or select text and right-click
 for a cloze card. The source link on the card opens the group again.
@@ -105,7 +105,7 @@ the tree. **Page entière** resets zoom. The text tab allows selection for cards
 
 The edition-specific index uses the page layout and OCR. Install the
 top-level requirements and the Tesseract CLI with French data for Larousse.
-OCR can misread headings and paragraph numbers. The local index is `data/difficultes.db`. Scans need French Tesseract data
+OCR can misread headings and paragraph numbers. The library includes the index formerly stored in `data/difficultes.db`. Scans need French Tesseract data
 in `data/tessdata/` or a system installation. To export searchable copies
 with the Tesseract CLI, run
 
@@ -162,3 +162,35 @@ python -m grammar.build_unified_db
 
 OCR records go to `data/grammar-work/ocr/`, book databases to `data/books/`,
 searchable PDFs to `exports/` and the unified database to `data/grammar.db`.
+
+## Creating and editing Nuances groups
+
+Use **Nouveau groupe…** to start a comparison or **Modifier…** to edit any
+group. Double-click a cell to edit the term, distinction or example.
+Add at least two distinct terms for a new group. The first term is the
+unique group title. Use **Monter** or **Descendre** to reorder the terms.
+**À retenir** holds the optional summary. **Enregistrer** saves locally
+without contacting OpenAI. **Annuler** discards the draft.
+
+Personal edits are protected from index reimports and automatic Astra
+updates. The original PDF links remain available on edited source groups.
+Existing illustrations and linked flashcards keep the same group ID.
+Their contents remain unchanged, so review them after changing terms.
+
+## Illustrating a Nuances group
+
+Choose **Image… → Illustrer avec OpenAI…** or **Régénérer avec OpenAI…**.
+The editable prompt includes the terms, distinctions and examples. Pick or
+type a model for this request and optionally add scene or style guidance.
+Each generation is a paid API request. Check the preview, especially the
+French captions, then choose **Utiliser cette image** and confirm any
+replacement. **Image… → Fichier…** still accepts local pictures.
+
+The ten pilot groups include *absorber*, *accompagner*, *affairé*,
+*allonger*, *alluvions*, *angoisse*, *anonymat*, *appétit*, *arôme*
+and *ascension*. Use **Tous les mots** to find a group by either term.
+
+Choose **Format** and **Qualité** to specify the output. For a two-term
+comparison, try `1536x768` and `high` with `gpt-image-2.5-flare`.
+The default `auto` leaves the choice to the model. Price varies with the
+model, settings and prompt. The dialog also offers these controls for cards.

@@ -71,9 +71,9 @@ Press Escape to stop playback. Use Command-F to focus search.
   Homophones have playback only. Rhyme matching starts at the last vowel.
   Groups show up to 40 spellings each. **Actualiser** refreshes the index.
 - **Famille** uses a private local export of Wiktionnaire material from FLDB.
-  Run `python src/families.py` once, optionally with `--source /path/to/successor.db`,
-  or copy `exports/etymologies.json` from the other machine. The full private
-  transfer includes this file. The tab appears for matching records or incoming
+  The consolidated library includes the records in `etymologies`. On a
+  split installation run `python src/families.py` once or copy the private
+  `exports/etymologies.json` from the other machine. The tab appears for matching records or incoming
   references. It shows up to 50 links. Shared references suggest possible
   relatives and require verification. The first local gloss may reflect another
   sense. Source links open Wiktionnaire in your browser.
@@ -114,8 +114,10 @@ select your target and choose **Masquer la sélection**.
 The editor accepts a clue picture and a recording for each side.
 Press **P** to hear the visible side. Set autoplay for each side in **Paramètres**.
 
-The application opens `data/grammar.db` or `sources/grammar.db` read-only when present. Cards, media, questions,
-reviews and settings live in `data/apprentissage.db`. Back up this file
-when the app is closed. No API calls are required to study.
+The consolidated library keeps dictionary entries, books, grammar, study
+history, images and questions in **`data/dictionnaire.db`**. Back up the
+whole file with the app and writers closed. See [library migration and
+recovery](docs/library.md) before transferring data. Older split installations
+continue to work. No API calls are required to study.
 
 [Creating cards, grammar links and review settings](docs/study.md)

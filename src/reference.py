@@ -33,10 +33,11 @@ from pdf_zoom import PdfZoom
 import difficulty_index as layout_index
 import difficulty_entries
 import re
+from library_db import component, consolidated, store_file
 
 ROOT = Path(__file__).resolve().parents[1]
 BOOKS = ROOT / "sources/difficultes"
-INDEX = ROOT / "data/difficultes.db"
+INDEX = component("difficultes.db")
 
 
 class PageView(QWidget):
@@ -162,10 +163,11 @@ class PageView(QWidget):
 def index_book(path, destination):
     """Run in a separate process so large scans never block Qt."""
     with pdf.open(path) as doc, closing(sqlite3.connect(destination)) as db, db:
+        pages = difficulty_entries.page_table(db)
         db.execute(
-            "CREATE TABLE IF NOT EXISTS pages(book TEXT, page INTEGER, body TEXT, PRIMARY KEY(book,page))"
+            f"CREATE TABLE IF NOT EXISTS {pages}(book TEXT, page INTEGER, body TEXT, PRIMARY KEY(book,page))"
         )
-        db.execute("DELETE FROM pages WHERE book=?", (path.name,))
+        rows = []
         model = ROOT / "data/tessdata"
         for n, p in enumerate(doc, 1):
             text = p.get_text(sort=True)
@@ -173,9 +175,14 @@ def index_book(path, destination):
                 kwargs = dict(tessdata=str(model)) if (model / "fra.traineddata").exists() else {}
                 tp = p.get_textpage_ocr(language="fra", dpi=300, full=True, **kwargs)
                 text = p.get_text(textpage=tp, sort=True)
-            db.execute("INSERT INTO pages VALUES (?,?,?)", (path.name, n, text))
+            rows.append((path.name, n, text))
             if n % 10 == 0:
                 print(n, flush=True)
+        # Finish OCR before taking the shared library's write lock.
+        if consolidated(destination):
+            store_file(db, path)
+        db.execute(f"DELETE FROM {pages} WHERE book=?", (path.name,))
+        db.executemany(f"INSERT INTO {pages} VALUES (?,?,?)", rows)
         db.execute("CREATE TABLE IF NOT EXISTS books(name TEXT PRIMARY KEY, stamp INTEGER)")
         db.execute("INSERT OR REPLACE INTO books VALUES (?,?)", (path.name, path.stat().st_mtime_ns))
 
@@ -301,7 +308,7 @@ class Difficulties(QWidget):
                 db.execute("SELECT book,stamp FROM layouts WHERE version=?", (layout_index.VERSION,))
             )
         if indexed_only:
-            indexed = {row[0] for row in db.execute('SELECT DISTINCT book FROM pages')}
+            indexed = {row[0] for row in db.execute(f'SELECT DISTINCT book FROM {difficulty_entries.page_table(db)}')}
         self.scope.blockSignals(True)
         self.scope.clear()
         self.scope.addItem("Tous les ouvrages", None)
@@ -339,7 +346,7 @@ class Difficulties(QWidget):
 
     def read_pages(self, db, path):
         for page, text in db.execute(
-            "SELECT page,body FROM pages WHERE book=? ORDER BY page", (path.name,)
+            f"SELECT page,body FROM {difficulty_entries.page_table(db)} WHERE book=? ORDER BY page", (path.name,)
         ):
             body = " ".join(text.split())
             self.pages[path, page] = (text, self.app.fold(body), body)

@@ -844,9 +844,12 @@ if __name__ == '__main__':
     if not DB.exists():
         QMessageBox.warning(None, 'Dictionnaire', 'Initialisez la base avec python src/load.py --budget 0')
         sys.exit(1)
+    from library_db import consolidated, restore_files, component
+    if consolidated():
+        restore_files()
     db = sqlite3.connect(DB)
     initialize_schema(db)
-    window = Dictionary(db, ROOT / 'data/apprentissage.db', Path(reference_db()))
+    window = Dictionary(db, component('apprentissage.db'), Path(reference_db()))
     window.show()
     result = app.exec_()
     db.close()

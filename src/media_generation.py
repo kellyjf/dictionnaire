@@ -7,8 +7,8 @@ import os
 import wave
 
 from openai import AsyncOpenAI, OpenAI
-from PyQt5.QtCore import QThread
-from PyQt5.QtGui import QImage
+from PyQt5.QtCore import QThread, Qt
+from PyQt5.QtGui import QImage, QPixmap
 from PyQt5.QtWidgets import (
     QComboBox,
     QDialog,
@@ -23,9 +23,9 @@ IMAGE_MODEL = os.getenv("OPENAI_IMAGE_MODEL", "gpt-image-2.5-flare")
 VOICE_MODEL = os.getenv("OPENAI_TTS_MODEL", "gpt-realtime-2.1-mini")
 
 
-def picture(prompt):
+def picture(prompt, model=IMAGE_MODEL, **options):
     with OpenAI(max_retries=0, timeout=150) as client:
-        response = client.images.generate(model=IMAGE_MODEL, prompt=prompt, n=1, output_format="png")
+        response = client.images.generate(model=model, prompt=prompt, n=1, output_format="png", **options)
     data = base64.b64decode(response.data[0].b64_json, validate=True)
     if QImage.fromData(data).isNull():
         raise ValueError("Image illisible")
@@ -69,9 +69,10 @@ async def speech(text, voice):
 
 
 class Generate(QThread):
-    def __init__(self, text, voice):
+    def __init__(self, text, voice, model=IMAGE_MODEL, **options):
         super().__init__()
-        self.text, self.voice = text, voice
+        self.options = options
+        self.text, self.voice, self.model = text, voice, model
         self.file = self.error = None
 
     def run(self):
@@ -79,7 +80,7 @@ class Generate(QThread):
             if self.voice:
                 self.file = asyncio.run(asyncio.wait_for(speech(self.text, self.voice), 90))
             else:
-                self.file = picture(self.text)
+                self.file = picture(self.text, self.model, **self.options)
         except Exception as exc:
             self.error = (
                 f"Échec · {type(exc).__name__}. Vérifiez OPENAI_API_KEY, le modèle et la connexion."
@@ -91,12 +92,42 @@ class GenerationDialog(QDialog):
         super().__init__(parent)
         self.job = None
         self.setWindowTitle("Indice visuel" if image else "Synthèse vocale")
-        self.resize(530, 320)
+        self.resize(*((680, 590) if image else (530, 320)))
         layout = QVBoxLayout(self)
-        model = IMAGE_MODEL if image else VOICE_MODEL
-        layout.addWidget(QLabel(f"OpenAI · {model}"))
+        self.file = None
+        self.image = image
+        self.dimensions = QComboBox()
+        self.quality = QComboBox()
+        self.model = QComboBox()
+        self.guidance = QPlainTextEdit()
+        self.preview = QLabel()
+        self.use = QPushButton("Utiliser cette image")
+        if image:
+            line = QHBoxLayout()
+            line.addWidget(QLabel("Modèle OpenAI"))
+            self.model.setEditable(True)
+            self.model.addItems(list(dict.fromkeys([IMAGE_MODEL, "gpt-image-2"])))
+            self.model.setInsertPolicy(QComboBox.NoInsert)
+            line.addWidget(self.model, 1)
+            line.addWidget(QLabel("Format"))
+            self.dimensions.addItems(["auto", "1536x768", "1536x1024", "1024x1024"])
+            line.addWidget(self.dimensions)
+            line.addWidget(QLabel("Qualité"))
+            self.quality.addItems(["auto", "low", "medium", "high"])
+            line.addWidget(self.quality)
+            layout.addLayout(line)
+            layout.addWidget(QLabel("Consigne modifiable"))
+        else:
+            layout.addWidget(QLabel(f"OpenAI · {VOICE_MODEL}"))
         self.text = QPlainTextEdit(prompt)
         layout.addWidget(self.text)
+        if image:
+            self.guidance.setPlaceholderText("Précisions facultatives · lieu, personnages, style, détails à éviter…")
+            self.guidance.setMaximumHeight(76)
+            layout.addWidget(self.guidance)
+            self.preview.setAlignment(Qt.AlignCenter)
+            self.preview.hide()
+            layout.addWidget(self.preview)
         self.voice = QComboBox()
         if not image:
             self.voice.addItems(["marin", "coral", "shimmer", "sage", "cedar", "alloy"])
@@ -113,6 +144,11 @@ class GenerationDialog(QDialog):
         self.send.clicked.connect(self.generate)
         bar.addWidget(self.cancel)
         bar.addWidget(self.send)
+        if image:
+            self.use.setAutoDefault(False)
+            self.use.clicked.connect(self.accept)
+            self.use.setEnabled(False)
+            bar.addWidget(self.use)
 
     def reject(self):
         if not self.job or not self.job.isRunning():
@@ -123,17 +159,39 @@ class GenerationDialog(QDialog):
         if not text:
             self.status.setText("Saisissez un texte.")
             return
-        for control in (self.text, self.send, self.cancel, self.voice):
-            control.setEnabled(False)
+        model = self.model.currentText().strip()
+        if self.image:
+            if not model:
+                self.status.setText("Choisissez ou saisissez un modèle.")
+                return
+            guidance = self.guidance.toPlainText().strip()
+            if guidance:
+                text += "\n\n" + guidance
+        self.busy(True)
         self.status.setText("Génération en cours…")
-        self.job = Generate(text, self.voice.currentText())
+        options = {k: widget.currentText() for k,widget in
+                   (("size", self.dimensions), ("quality", self.quality)) if widget.currentText() != "auto"}
+        self.job = Generate(text, self.voice.currentText(), model, **options)
         self.job.finished.connect(self.complete)
         self.job.start()
 
+    def busy(self, running):
+        for control in (self.text, self.send, self.cancel, self.voice, self.model, self.guidance,
+                        self.dimensions, self.quality):
+            control.setEnabled(not running)
+        self.use.setEnabled(not running and bool(self.file))
+
     def complete(self):
         if self.job.file:
-            self.accept()
+            self.file = self.job.file
+            if not self.image:
+                self.accept()
+                return
+            pixmap = QPixmap.fromImage(QImage.fromData(self.file[1]))
+            self.preview.setPixmap(pixmap.scaled(610, 280, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+            self.preview.show()
+            self.send.setText("Régénérer · payant")
+            self.status.setText(f"Aperçu · {self.job.model}. Chaque nouvelle génération est payante.")
         else:
             self.status.setText(self.job.error)
-            for control in (self.text, self.send, self.cancel, self.voice):
-                control.setEnabled(True)
+        self.busy(False)

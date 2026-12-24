@@ -1,4 +1,4 @@
-"""Read-only Nuances browser and dictionary panel."""
+"""Nuances browser and dictionary panel."""
 from collections import defaultdict
 from contextlib import closing
 from dataclasses import dataclass, field
@@ -8,11 +8,13 @@ from urllib.parse import quote
 
 from PyQt5.QtCore import Qt, QUrl, QSaveFile, QIODevice
 from PyQt5.QtGui import QImage, QTextDocument
-from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QSplitter, QLabel, QLineEdit,
+from PyQt5.QtWidgets import (QMenu, QPushButton, QWidget, QVBoxLayout, QHBoxLayout, QSplitter, QLabel, QLineEdit,
                              QCheckBox, QFileDialog, QMessageBox, QHeaderView, QTreeWidget, QTreeWidgetItem, QTextBrowser, QTabWidget)
 
 from cards import button
-from nuances import DB, ROOT, key
+from media_generation import GenerationDialog
+from library_db import consolidated, store_file
+from nuances import DB, ROOT, key, personal
 from reference import PageView
 from sense_view import table
 
@@ -38,6 +40,18 @@ class Group:
     def picture(self):
         return PICTURES / f'{self.id}.png'
 
+    def image_prompt(self):
+        lines = [
+            "Illustration pédagogique horizontale en gouache sur papier ivoire, contours à l’encre.",
+            "Une vignette par terme, dans l’ordre. Montre la différence par des scènes concrètes.",
+            "Sous chaque scène, écris seulement le terme exact avec ses accents. Aucun autre texte.",
+        ]
+        if self.explanation:
+            lines.append(self.explanation)
+        for term in self.terms():
+            lines.append(" — ".join([term, *self.contrasts.get(term, ())]))
+        return "\n".join(lines)
+
     def comparison(self):
         if not self.contrasts:
             return ''
@@ -56,7 +70,7 @@ class Group:
         links = ' &nbsp;·&nbsp; '.join(
             f'<a style="color:#14675f" href="word:{quote(lemma(w), safe="")}">{escape(w)}</a>'
             for w in self.terms())
-        text = escape(self.explanation or 'Explication en attente.').replace('\n', '<br>')
+        text = escape(self.explanation or ('' if self.contrasts else 'Explication en attente.')).replace('\n', '<br>')
         if compact:
             source = f'<a href="nuance:{self.id}">Ouvrir dans Nuances ↗</a>'
         else:
@@ -95,7 +109,12 @@ class Catalogue:
                     if gid not in groups:
                         groups[gid] = Group(gid, title, text, model)
                     groups[gid].words.append(word)
-                    groups[gid].pages.add(page)
+                    if page:
+                        groups[gid].pages.add(page)
+                for gid, pages in personal(db).items():
+                    if gid in groups:
+                        groups[gid].pages.update(pages)
+                        groups[gid].model = 'Édition personnelle'
                 if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='contrastes'").fetchone():
                     for gid, word, nuance, example in db.execute(
                             'SELECT groupe_id,mot,nuance,exemple FROM contrastes'):
@@ -173,12 +192,21 @@ class Nuances(QWidget):
         self.count = QLabel()
         top.addWidget(self.count)
         top.addWidget(button('Actualiser', lambda: self.refresh()))
-        self.attach = button('Image…', self.attach_picture)
-        self.attach.setToolTip('Associer une illustration locale à ce groupe')
+        self.attach = QPushButton('Image…')
+        menu = QMenu(self.attach)
+        menu.addAction('Fichier…', self.attach_picture)
+        self.generate_action = menu.addAction('Illustrer avec OpenAI…', self.generate_picture)
+        self.attach.setMenu(menu)
         top.addWidget(self.attach)
         self.card = button('Créer une carte', self.make_card)
         top.addWidget(self.card)
         layout.addLayout(top)
+        tools = QHBoxLayout()
+        tools.addWidget(button('Nouveau groupe…', lambda: self.edit_group(None)))
+        self.edit = button('Modifier…', lambda: self.edit_group(self.group))
+        tools.addWidget(self.edit)
+        tools.addStretch()
+        layout.addLayout(tools)
         panes = QSplitter()
         self.index = QTreeWidget()
         self.index.setHeaderLabels(['Mot', 'Nuance', 'Nombre'])
@@ -277,6 +305,27 @@ class Nuances(QWidget):
         return (term in self.app.fold(group.explanation or '') or
                 any(term in self.app.fold(value) for row in group.contrasts.values() for value in row))
 
+    def edit_group(self, group):
+        from nuance_editor import GroupEditor
+        dialog = GroupEditor(self, self.catalogue.path, group)
+        if dialog.exec_():
+            self.catalogue.stamp = None
+            self.refresh(dialog.gid)
+            if self.app.current in self.app.entries:
+                self.app.describe()
+            elif self.app.title.text():
+                self.app.follow(self.app.title.text())
+        dialog.deleteLater()
+
+    def generate_picture(self):
+        if not self.group:
+            return
+        dialog = GenerationDialog(self, self.group.image_prompt(), True)
+        dialog.setWindowTitle('Illustration · ' + self.group.title)
+        if dialog.exec_():
+            self.save_picture(QImage.fromData(dialog.file[1]))
+        dialog.deleteLater()
+
     def attach_picture(self):
         if not self.group:
             return
@@ -284,7 +333,9 @@ class Nuances(QWidget):
             self, 'Illustration du groupe', '', 'Images (*.png *.jpg *.jpeg *.webp)')
         if not name:
             return
-        image = QImage(name)
+        self.save_picture(QImage(name))
+
+    def save_picture(self, image):
         if image.isNull():
             QMessageBox.warning(self, 'Image', 'Image illisible.')
             return
@@ -297,18 +348,24 @@ class Nuances(QWidget):
             out = QSaveFile(str(path))
             if not out.open(QIODevice.WriteOnly) or not image.save(out, 'PNG') or not out.commit():
                 raise OSError(out.errorString())
-        except OSError as exc:
+            if consolidated(self.catalogue.path):
+                with closing(sqlite3.connect(self.catalogue.path)) as db, db:
+                    store_file(db, path)
+        except (OSError, sqlite3.Error) as exc:
             QMessageBox.warning(self, 'Image', str(exc))
             return
         self.tabs.setCurrentIndex(0)
-        self.text.show_group(self.group)
+        self.select(self.index.currentItem())
 
     def select(self, item):
         self.group = self.catalogue.groups[item.data(0, Qt.UserRole)] if item else None
         self.tabs.setCurrentIndex(0)
-        self.tabs.setTabEnabled(1, bool(self.group and PDF.is_file()))
-        self.card.setEnabled(bool(self.group and self.group.explanation))
+        self.tabs.setTabEnabled(1, bool(self.group and self.group.pages and PDF.is_file()))
+        self.card.setEnabled(bool(self.group and (self.group.explanation or self.group.contrasts)))
+        self.edit.setEnabled(bool(self.group))
         self.attach.setEnabled(bool(self.group))
+        self.generate_action.setText('Régénérer avec OpenAI…' if self.group and self.group.picture.is_file()
+                                     else 'Illustrer avec OpenAI…')
         self.text.show_group(self.group)
         if not self.group:
             self.text.setPlainText(self.catalogue.error or 'Aucun groupe trouvé.')
@@ -329,14 +386,16 @@ class Nuances(QWidget):
             self.app.present(self.app)
 
     def show_scan(self, index, page=None):
-        if index == 1 and self.group and PDF.is_file():
+        if index == 1 and self.group and self.group.pages and PDF.is_file():
             self.viewer.open(PDF, page or min(self.group.pages))
 
     def links(self):
         return [('nuance', str(self.group.id), 'Nuances · ' + self.group.title)] if self.group else []
 
     def make_card(self):
-        if self.group and self.group.explanation:
+        if self.group and (self.group.explanation or self.group.contrasts):
             self.app.edit_card(dict(kind='Vocabulaire', context='Nuances',
                 front='Quelle différence ?\n' + ' · '.join(self.group.terms()),
-                back=self.group.explanation, source='Nuances · ' + self.group.title), self.links())
+                back=self.group.explanation or '\n'.join(
+                    ' · '.join(filter(None, (term, *self.group.contrasts[term]))) for term in self.group.terms()),
+                source='Nuances · ' + self.group.title), self.links())

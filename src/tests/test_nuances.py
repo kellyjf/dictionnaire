@@ -134,3 +134,35 @@ class NuanceTests(unittest.TestCase):
         self.assertFalse(window.card.isEnabled())
         w.jump(QUrl('nuance/2'))
         self.assertEqual(window.group.id, 2)
+
+    def test_personal_group_and_edited_source(self):
+        from nuances import save_group
+        from nuance_editor import GroupEditor
+        editor = GroupEditor(None, self.path)
+        self.addCleanup(editor.close)
+        editor.table.item(0, 0).setText('porter')
+        editor.table.item(1, 0).setText('apporter')
+        editor.table.item(1, 1).setText('Vers le destinataire')
+        editor.move(1)
+        editor.summary.setPlainText('Direction du mouvement')
+        editor.accept()
+        self.assertTrue(editor.result())
+        cat = Catalogue(self.path)
+        cat.reload()
+        group = cat.groups[editor.gid]
+        self.assertFalse(group.pages)
+        self.assertEqual(group.title, 'apporter')
+        self.assertEqual(group.contrasts['apporter'][0], 'Vers le destinataire')
+        rows = [('décision','Choix','Une décision.'), ('verdict','Jugement','Le verdict tombe.')]
+        save_group(self.db, 2, rows, 'Résumé')
+        populate(self.db, ROWS)
+        cat.reload()
+        self.assertEqual(cat.groups[2].pages, {1,4})
+        self.assertEqual(cat.groups[2].terms(), ['décision','verdict'])
+        self.assertEqual(cat.by_word['verdict'][0].id, 2)
+        self.assertEqual(len(cat.groups), 4)
+        self.assertNotIn(2, pending(self.db, True))
+        self.assertNotIn(editor.gid, pending(self.db))
+        for invalid in (rows, [('un','',''), ('UN','','')], [('seul','','')]):
+            with self.assertRaises(ValueError):
+                save_group(self.db, None, invalid, '')

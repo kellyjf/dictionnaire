@@ -115,7 +115,7 @@ class Attachment(QWidget):
             prompt = self.spoken_text()
         dialog = GenerationDialog(self, prompt, image)
         if dialog.exec_():
-            self.update_file(dialog.job.file)
+            self.update_file(dialog.file)
         dialog.deleteLater()
 
     def choose(self):

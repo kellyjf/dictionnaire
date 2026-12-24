@@ -76,3 +76,17 @@ A colon inside an example can be a misread dot, a missing boundary before
 an upright partner, or punctuation between two italic examples. Proposals
 are heuristics. Check the scan before accepting a split. These files do
 not change the normal import process or the searchable PDF.
+
+## Repairing merged collocations
+
+Run `python src/repair_robert.py` for a count. With `--apply` it takes a
+private SQLite backup, then splits eligible rows in a transaction and
+refreshes the two review files. The importer uses the same rules. Both
+paths need the matching PDF and cached TSV files.
+
+A split needs a unique scan match, upright partners and evidence of italics
+for each retained example. These are visual heuristics. They cannot correct
+all spelling errors or detect all missing boundaries. Each first partner
+keeps its ID and all partners retain the article link. Original text and
+resulting IDs are recorded in `corrections_robert` until the next full OCR
+import. The search index is rebuilt and checked before commit.

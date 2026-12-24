@@ -87,6 +87,11 @@ def pdf_anchor(code, pdf_page, y=None):
 
 
 def reference_db():
+    from pathlib import Path
+    from library_db import consolidated
+    library = Path(DATA) / "dictionnaire.db"
+    if consolidated(library):
+        return str(library)
     if os.path.isfile(UNIFIED_DB):
         return UNIFIED_DB
     return os.path.join(SOURCES, "grammar.db")

@@ -31,6 +31,12 @@ class Heading:
     next_title: str
 
 
+def page_table(db):
+    # Grammar owns the original "pages" name in a merged database.
+    return 'pages_difficultes' if db.execute(
+        "SELECT 1 FROM sqlite_master WHERE name='library_files'").fetchone() else 'pages'
+
+
 def connect(index):
     return sqlite3.connect(index.resolve().as_uri() + '?mode=ro', uri=True, timeout=0.1)
 
@@ -100,7 +106,7 @@ def stored_text(index, item):
     end = item.end[0] if item.end else item.page
     with closing(connect(index)) as db:
         for number, body in db.execute(
-                'SELECT page,body FROM pages WHERE book=? AND page BETWEEN ? AND ? ORDER BY page',
+                f'SELECT page,body FROM {page_table(db)} WHERE book=? AND page BETWEEN ? AND ? ORDER BY page',
                 (item.book, item.page, end)):
             if number == item.page:
                 start = body.casefold().find(item.title.casefold())

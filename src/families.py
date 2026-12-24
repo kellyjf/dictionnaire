@@ -9,6 +9,7 @@ from urllib.parse import quote
 import json
 from pathlib import Path
 import sqlite3
+from library_db import DB, consolidated
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / 'exports/etymologies.json'
@@ -56,7 +57,12 @@ def export(source, output=OUTPUT):
 
 @lru_cache(maxsize=1)
 def read(path, stamp):
-    records = json.loads(path.read_text(encoding='utf8'))
+    if path == DB:
+        with closing(sqlite3.connect(path.as_uri()+'?mode=ro', uri=True)) as db:
+            records = {word: json.loads(data) for word, data in
+                       db.execute('SELECT lemme,notices FROM etymologies')}
+    else:
+        records = json.loads(path.read_text(encoding='utf8'))
     reverse = defaultdict(set)
     for word, accounts in records.items():
         for _, _, _, links in accounts:
@@ -65,9 +71,11 @@ def read(path, stamp):
     return records, reverse
 
 
-def lookup(lemma, category, path=OUTPUT):
+def lookup(lemma, category, path=None):
+    if path is None:
+        path = DB if consolidated() else OUTPUT
     try:
-        records, reverse = read(path, path.stat().st_mtime_ns)
+        records, reverse = read(path, 0 if path == DB else path.stat().st_mtime_ns)
     except (OSError, ValueError):
         return [], {}
     accounts = [r for r in records.get(lemma, ()) if r[0] == category]

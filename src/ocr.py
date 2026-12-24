@@ -211,8 +211,20 @@ def publish(cache, db):
                 pixels = doc[number-1].get_pixmap(colorspace=pymupdf.csGRAY).samples
                 if pixels.count(b'\xff') < len(pixels)*0.999:
                     raise ValueError(f'Unexpected empty OCR on page {number}')
+    # Run the image analysis before acquiring a write lock. Append split
+    # partners after all original IDs have been assigned.
+    from robert_review import inspect_pages
+    from repair_robert import update_rows
+    candidates = defaultdict(list)
+    names = {article: word for article, word, *_ in data['article']}
+    for cid, (article, page, pattern, value, example, _) in enumerate(data['item'], 1):
+        if pattern != 'Remarque' and example and ':' in example:
+            candidates[page].append((cid, names[article], value, example))
+    changes = [row for row in inspect_pages(cache, candidates, strict=True) if row[6]]
     with db:
         db.execute('DELETE FROM collocations_robert')
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name='corrections_robert'").fetchone():
+            db.execute('DELETE FROM corrections_robert')
         db.execute('DELETE FROM articles_robert')
         db.execute('DELETE FROM pages_robert')
         db.executemany('INSERT INTO pages_robert VALUES (?,?,?)', data['page'])
@@ -220,7 +232,8 @@ def publish(cache, db):
         db.executemany('''INSERT INTO collocations_robert
             (article_id,page_pdf,construction,expression,exemple,confiance)
             VALUES (?,?,?,?,?,?)''', data['item'])
-        db.execute("INSERT INTO recherche_robert(recherche_robert) VALUES ('rebuild')")
+        update_rows(db, changes)
+    print('Splits:', len(changes))
     print({k:len(v) for k,v in data.items()})
 
 

@@ -65,7 +65,7 @@ def page_map(tsv, image):
                 if line[0][0] - 39 <= cx <= line[0][0] - 12 and w >= 7 and h >= 7:
                     positions[line[0][3]] = "square"
                 for i, (left, right, t, start) in enumerate(line):
-                    if not left - 12 <= cx <= right + 3:
+                    if not left - 24 <= cx <= right + 3:
                         continue
                     if i and line[i - 1][1] - 3 <= cx <= left + 3:
                         positions[start] = "dot"
@@ -89,7 +89,36 @@ def slant(ink):
     return float((italic - upright) / (np.square(upper).sum() + 1))
 
 
-def propose(value, example, mapping, image):
+CONNECTORS = set("de à faire être laisser en pour la le sur dans une les au aux du sa un par sous "
+                 "des se mettre contre avec sans avoir prendre rendre son perdre donner ses entre "
+                 "passer comme bien leur".split())
+
+
+def confident(parts, offsets, words):
+    """Require upright partners and italic examples, even at visible dots."""
+    for (expr, example), (left, right) in zip(parts, offsets):
+        label = re.sub(r"\([^()]*\)", "", expr).strip()
+        if (not re.fullmatch(r"[a-zà-öø-ÿœæÀ-ÖØ-ÝŒ][\w ’'/-]*", label)
+                or len(label.split()) > 6 or label.casefold() in {"etc", "rem", "ex"}
+                or expr.count("(") != expr.count(")") or expr.startswith("(")):
+            return False
+        # Two adjacent content words may still hide a missed dot.
+        if " " in label and not CONNECTORS.intersection(label.split()):
+            return False
+        if any(len(token) > 19 or token.isupper() for token in label.split()):
+            return False
+        boundary = left + len(compact(expr))
+        upright = [s for a, b, s in words if left <= a < boundary]
+        if not upright or upright[0] > -0.10 or median(upright) > -0.12:
+            return False
+        if example:
+            italic = [s for a, b, s in words if boundary < a < right]
+            if len(italic) < 2 or median(italic) < 0.035 or italic[-1] < -0.18:
+                return False
+    return True
+
+
+def propose(value, example, mapping, image, strict=False):
     stream, marks, spans = mapping
     original = value + " : " + example
     needle = compact(original)
@@ -157,12 +186,15 @@ def propose(value, example, mapping, image):
     if not breaks:
         return [], "no marker"
     chunks = []
+    offsets = []
     prev = 0
     for i, (j, reason) in sorted(breaks.items()):
         if i < prev:
             continue
+        offsets.append((start + len(compact(original[:prev])), start + len(compact(original[:i]))))
         chunks.append(original[prev:i].strip())
         prev = j
+    offsets.append((start + len(compact(original[:prev])), end))
     chunks.append(original[prev:].strip())
     parts = []
     for chunk in chunks:
@@ -170,6 +202,8 @@ def propose(value, example, mapping, image):
         if not any(c.isalpha() for c in expr) or ":" in ex:
             return [], "ambiguous"
         parts.append((expr.strip(), ex.strip()))
+    if strict and not confident(parts, offsets, words):
+        return [], "verify type"
     return parts, " + ".join(sorted(set(r for j, r in breaks.values())))
 
 
@@ -197,7 +231,7 @@ def excerpt(image, mapping, value, example):
     return base64.b64encode(jpg).decode("ascii") if ok else ""
 
 
-def review():
+def review(strict=False):
     digest = hashlib.sha256(PDF.read_bytes()).hexdigest()
     cache = ROOT / "data/ocr" / digest
     pages = defaultdict(list)
@@ -206,15 +240,21 @@ def review():
             raise ValueError("Source PDF mismatch")
         for page, cid, word, expr, ex in db.execute("""SELECT c.page_pdf,c.id,a.lemme,c.expression,c.exemple
               FROM collocations_robert c JOIN articles_robert a ON c.article_id=a.id
-              WHERE instr(c.exemple,':')>0 ORDER BY c.page_pdf,c.id"""):
+              WHERE instr(c.exemple,':')>0 AND (?=0 OR c.construction!='Remarque') ORDER BY c.page_pdf,c.id""", (strict,)):
             pages[page].append((cid, word, expr, ex))
+    yield from inspect_pages(cache, pages, strict)
+
+
+def inspect_pages(cache, pages, strict):
+    if not pages:
+        return
     with pymupdf.open(PDF) as doc:
         for page, items in pages.items():
             pix = doc[page - 1].get_pixmap(matrix=pymupdf.Matrix(2.8, 2.8), colorspace=pymupdf.csGRAY)
             image = np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.width)
             mapping = page_map(cache / f"{page:04}.tsv.gz", image)
             for cid, word, expr, ex in items:
-                parts, reason = propose(expr, ex, mapping, image)
+                parts, reason = propose(expr, ex, mapping, image, strict)
                 yield (
                     cid,
                     page,
@@ -223,7 +263,7 @@ def review():
                     expr,
                     ex,
                     parts,
-                    excerpt(image, mapping, expr, ex),
+                    "" if strict else excerpt(image, mapping, expr, ex),
                 )
 
 
