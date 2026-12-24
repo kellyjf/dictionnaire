@@ -488,7 +488,11 @@ declined pair. NULL means an interrupted or failed request whose billing
 may be uncertain. Both are skipped on subsequent runs. Inspect pending rows
 with `SELECT * FROM exemples_robert_luna WHERE exemple IS NULL`. The loader matches
 answers by ID regardless of order. Missing, repeated or unexpected IDs
-leave that batch pending and the loader continues with subsequent batches.
+leave that batch pending, as do incomplete replies and invalid JSON.
+The loader continues with subsequent batches. After three consecutive
+invalid replies it stops scheduling new requests to limit wasted spending.
+Pending rows are included in the processed count. Check the saved total
+and the pending count separately.
 
 Once other loaders have stopped, preview pending rows at least three
 minutes old with `python src/robert_examples.py --retry-pending --verbose --count 60`.

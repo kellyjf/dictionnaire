@@ -9,6 +9,7 @@ from decimal import Decimal
 import sqlite3
 
 from openai import OpenAI
+from pydantic import ValidationError
 
 from credentials import api_key
 from library_db import DB
@@ -48,17 +49,24 @@ def candidates(db, retry_pending=False):
             yield dict(zip(KEY, row))
 
 
-class MismatchedIDs(ValueError):
+class InvalidBatch(ValueError):
     pass
 
 
 def save_batch(db, batch, response):
-    answers = Trial.model_validate_json(response.output_text).examples
+    if getattr(response, 'status', None) == 'incomplete':
+        reason = getattr(getattr(response, 'incomplete_details', None), 'reason', None)
+        raise InvalidBatch(f'incomplete response ({reason or "unknown reason"})')
+    try:
+        answers = Trial.model_validate_json(response.output_text).examples
+    except ValidationError as exc:
+        kind = exc.errors(include_input=False)[0]['type']
+        raise InvalidBatch(f'invalid response ({kind})') from None
     expected = {r['id'] for r in batch}
     counts = Counter(e.id for e in answers)
     repeated = sorted(i for i, n in counts.items() if n > 1)
     if repeated or counts.keys() != expected:
-        raise MismatchedIDs(f'missing={sorted(expected - counts.keys())}, '
+        raise InvalidBatch(f'missing={sorted(expected - counts.keys())}, '
                             f'unexpected={sorted(counts.keys() - expected)}, repeated={repeated}')
     by_id = {e.id: e.sentence.strip() for e in answers}
     sentences = [by_id[r['id']] for r in batch]
@@ -70,7 +78,7 @@ def save_batch(db, batch, response):
 
 
 def generate(db, rows, budget, create, verbose=False, workers=4, retry_pending=False):
-    unresolved = 0
+    unresolved = consecutive_invalid = 0
     spent = reserved = done = skipped = index = 0
     running = {}
     error = None
@@ -126,8 +134,12 @@ def generate(db, rows, budget, create, verbose=False, workers=4, retry_pending=F
                         cost = luna_cost(response.usage)
                     skipped += save_batch(db, batch, response)
                     done += len(batch)
-                except MismatchedIDs as exc:
+                    consecutive_invalid = 0
+                except InvalidBatch as exc:
                     unresolved += len(batch)
+                    consecutive_invalid += 1
+                    if consecutive_invalid >= 3 and not error:
+                        error = RuntimeError('Three consecutive invalid batches. Check the responses before resuming.')
                     print(f'Batch starting at {batch[0]["id"]} left pending: {exc}', flush=True)
                 except Exception as exc:
                     print(f'Unconfirmed batch starting at {batch[0]["id"]}. Check pending rows before retrying.')
@@ -136,10 +148,10 @@ def generate(db, rows, budget, create, verbose=False, workers=4, retry_pending=F
                 if cost > reserve:
                     error = error or RuntimeError('Usage exceeded the reserved cost')
                 if verbose:
-                    rate = done * 60 / max(.001, monotonic() - started)
+                    rate = (done + unresolved) * 60 / max(.001, monotonic() - started)
                     print(f'{done+unresolved}/{len(rows)} processed, {skipped} declined, {rate:.0f} rows/min, '
                           f'${spent/1e6:.6f} used, ${reserved/1e6:.6f} in flight', flush=True)
-    print(f'{done-skipped} saved, {skipped} declined, {unresolved} ID mismatches pending, ${spent/1e6:.6f} used or reserved.')
+    print(f'{done-skipped} saved, {skipped} declined, {unresolved} rows pending from invalid responses, ${spent/1e6:.6f} used or reserved.')
     if error:
         raise error
 

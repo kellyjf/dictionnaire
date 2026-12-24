@@ -29,12 +29,13 @@ of *penser à*. Keep direct links between these tools.
   `exports/robert-merged-20261224-102730.json`. Preserve later work when
   recovering. Review the [scan procedure](docs/ocr.md) before resuming.
 - **Luna examples** now overlap four requests by default with one shared
-  budget and SQLite writer. After Denver stopped on an ID mismatch, the
-  loader now matches reordered answers by ID and leaves ambiguous batches
-  pending while continuing the run. All 253 offline tests passed on macOS.
-  No live retries were made. Once other loaders stop, preview the 60 rows
+  budget and SQLite writer. After a truncated JSON response stopped Denver,
+  the loader now leaves incomplete replies, invalid JSON and ambiguous IDs
+  pending. It matches reordered answers by ID and stops scheduling requests
+  after three consecutive invalid replies. All 255 offline tests passed on
+  macOS. No live retries were made. Once other loaders stop, preview the 150 rows
   pending at last check with `python src/robert_examples.py --retry-pending
-  --count 60 --verbose`. Rows must be older than three minutes. Retrying
+  --count 150 --verbose`. Rows must be older than three minutes. Retrying
   may incur another charge. Preserve Denver's newer rows when deploying
   with `src/sync_denver.py --skip-db`. Running jobs retain their original
   behavior until restarted. Preview current eligibility without spending

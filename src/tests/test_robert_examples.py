@@ -105,3 +105,26 @@ class Examples(unittest.TestCase):
         self.assertEqual(self.db.execute(
             'SELECT count(*), max(id) FROM exemples_robert_luna WHERE exemple IS NOT NULL'
         ).fetchone(), (1, 31))
+
+    def test_truncated_json_and_incomplete_response_leave_batches_pending(self):
+        rows = [dict(next(candidates(self.db)), id=i) for i in range(1, 62)]
+
+        def create(**request):
+            batch = json.loads(request['input'])
+            if batch[0]['id'] == 1:
+                return SimpleNamespace(output_text='{"examples":[{"id":1,"sentence":"Une', usage=None)
+            answers = [dict(id=r['id'], sentence='Une pluie fine tombe.') for r in batch]
+            return SimpleNamespace(output_text=json.dumps(dict(examples=answers)), usage=None,
+                                   status='incomplete' if len(batch) == 30 else 'completed')
+
+        generate(self.db, rows, 50000, create, workers=1)
+        self.assertEqual(self.db.execute(
+            'SELECT count(*),count(exemple),max(id) FROM exemples_robert_luna'
+        ).fetchone(), (61, 1, 61))
+
+    def test_repeated_invalid_replies_stop_spending(self):
+        rows = [dict(next(candidates(self.db)), id=i) for i in range(1, 92)]
+        with self.assertRaisesRegex(RuntimeError, 'Three consecutive'):
+            generate(self.db, rows, 50000, lambda **kw: SimpleNamespace(
+                output_text='{}', usage=None), workers=1)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM exemples_robert_luna').fetchone(), (90,))
