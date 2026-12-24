@@ -29,7 +29,8 @@ of *penser à*. Keep direct links between these tools.
   [Generation and recovery](docs/reference.md#missing-robert-examples)
   explains the separate table, interruption handling and source checks.
 - **Visual guides** share a bilingual reader, IPA and French and English
-  indexes. The dictionary catalog contains 2,880 terms. Keep the full PDF
+  indexes. The catalog has 3,066 entries across 25 topics, including 186
+  cycling entries alongside 2,880 everyday entries. Keep the full PDF
   with the corresponding library. [Deployment](docs/ubuntu.md#visual-reader-and-voyelles)
   needs an additional copy outside the normal sync.
 - **Nuances** now stages collections and an illustration while creating a
@@ -41,9 +42,14 @@ of *penser à*. Keep direct links between these tools.
   `.venv/bin/python -m pip install -e ./src/voyelles`. Activate the environment
   and type `voyelles`. See [the trainer handoff](docs/VOYELLES_HANDOFF.md)
   for profile recovery and rebuilding the ZIP after a commit.
-- **Verification** on macOS passed 248 offline tests, including 101 for
-  Voyelles. The PDF checks cover contents and index links. Recheck on Ubuntu
-  after deployment. Native audio and live batch generation remain unverified.
+- **Verification** at `6cecd2e` passed all 248 offline tests on macOS and
+  Denver, including 101 for Voyelles. The PDF checks cover contents and
+  index links. Denver verified the SQLite snapshot and retained its previous
+  library under `data/dictionnaire.db.before-sync-*`. Both machines reported
+  the same Robert and visual catalog counts. The separately transferred
+  full visual reader and pronunciation pack matched their Mac SHA-256
+  checksums. Native audio and live batch
+  generation remain unverified.
   See the [dated development log](docs/history-20261224.md) for earlier checks.
 
 ## Standing preferences and design decisions
