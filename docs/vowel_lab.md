@@ -104,9 +104,11 @@ checkboxes only affect the display.
 
 1. Open **Calibration**. In **Settings** choose **Average 3** (default)
    or **Average 5**, then click **Calibrate**.
-   Start with /i/ as in *si*. Record the vowel alone. Replay it and
-   choose **Accept take**, or record again. Choose **Save average**
-   on the last take for each vowel.
+   Start saying /i/ as in *si* **before** pressing **Record**. Hold just
+   the vowel for the full two seconds until the bar says **You can stop**.
+   Choose **Replay me**, then **Accept take** or try again. The sidebar
+   counts accepted takes. Retrying keeps them. On the last take, choose
+   **Save average** and watch for confirmation that the vowel was saved.
 2. Repeat with /y/ as in *su* and /u/ as in *sous*. Aim for the same pitch,
    volume and microphone distance. The references reload at startup.
 3. Pick the sound you want to practice. Record again without setting a

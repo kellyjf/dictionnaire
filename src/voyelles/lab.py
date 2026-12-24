@@ -167,7 +167,7 @@ def measure(samples, rate, hints=None, track=None):
     if active == 0:
         return reject('Too quiet. Move closer, check mute or test the input in Audio.')
     if active < 10:
-        return reject('Only a brief sound was audible. Start as soon as Listening appears and hold for one second.')
+        return reject('Only a brief sound was audible. Start the vowel before pressing Record and hold it until recording ends.')
     if voiced < 10:
         return reject('Too little voiced sound. Avoid whispering and background noise. Sustain the vowel alone.')
     if len(estimates) < 10:
@@ -1485,8 +1485,18 @@ class Lab(QWidget):
         self.compare_label.setVisible(not blind)
         self.howto.setVisible(calibration or bool(self.workout))
         if calibration:
-            self.howto.setText('Keep your pitch and distance from the mic steady. Save the last take to replace this vowel.'
-                               if self.steps else 'Record your own targets. Start with the whole group or replace one vowel below.')
+            sound = self.choice.currentData()
+            example = WORDS[sound].split(' · ')[0]
+            timing = (f'<b>/{sound}/ as in <i>{example}</i></b><br>'
+                      'Start the vowel <b>before</b> pressing Record. '
+                      'Hold it steady for the full <b>2 seconds</b>, until you see “You can stop”.')
+            if self.steps:
+                count = len(self.pending_samples)
+                total = self.attempts.currentData()
+                timing += (f'<p><b>/{sound}/ · {count} of {total} accepted</b><br>'
+                           f'On take {total}, choose <b>Save average</b> to keep all {total}. '
+                           'Exiting early discards this unfinished set.</p>')
+            self.howto.setText(timing)
         elif self.workout:
             self.howto.setText('Choose the word you hear. Use 1 or 2 to answer.' if self.workout[self.round_number].skill == 'Listen'
                                else 'Listen, then record only the vowel in the word.')
@@ -1643,7 +1653,12 @@ class Lab(QWidget):
         self.calibrate.setText('Exit calibration')
         self.calibration_step()
 
-    def calibration_step(self):
+    def guide_take(self, action, instruction):
+        """Use the feedback bar above the recording controls for the next action."""
+        take = f'Take {len(self.pending_samples)+1} of {self.attempts.currentData()}   ·   ' if self.steps else ''
+        self.status.setText(f'<b>{take}{action}</b><br>{instruction}')
+
+    def calibration_step(self, saved=''):
         self.skip.show()
         pending = len(self.pending_samples)
         self.skip.setText(f'Skip vowel · discard {pending}' if pending else 'Skip vowel')
@@ -1657,8 +1672,9 @@ class Lab(QWidget):
         self.reset()
         last = len(self.pending_samples)+1 == self.attempts.currentData()
         self.save_button.setText('Save average' if last else 'Accept take')
-        self.status.setText('Hold the vowel for one second. Replay it, then accept or record again. '
-                            'Only the final take saves the new set.')
+        self.save_button.setToolTip(f'{self.save_button.text()} · Ctrl/⌘ + S')
+        if saved:
+            self.guide_take(f'Start /{sound}/, then press Record', saved)
         self.rec.setFocus()
 
     def end_calibration(self):
@@ -1674,6 +1690,7 @@ class Lab(QWidget):
             control.setEnabled(True)
         self.refresh_family()
         self.save_button.setText('Save sample')
+        self.save_button.setToolTip('Save sample · Ctrl/⌘ + S')
         self.reset()
         issue = calibration_issue(self.chart.anchors, self.chart.family)
         if cancelled:
@@ -2114,9 +2131,13 @@ class Lab(QWidget):
         self.chart.trail.clear()
         self.clear_clip.setEnabled(self.prompt.currentData() in self.clips)
         self.tip.setText(TIPS[self.choice.currentData()])
-        self.status.setText('Listen first. Hold the vowel for one second and watch for your orange dot.'
-                            if not self.whole_prompt() else
-                            'Record the whole prompt and compare by ear. Vowel scoring is off.')
+        if self.tabs.currentIndex() == 1:
+            self.guide_take(f'Start /{self.choice.currentData()}/, then press Record',
+                            'Hold for 2 seconds until this bar says “You can stop”.')
+        else:
+            self.status.setText('Listen first. Hold the vowel for one second and watch for your orange dot.'
+                                if not self.whole_prompt() else
+                                'Record the whole prompt and compare by ear. Vowel scoring is off.')
         self.rec.setText('Record · 5 s' if self.whole_prompt() else 'Record · 2 s')
         self.rec.setEnabled(not self.drill or not self.drill.matched)
         if self.drill:
@@ -2161,7 +2182,11 @@ class Lab(QWidget):
         self.clear_clip.setEnabled(False)
         for control in (self.prompt, self.listen, self.load_clip):
             control.setEnabled(False)
-        self.status.setText('Listening…')
+        if self.tabs.currentIndex() == 1:
+            self.guide_take(f'Keep holding /{self.choice.currentData()}/…',
+                            'Recording for 2 seconds. Keep your voice steady until this message changes.')
+        else:
+            self.status.setText('Listening…')
         self.timer.start(100)
         self.reference_controls()
         QTimer.singleShot(5000 if not self.nasal and self.whole_prompt() else 2000, self.finish)
@@ -2233,13 +2258,18 @@ class Lab(QWidget):
             return
         point = self.chart.point
         if point is None:
-            self.status.setText(self.hints[-1] if self.hints else 'No stable reading. Try the microphone test in Audio.')
+            reason = self.hints[-1] if self.hints else 'No stable reading. Try the microphone test in Audio.'
+            if self.tabs.currentIndex() == 1:
+                self.guide_take('You can stop · Try this take again', reason)
+            else:
+                self.status.setText(reason)
             self.rec.setText('Try again')
             return
         self.save_button.setEnabled(self.drill is None)
-        if self.steps:
+        if self.tabs.currentIndex() == 1:
             self.save_button.setFocus()
-            self.status.setText('Stable reading. Replay your vowel, then accept it or record again.')
+            self.guide_take('You can stop · Choose Replay me',
+                            f'If it sounds steady, choose <b>{self.save_button.text()}</b>. Otherwise record again.')
             return
         anchors = self.comparison()
         if self.workout:
@@ -2291,17 +2321,28 @@ class Lab(QWidget):
         self.reload_samples()
         if self.steps:
             self.steps.pop(0)
+            saved = f'Saved {self.sample_counts[sound]} takes for /{sound}/.'
             if self.steps:
-                self.calibration_step()
+                self.calibration_step(saved)
             else:
                 self.end_calibration()
+                self.status.setText(saved + ' ' + self.status.text())
             return
         issue = calibration_issue(self.chart.anchors, self.chart.family)
         self.status.setText(f'Saved /{sound}/. ' + (issue or 'Personal references ready.'))
         self.save_button.setEnabled(False)
 
     def replay(self):
-        self.play_pcm(self.fmt, bytes(self.raw))
+        played = self.play_pcm(self.fmt, bytes(self.raw))
+        if played and self.tabs.currentIndex() == 1 and self.save_button.isEnabled():
+            action = self.save_button.text()
+            if self.steps and len(self.pending_samples) + 1 == self.attempts.currentData():
+                detail = f'This saves all {self.attempts.currentData()} takes for /{self.choice.currentData()}/.'
+            elif self.steps:
+                detail = 'This keeps the take until you save the average.'
+            else:
+                detail = 'This saves one recording for this vowel.'
+            self.guide_take(f'Sounds steady? Choose {action}', detail + ' Or record again.')
 
     def play_pcm(self, fmt, data):
         self.stop_playback()

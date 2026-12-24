@@ -48,9 +48,11 @@ cover, linked bilingual chapter dividers, IPA, and one bookmark for each
 language index. Preserve both full and compact readers.
 
 Consult docs/VOYELLES_HANDOFF.md for the trainer. Keep the sidebar and
-recording controls in place during the user's trial. Preserve the standalone
-`voyelles` command in activated environments. Offer every PDF guide through
-Help and show the Git revision, commit time and UTC offset in Help and Settings.
+recording controls in place during the user's trial. Show calibration timing
+in the sidebar and guide each take through saving in the feedback bar.
+Preserve the standalone `voyelles` command in activated environments. Offer
+every PDF guide through Help and show the Git revision, commit time and UTC
+offset in Help and Settings.
 
 Keep USB backups independent of Denver sync. Include both default Voyelles
 profiles, grammar history, Qt preferences, local media and reference PDFs.

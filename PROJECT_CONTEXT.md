@@ -60,6 +60,11 @@ of *penser à*. Keep direct links between these tools.
 - **Nuances** now stages collections and an illustration while creating a
   group. Prefill proposes a chapter only when unassigned. Prompt language
   follows the interface. The booklet offers maximum compression at 432 px.
+- **Voyelles calibration** now explains when to start and stop, distinguishes
+  accepted takes from saved vowels and confirms each save. The learner
+  confirmed the timing works. All 102 Voyelles tests passed, including a
+  simulated retry and save. No profile migration or scoring change. Rebuild
+  the PDF guides and ZIP before distributing the update.
 - **Voyelles** has a standalone launcher, a two-word first lesson and
   searchable Help with three PDF guides. To run it from any directory,
   install once from the project root with
@@ -95,8 +100,9 @@ the contents. Keep one bilingual divider per major category with topic links.
   and a bottom status bar to reduce button clutter. Use Nuances as the
   reference for a resizable index beside a reading pane and Voyelles for
   grouping controls around the current task. Keep Voyelles recording
-  controls in place while the user tries the current layout. Offer all
-  Voyelles PDF manuals through Help. Show the Git revision and timestamp
+  controls in place while the user tries the current layout. Show timing
+  in the calibration sidebar and the next action in the feedback bar.
+  Offer all Voyelles PDF manuals through Help. Show the Git revision and timestamp
   with UTC offset in Help and Settings. Keep the one-word `voyelles` launcher.
 - Offer French and English interfaces. French is the initial default.
   Keep study content, stored keys and user tags independent of translated

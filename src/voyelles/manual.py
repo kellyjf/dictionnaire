@@ -85,8 +85,8 @@ TOPICS = {
     'calibrate': Topic('Save your own guides', 'Calibration',
         'Calibration gives you a personal point of comparison. Start when you can comfortably make two different sounds and repeat each one.', (
             ('Choose the sounds', 'In **Free practice** choose /i/ for the group /i/, /y/ and /u/. Open **Calibration** and click **Calibrate**. If you arrive during a drill, **Resume practice** returns to it. **Start calibration** ends that set.'),
-            ('Make three recordings', 'Use **Average 3** in **Settings** to start. Record just the vowel for about one second. Choose **Replay me**. If it sounds right, choose **Accept take**. Otherwise record it again.'),
-            ('Keep the final take', 'On the last recording choose **Save average**. Repeat for each vowel, keeping your voice and distance from the microphone steady. **Ready** means Voyelles can tell the saved sounds apart.'),
+            ('Make three recordings', 'Choose **Average 3** in **Settings**. Start the vowel before pressing **Record**. Hold it steady for both seconds until you see **You can stop**. Choose **Replay me**. If it sounds right, choose **Accept take**. A retry keeps your earlier accepted takes.'),
+            ('Save the set', 'On the third recording choose **Save average**. The bar confirms which vowel was saved and shows the next one. Repeat for each vowel. **Ready** means Voyelles can tell the saved sounds apart.'),
             ('Listen again later', 'A completed, usable set selects **Personal**. Use **Hear latest** to check a sound. Choose **Redo** for one vowel or **Redo group** for the set. A replacement takes effect when you save its average.'),
         ), '**Exit calibration** keeps finished vowels and discards unfinished takes. Your own guide can reflect a habit you want to change, so compare with the French voice too.',
         ('map', 'settings')),

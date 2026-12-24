@@ -108,6 +108,13 @@ Compare six Mac screens with the previous layout in
 `exports/voyelles-layout-20261224-111052.html`. The user is trying the
 sidebar version. Leave the recording controls in place for now.
 
+For calibration, show the timing beside the vowel. Start the sound before
+pressing Record and hold for both seconds until the feedback bar says
+“You can stop”. The sidebar counts accepted takes for the current vowel.
+Only **Save average** commits the guided set. A retry preserves accepted
+takes, while exiting discards the unfinished set. The learner confirmed
+the timing works. All 102 Voyelles tests passed with simulated audio.
+
 Native Mac checks covered an
 800-pixel-wide window, Settings, Tab traversal, shortcuts, silent input,
 calibration and preserving the round across Progress.

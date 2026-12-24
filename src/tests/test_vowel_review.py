@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from PyQt5.QtCore import Qt, QTimer
+from PyQt5.QtCore import QByteArray, Qt, QTimer
 from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import QApplication, QPushButton
 
@@ -128,6 +128,54 @@ class LearnerTests(unittest.TestCase):
         lab.skip.click()
         self.assertIn('Vowel 2 of 3', lab.goal.text())
         self.assertEqual(self.count('samples'), 0)
+
+    def test_calibration_guidance_through_retry_and_save(self):
+        lab = self.lab
+        lab.resize(800, 680)
+        lab.tabs.setCurrentIndex(1)
+        lab.calibrate.click()
+        self.app.processEvents()
+        self.assertTrue(lab.howto.isVisible())
+        self.assertIn('before', lab.howto.text())
+        self.assertIn('2 seconds', lab.howto.text())
+        self.assertIn('Start /i/', lab.status.text())
+        mic, stream = Mock(), Mock()
+        stream.readAll.return_value = QByteArray(bytes(16))
+
+        def take(valid=True):
+            with patch.object(devices, 'start_input', return_value=(mic, stream, devices.pcm_format(16000))), \
+                    patch('voyelles.lab.measure', return_value=(300, 2100) if valid else None), \
+                    patch.object(lab, 'play_pcm', return_value=True):
+                lab.rec.click()
+                self.assertIn('Keep holding /i/', lab.status.text())
+                if not valid:
+                    lab.hints.append('The resonances moved too much.')
+                lab.finish()
+                self.assertIn('You can stop', lab.status.text())
+                self.assertEqual(lab.save_button.isEnabled(), valid)
+                if valid:
+                    self.assertIn('Replay me', lab.status.text())
+                lab.play.click()
+
+        take()
+        self.assertIn('Accept take', lab.status.text())
+        lab.save_button.click()
+        take(False)
+        self.assertIn('Try this take again', lab.status.text())
+        self.assertIn('resonances', lab.status.text())
+        self.assertIn('1 of 3 accepted', lab.howto.text())
+        take()
+        lab.save_button.click()
+        self.assertEqual(self.count('samples'), 0)
+        self.assertIn('Take 3 of 3', lab.status.text())
+        take()
+        self.assertIn('Save average', lab.status.text())
+        lab.save_button.click()
+        self.assertEqual(self.count('samples'), 3)
+        self.assertIn('Saved 3 takes for /i/', lab.status.text())
+        self.assertIn('Start /y/', lab.status.text())
+        lab.calibrate.click()
+        self.assertIn('/i/ ×3', lab.counts.text())
 
     def test_compact_layout(self):
         lab = self.lab
