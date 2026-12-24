@@ -8,7 +8,8 @@ DEFAULTS = dict(batch=10, streak=4, initial=20, minimum=20, maximum=2000,
                 increase=25, decrease=25, shuffle=1, audio=0, answer_audio=0)
 FIELDS = ('kind', 'front', 'back', 'context', 'notes', 'source', 'sentence')
 STATE = ('phase', 'streak', 'hours', 'due', 'round', 'position', 'batch')
-TYPES = ('Texte à trous', 'Expression', 'Dialogue', 'Construction', 'Vocabulaire', 'Grammaire', 'Libre')
+LISTENING = 'Discrimination auditive'
+TYPES = ('Texte à trous', 'Expression', 'Dialogue', 'Construction', 'Vocabulaire', 'Grammaire', 'Libre', LISTENING)
 
 
 class Study:

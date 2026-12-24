@@ -1,7 +1,43 @@
 """Selectable rich text for the dictionary's sense pane."""
 from html import escape
+from itertools import zip_longest
 
-from PyQt5.QtWidgets import QTextBrowser, QWidget, QHBoxLayout, QVBoxLayout, QPushButton
+from PyQt5.QtCore import Qt, QSize
+from PyQt5.QtGui import QTextDocument
+from PyQt5.QtWidgets import QStyledItemDelegate, QStyleOptionViewItem, QStyle
+from PyQt5.QtWidgets import QTextBrowser, QWidget, QTabBar, QVBoxLayout
+
+
+class GlossDelegate(QStyledItemDelegate):
+    """Keep the French gloss as the spoken field, with English appended visually."""
+
+    def document(self, option, index):
+        doc = QTextDocument()
+        doc.setDefaultFont(option.font)
+        doc.setDocumentMargin(0)
+        html = escape(index.data())
+        english = index.data(Qt.UserRole)
+        if english:
+            html += '<br><i style="color:#386fa2">' + escape(english) + '</i>'
+        doc.setHtml(html)
+        doc.setTextWidth(max(1, self.parent().columnWidth(index.column()) - 12))
+        return doc
+
+    def sizeHint(self, option, index):
+        return QSize(self.parent().columnWidth(index.column()),
+                     int(self.document(option, index).size().height()) + 13)
+
+    def paint(self, painter, option, index):
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        opt.text = ''
+        opt.widget.style().drawControl(QStyle.CE_ItemViewItem, opt, painter, opt.widget)
+        doc = self.document(opt, index)
+        painter.save()
+        painter.setClipRect(opt.rect)
+        painter.translate(opt.rect.left() + 6, opt.rect.top() + (opt.rect.height() - doc.size().height()) / 2)
+        doc.drawContents(painter)
+        painter.restore()
 
 
 class SensePane(QWidget):
@@ -10,44 +46,46 @@ class SensePane(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
-        self.nav = QWidget()
-        self.nav.setStyleSheet("""
-            QWidget {background:#e7efed; border-radius:5px}
-            QPushButton {background:transparent; color:#275354; padding:8px 10px;
-                         font-size:13px; font-weight:bold; border-radius:4px}
-            QPushButton:hover:enabled {background:#d0e4e0}
-            QPushButton:focus {border:1px solid #14675f}
-        """)
-        bar = QHBoxLayout(self.nav)
-        bar.setContentsMargins(4, 2, 4, 2)
-        bar.setSpacing(1)
+        self.nav = QTabBar()
+        self.nav.setExpanding(False)
+        self.nav.setDrawBase(False)
+        self.nav.setStyleSheet('QTabBar::tab:disabled {color:#788787;background:#f5f7f6}')
+        for name in ('Relations', 'Combinaisons', 'Expressions', 'Grammaire', 'Difficultés',
+                     'Valence', 'Phonétique', 'Famille', 'Nuances'):
+            self.nav.addTab(name)
         self.browser = QTextBrowser()
         self.browser.setOpenLinks(False)
-        self.browser.document().setDocumentMargin(20)
-        self.browser.setStyleSheet('QTextBrowser {border-top:0; border-top-left-radius:0; border-top-right-radius:0}')
-        self.buttons = {}
-        for key, name in [('sense','Sens'), ('relations','Relations'), ('usage','Combinaisons'),
-                          ('idioms','Expressions'), ('grammar','Grammaire')]:
-            b = QPushButton(name)
-            b.clicked.connect(lambda _, section=key: self.jump(section))
-            self.buttons[key] = b
-            bar.addWidget(b)
-        bar.addStretch()
+        self.browser.document().setDefaultStyleSheet("a {color:#14675f}")
+        self.browser.document().setDocumentMargin(10)
+        self.sections = []
+        self.nav.currentChanged.connect(self.display)
         layout.addWidget(self.nav)
         layout.addWidget(self.browser, 1)
 
-    def jump(self, section):
-        if section == 'sense':
+    def display(self, index):
+        if index >= 0:
+            if callable(self.sections[index]):
+                self.sections[index] = self.sections[index]()
+            self.browser.setHtml(self.sections[index])
             self.browser.verticalScrollBar().setValue(0)
-        else:
-            self.browser.scrollToAnchor(section)
 
-    def show_sections(self, sections):
-        for key, b in self.buttons.items():
-            b.setVisible(bool(sections.get(key)))
-        self.nav.setVisible(any(sections.values()))
-        self.browser.setHtml(''.join(sections.values()))
-        self.jump('sense')
+    def show_sections(self, sections, reset=False):
+        self.sections = sections
+        index = self.nav.currentIndex()
+        self.nav.blockSignals(True)
+        for i in range(4, len(sections)):
+            self.nav.setTabVisible(i, bool(sections[i]))
+        for i, body in enumerate(sections):
+            self.nav.setTabEnabled(i, bool(body))
+        if reset or index < 0 or not sections[index]:
+            index = next((i for i, body in enumerate(sections) if body), 0)
+        # Qt 5 can retain zero-width rectangles when a previously hidden tab returns.
+        self.nav.setExpanding(True)
+        self.nav.setExpanding(False)
+        self.nav.setCurrentIndex(index)
+        self.nav.blockSignals(False)
+        self.nav.setVisible(any(sections))
+        self.display(index)
 
 
 def paragraph(body, style='', margin='0 0 7px 0'):
@@ -60,30 +98,33 @@ def field(label, value):
     return paragraph(f'<span style="color:#50687a;font-weight:bold">{escape(label)}</span> &nbsp;{escape(value)}')
 
 
-def section(key, title, body):
-    if not body:
+def table(headers, widths, rows, grouped=False):
+    """Use a rich-text table so individual phrases remain selectable for cards."""
+    if not rows:
         return ''
-    return ('<hr color="#dce7e5">' +
-            paragraph(f'<a name="{key}">{title}</a>', 'color:#12665e;font-size:13px;font-weight:bold',
-                      '10px 0 9px 0') + body)
-
-
-def example_box(text):
-    return ('<table width="100%" cellspacing="0" cellpadding="0"><tr>'
-            '<td width="4" bgcolor="#439c90"></td>'
-            '<td bgcolor="#edf7f4" style="padding:10px 14px">'
-            + paragraph(escape(text), 'font:italic 18px Georgia;color:#224c4b', '0') + '</td></tr></table>')
+    html = ['<table width="99%" cellspacing="1" cellpadding="7" bgcolor="#dce7e5">']
+    if grouped:
+        html.append('<tr><th rowspan="2" width="23%">Synonymes</th>'
+                    '<th rowspan="2" width="23%">Antonymes</th>'
+                    '<th colspan="2">Autres relations</th></tr>')
+    html.append('<tr>')
+    for label, width in zip(headers, widths):
+        html.append(f'<th width="{width}%">{label}</th>')
+    html.append('</tr>')
+    for i, row in enumerate(rows):
+        color = '#f3f8f7' if i % 2 else '#ffffff'
+        html.append('<tr>')
+        for cell in row:
+            html.append(f'<td valign="top" bgcolor="{color}">{cell or ""}</td>')
+        html.append('</tr>')
+    html.append('</table>')
+    return '<style>th {background-color:#e4efed;color:#244e50}</style>' + ''.join(html)
 
 
 def render(db, entry, sense, aliases, done):
-    lid, _, category, gender, _ = entry
+    lid = entry[0]
     targets = []
 
-    def strings(sql, key):
-        return ' · '.join(r[0] for r in db.execute(sql + ' ORDER BY id', (key,)))
-
-    ipa = strings('SELECT api FROM prononciations WHERE lexeme_id=?', lid)
-    metadata = [category, gender, ipa]
     grammar = ''
     verb = db.execute('SELECT groupe,auxiliaire,participe_passe FROM details_lexemes '
                       'WHERE lexeme_id=?', (lid,)).fetchone()
@@ -94,29 +135,19 @@ def render(db, entry, sense, aliases, done):
             'SELECT forme,genre,nombre FROM formes_flechies WHERE lexeme_id=? ORDER BY id', (lid,)):
         grammar += field(' '.join(filter(None, [genre, number])).capitalize(), form)
 
-    intro = relations = usage = idioms = badge = ''
+    synonyms, antonyms, others = [], [], []
+    combinations = []
+    example = None
     if sense:
-        sid, number, definition, example, register = sense
-        badge = f'<b style="color:#14675f">SENS {number:02}</b> &nbsp; '
-        metadata.append(register)
-        extra = db.execute('SELECT niveau_cecr,transitivite,usage,region,pronominal FROM details_sens '
+        sid, _, _, example, _ = sense
+        extra = db.execute('SELECT transitivite,usage,region,pronominal FROM details_sens '
                            'WHERE sens_id=?', (sid,)).fetchone()
         if extra:
-            level, transitivity, note, region, pronominal = extra
-            if level:
-                metadata.append('CECR estimé ' + level)
-            metadata.append(region)
+            transitivity, note, region, pronominal = extra
+            grammar += field('Usage', note) + field('Région', region)
             grammar += field('Transitivité', transitivity)
             if pronominal is not None:
                 grammar += field('Pronominal', 'oui' if pronominal else 'non')
-        intro = paragraph(escape(definition), 'font: bold 22px Georgia;color:#20334a', '8px 0 6px 0')
-        english = strings('SELECT anglais FROM traductions WHERE sens_id=?', sid)
-        if english:
-            intro += paragraph('<b style="font-size:12px">EN</b> &nbsp;' + escape(english),
-                               'font-size:16px;color:#116860', '0 0 12px 0')
-        intro += example_box(example)
-        if extra and note:
-            intro += field('Usage', note)
         for kind, term, nuance in db.execute(
                 'SELECT type_relation,terme_cible,nuance FROM relations_lexicales WHERE sens_id=? ORDER BY id', (sid,)):
             targets.append(term)
@@ -124,28 +155,51 @@ def render(db, entry, sense, aliases, done):
             if term.casefold() not in aliases:
                 state = 'non disponible' if term.casefold() in done else 'à charger'
                 marker = f' <span style="color:#657788;font-size:13px"> · {state}</span>'
-            relations += paragraph(f'<span style="color:#50687a">{escape(kind.capitalize())}</span> &nbsp;'
-                                   f'<a href="{len(targets)-1}" style="color:#14675f;font-weight:bold">'
-                                   f'{escape(term)}</a>{marker}')
+            link = (f'<a href="{len(targets)-1}" style="color:#14675f;font-weight:bold">'
+                    f'{escape(term)}</a>{marker}')
             if nuance:
-                relations += paragraph(escape(nuance), 'color:#50687a', '0 0 10px 14px')
-        usage = field('Collocations du sens', strings(
-            'SELECT expression FROM collocations WHERE sens_id=?', sid))
+                link += paragraph(escape(nuance), 'color:#50687a', '4px 0 0 0')
+            if kind == 'synonyme':
+                synonyms.append(link)
+            elif kind == 'antonyme':
+                antonyms.append(link)
+            else:
+                others.append((escape(kind), link))
+        for (phrase,) in db.execute(
+                'SELECT expression FROM collocations WHERE sens_id=? ORDER BY id', (sid,)):
+            combinations.append(('Collocation', escape(phrase), ''))
         for pattern, sentence in db.execute(
                 'SELECT construction,exemple FROM constructions WHERE sens_id=? ORDER BY id', (sid,)):
-            usage += paragraph(escape(pattern), 'font-weight:bold')
-            usage += paragraph(escape(sentence), 'font:italic 17px Georgia;color:#40576b', '0 0 12px 14px')
+            combinations.append(('Construction', escape(pattern), escape(sentence or '')))
 
-    intro = paragraph(badge + escape('   ·   '.join(filter(None, metadata))),
-                      'color:#53697a;font-size:14px') + intro
-    usage += field('Collocations générales', strings(
-        'SELECT expression FROM collocations WHERE lexeme_id=?', lid))
-    for phrase, gloss, sentence in db.execute(
-            'SELECT expression,definition,exemple FROM expressions WHERE lexeme_id=? ORDER BY id', (lid,)):
-        idioms += paragraph(escape(phrase), 'font:bold 18px Georgia;color:#20334a')
-        idioms += paragraph(escape(gloss))
-        idioms += paragraph(escape(sentence), 'font:italic 17px Georgia;color:#40576b', '0 0 15px 14px')
-    return dict(sense=intro, relations=section('relations', 'RELATIONS', relations),
-                usage=section('usage', 'COLLOCATIONS ET CONSTRUCTIONS', usage),
-                idioms=section('idioms', 'EXPRESSIONS', idioms),
-                grammar=section('grammar', 'GRAMMAIRE', grammar)), targets
+    for (phrase,) in db.execute(
+            'SELECT expression FROM collocations WHERE lexeme_id=? ORDER BY id', (lid,)):
+        combinations.append(('Générale', escape(phrase), ''))
+    if example:
+        combinations.append(('Exemple du sens', '', escape(example)))
+    expressions = [(escape(phrase), escape(gloss), escape(sentence or ''))
+                   for phrase, gloss, sentence in db.execute(
+                       'SELECT expression,definition,exemple FROM expressions WHERE lexeme_id=? ORDER BY id', (lid,))]
+    relations = [(syn, ant, *(other or ('', '')))
+                 for syn, ant, other in zip_longest(synonyms, antonyms, others)]
+    return [
+        table(('Type', 'Mot'), (21, 33), relations, grouped=True),
+        table(('Type', 'Combinaison', 'Exemple'), (21, 34, 45), combinations),
+        table(('Expression', 'Définition', 'Exemple'), (27, 34, 39), expressions),
+        grammar,
+    ], targets
+
+def valence(db, lid, current):
+    rows = []
+    for sid, number, gloss, transitivity, pronominal, pattern, example in db.execute("""
+            SELECT s.id,s.numero,s.definition,d.transitivite,d.pronominal,c.construction,c.exemple
+            FROM sens s LEFT JOIN details_sens d ON d.sens_id=s.id
+            LEFT JOIN constructions c ON c.sens_id=s.id
+            WHERE s.lexeme_id=? ORDER BY s.numero,s.id,c.id""", (lid,)):
+        label = f'<a href="sense:{sid}">{number} · {escape(gloss)}</a>'
+        if sid == current:
+            label = '<b style="background-color:#cce9e5">▶ ' + label + '</b>'
+        kind = [transitivity, 'Pronominal' if pronominal else None]
+        rows.append((label, escape(' · '.join(filter(None, kind)) or '—'),
+                     '<b>' + escape(pattern or 'Non renseignée') + '</b>', escape(example or '')))
+    return table(('Sens', 'Emploi', 'Construction', 'Exemple'), (25, 18, 24, 33), rows)

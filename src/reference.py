@@ -31,6 +31,7 @@ import pymupdf as pdf
 from cards import button
 from pdf_zoom import PdfZoom
 import difficulty_index as layout_index
+import difficulty_entries
 import re
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -249,23 +250,58 @@ class Difficulties(QWidget):
                 )
         self.reload()
 
-    def reload(self):
+    def open_indexed(self, item, page):
+        path = difficulty_entries.source(self.directory, item.book)
+        if not path.is_file():
+            self.info.setText(f"PDF introuvable · {item.book}")
+            return
+        if path not in self.books:
+            self.reload(indexed_only=True)
+        if path not in self.books:
+            return
+        self.scope.blockSignals(True)
+        for i in range(self.scope.count()):
+            if self.scope.itemData(i) == path:
+                self.scope.setCurrentIndex(i)
+                break
+        self.scope.blockSignals(False)
+        self.search.setText(item.title)
+        self.populate()
+        for i in range(self.tree.topLevelItemCount()):
+            root = self.tree.topLevelItem(i)
+            for j in range(root.childCount()):
+                node = root.child(j)
+                if node.data(0, Qt.UserRole) == (str(path), item.page, item.mark):
+                    self.tree.setCurrentItem(node)
+                    self.tree.scrollToItem(node)
+                    break
+        self.tabs.setCurrentIndex(0)
+        self.tabs.show()
+        mark = item.mark if page == item.page else None
+        self.viewer.open(path, page, item.title, mark)
+
+    def reload(self, *, indexed_only=False):
         if self.worker.state():
             return
         self.queue.clear()
         self.books.clear()
         self.outlines.clear()
         self.pages.clear()
-        self.index.parent.mkdir(exist_ok=True, parents=True)
-        db = sqlite3.connect(self.index)
-        db.execute("CREATE TABLE IF NOT EXISTS books(name TEXT PRIMARY KEY, stamp INTEGER)")
-        stamps = dict(db.execute("SELECT * FROM books"))
-        db.execute(
-            "CREATE TABLE IF NOT EXISTS layouts(book TEXT PRIMARY KEY,stamp INTEGER,version INTEGER)"
-        )
-        layouts = dict(
-            db.execute("SELECT book,stamp FROM layouts WHERE version=?", (layout_index.VERSION,))
-        )
+        if indexed_only:
+            db = difficulty_entries.connect(self.index)
+        else:
+            self.index.parent.mkdir(exist_ok=True, parents=True)
+            db = sqlite3.connect(self.index)
+            db.execute("CREATE TABLE IF NOT EXISTS books(name TEXT PRIMARY KEY, stamp INTEGER)")
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS layouts(book TEXT PRIMARY KEY,stamp INTEGER,version INTEGER)"
+            )
+            stamps = dict(db.execute("SELECT * FROM books"))
+            layouts = dict(
+                db.execute("SELECT book,stamp FROM layouts WHERE version=?", (layout_index.VERSION,))
+            )
+        if indexed_only:
+            indexed = {row[0] for row in db.execute('SELECT DISTINCT book FROM pages')}
         self.scope.blockSignals(True)
         self.scope.clear()
         self.scope.addItem("Tous les ouvrages", None)
@@ -284,19 +320,22 @@ class Difficulties(QWidget):
             book = layout_index.edition(path, self.books[path][0])
             self.scope.addItem(book or path.stem[:28], path)
             stamp = path.stat().st_mtime_ns
-            if stamps.get(path.name) == stamp:
+            if indexed_only and path.name not in indexed:
+                continue
+            if indexed_only or stamps.get(path.name) == stamp:
                 self.read_pages(db, path)
             else:
                 self.queue.append((path, False))
             if book:
-                if layouts.get(path.name) == stamp:
+                if indexed_only or layouts.get(path.name) == stamp:
                     self.read_outline(db, path)
                 else:
                     self.queue.append((path, True))
         self.scope.blockSignals(False)
         db.close()
-        self.populate()
-        self.advance()
+        if not indexed_only:
+            self.populate()
+            self.advance()
 
     def read_pages(self, db, path):
         for page, text in db.execute(

@@ -29,6 +29,7 @@ def bundle(dictionary_only=False):
         files += [ROOT / x for x in ('README.md', 'PROJECT_CONTEXT.md', 'requirements.txt', '.gitignore')]
         for pattern in ('src/*.py', 'src/tests/*.py', 'src/*.sql', 'src/*.html', 'docs/*.md'):
             files.extend(ROOT.glob(pattern))
+        files.extend((ROOT / 'exports/nuances').glob('*.png'))
         grammar = ROOT / 'src/grammar'
         files.extend(p for p in grammar.rglob('*') if p.is_file() and
                      p.suffix in {'.py', '.sql', '.tsv', '.html', '.js', '.css'})
@@ -39,7 +40,8 @@ def bundle(dictionary_only=False):
                     files.append(pdf)
                     break
         grammar_db = 'data/grammar.db' if (ROOT / 'data/grammar.db').is_file() else 'sources/grammar.db'
-        for optional in ('data/apprentissage.db', grammar_db,
+        for optional in ('data/apprentissage.db', grammar_db, 'exports/etymologies.json',
+                         'data/nuances.db', 'sources/Nuances.pdf', 'exports/nuances.tsv',
                          'sources/DICTIONNAIRE DES COMBINAISONS DE MOTS Le Robert.pdf'):
             if (ROOT / optional).is_file():
                 files.append(ROOT / optional)

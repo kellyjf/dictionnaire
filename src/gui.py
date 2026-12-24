@@ -1,13 +1,15 @@
 """French dictionary browser. Run with python src/gui.py."""
 from card_media import start_clip
 from speech import VOICE_KEY, command
-from sense_view import SensePane, render
+from sense_view import GlossDelegate, SensePane, render, valence
+import families
+import phonetics
 import sqlite3
 import sys
 import unicodedata
 
-from PyQt5.QtCore import Qt, QProcess, QTimer
-from PyQt5.QtGui import QKeySequence, QTextCursor
+from PyQt5.QtCore import Qt, QProcess, QSettings, QTimer
+from PyQt5.QtGui import QDesktopServices, QKeySequence, QTextCursor
 from PyQt5.QtWidgets import (
     QApplication, QAbstractItemView, QHeaderView, QHBoxLayout, QInputDialog,
     QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu,
@@ -17,12 +19,14 @@ from PyQt5.QtWidgets import (
 
 from questions import Questions, import_history
 from reference import Difficulties
+import difficulty_entries
+from nuance_view import Nuances
 from grammar_bridge import browser
 from grammar.common import reference_db
 from pathlib import Path
 from robert import Combinations
 from cards import Editor, Grammar, button, cut, selected_card
-from study import Study
+from study import Study, LISTENING
 from practice import Library, Practice, Preferences, Statistics
 from load import DB, DEFAULT_MODEL, ROOT, initialize_schema
 
@@ -33,7 +37,7 @@ def fold(text):
 
 
 class Dictionary(QMainWindow):
-    def __init__(self, db, study_path=":memory:", grammar_path=None):
+    def __init__(self, db, study_path=":memory:", grammar_path=None, settings=None):
         super().__init__()
         self.db = db
         self.study = Study(study_path)
@@ -45,6 +49,12 @@ class Dictionary(QMainWindow):
             self.grammar.create_function('fold', 1, lambda text: fold(text or ''))
             self.concepts = dict(self.grammar.execute('SELECT id,name FROM concepts ORDER BY name'))
         self.history = []
+        self.recent_settings = settings
+        if settings is None and study_path != ':memory:':
+            self.recent_settings = QSettings('Dictionnaire', 'Dictionnaire')
+        self.recent = (self.recent_settings.value('recentWords', [], type=list)[:10]
+                       if self.recent_settings is not None else [])
+        self.refreshing = False
         self.current = None
         self.loading = None
         self.setWindowTitle('Dictionnaire')
@@ -68,6 +78,10 @@ class Dictionary(QMainWindow):
             QSplitter::handle {background:#faf9f5}
         """)
         self.clip = None
+        self.next_word = None
+        self.pair_pause = QTimer(self, singleShot=True, interval=1000)
+        self.pair_pause.setTimerType(Qt.PreciseTimer)
+        self.pair_pause.timeout.connect(lambda: self.speak(self.next_word))
         self.player = QProcess(self)
         self.player.finished.connect(self.clip_finished)
         self.player.errorOccurred.connect(self.clip_error)
@@ -93,6 +107,12 @@ class Dictionary(QMainWindow):
         self.search = QLineEdit(placeholderText='Rechercher un mot…')
         self.search.setClearButtonEnabled(True)
         nav.addWidget(self.search)
+        self.recent_button = QPushButton('Mots récents')
+        self.recent_menu = QMenu(self.recent_button)
+        self.recent_menu.aboutToShow.connect(self.populate_recent)
+        self.recent_button.setMenu(self.recent_menu)
+        self.recent_button.setEnabled(bool(self.recent))
+        nav.addWidget(self.recent_button)
         self.list = QListWidget()
         nav.addWidget(self.list)
         self.refresh_button = QPushButton('Actualiser')
@@ -128,7 +148,9 @@ class Dictionary(QMainWindow):
         panes = QSplitter(Qt.Vertical)
         main.addWidget(panes)
         self.table = QTableWidget(0, 4)
-        self.table.setHorizontalHeaderLabels(['N°', 'Définition', 'Exemple', 'Registre'])
+        self.table.setHorizontalHeaderLabels(['N°', 'Définition', 'Exemple', 'Registre · CECR'])
+        self.table.setItemDelegateForColumn(1, GlossDelegate(self.table))
+        self.table.horizontalHeaderItem(3).setToolTip('Registre et niveau CECR estimé')
         self.table.verticalHeader().hide()
         header = self.table.horizontalHeader()
         for i in range(4):
@@ -154,7 +176,7 @@ class Dictionary(QMainWindow):
         self.list.itemClicked.connect(self.choose)
         self.list.itemActivated.connect(self.choose)
         self.table.currentCellChanged.connect(self.describe)
-        self.detail.anchorClicked.connect(lambda url: self.follow(self.targets[int(url.path())]))
+        self.detail.anchorClicked.connect(self.detail_link)
         self.back.clicked.connect(self.previous)
         self.refresh_button.clicked.connect(self.refresh)
         self.offer.clicked.connect(self.request)
@@ -172,6 +194,7 @@ class Dictionary(QMainWindow):
         self.grammar_page.resize(1080,720)
         self.books = None
         self.difficulties = Difficulties(self)
+        self.nuances = Nuances(self)
         self.questions = Questions(self)
         if study_path != ':memory:':
             try:
@@ -184,6 +207,7 @@ class Dictionary(QMainWindow):
         tools.addAction('Diagrammeur', self.show_diagram)
         tools.addAction('Difficultés', self.show_difficulties)
         tools.addAction('Collocations', lambda: self.present(self.robert))
+        tools.addAction('Nuances', lambda: self.show_nuances())
         tools.addAction('Questions', self.show_questions)
         self.library = Library(self)
         self.learning = Practice(self, 'learning')
@@ -203,6 +227,7 @@ class Dictionary(QMainWindow):
                 self.tabs.currentWidget() in (self.learning, self.review)))
         self.refresh()
         self.search.setFocus()
+        self.search.selectAll()
 
     @staticmethod
     def present(window):
@@ -258,6 +283,10 @@ class Dictionary(QMainWindow):
         self.questions.refresh(ref)
         self.present(self.questions)
 
+    def show_nuances(self, gid=None):
+        self.nuances.refresh(gid)
+        self.present(self.nuances)
+
     def show_difficulties(self):
         if not self.difficulties.books:
             self.difficulties.reload()
@@ -300,6 +329,9 @@ class Dictionary(QMainWindow):
                         if row[0] == ref:
                             self.table.setCurrentCell(i, 1)
                 return
+        elif entity == 'nuance':
+            self.show_nuances(ref)
+            return
         elif entity == 'question':
             self.show_questions(ref=ref)
             return
@@ -390,6 +422,9 @@ class Dictionary(QMainWindow):
         if widget in (self.robert.text, self.robert.table) and hasattr(self.robert, 'source'):
             data['source'] = self.robert.source
             links = [('robert', str(self.robert.article), self.robert.source)]
+        elif widget is self.nuances.text:
+            data['source'] = 'Nuances'
+            links = self.nuances.links()
         elif widget is self.difficulties.text:
             data['source'] = self.difficulties.source
         elif self.books and widget in (self.books.topic_text,self.books.concept_view,
@@ -414,6 +449,8 @@ class Dictionary(QMainWindow):
             field.selectAll()
 
     def refresh(self):
+        self.nuances.catalogue.reload()
+        self.sounds = None
         self.entries = {r[0]: r for r in self.db.execute(
             'SELECT id,lemme,categorie,genre,requete FROM lexemes ORDER BY lemme,id')}
         self.aliases = {}
@@ -430,8 +467,11 @@ class Dictionary(QMainWindow):
         self.words = [(fold(w), w) for k, w in self.known.items()
                       if k not in self.done and k not in self.aliases]
         self.filter()
+        self.refreshing = True
         if self.current is None:
-            if self.entries:
+            if self.recent:
+                self.reopen(self.recent[0])
+            elif self.entries:
                 self.open_entry(next(iter(self.entries)))
             else:
                 self.follow(self.words[0][1] if self.words else '')
@@ -439,6 +479,7 @@ class Dictionary(QMainWindow):
             self.open_entry(self.current, self.table.currentRow())
         else:
             self.follow(str(self.current))
+        self.refreshing = False
 
     def filter(self):
         self.timer.stop()
@@ -471,6 +512,8 @@ class Dictionary(QMainWindow):
         key = term.casefold()
         if key in self.aliases or key in self.known or key in self.done:
             self.follow(self.known.get(key, term))
+        elif self.nuances.catalogue.panel(term):
+            self.follow(term)
         elif self.list.count():
             self.choose(self.list.item(0))
         else:
@@ -483,7 +526,25 @@ class Dictionary(QMainWindow):
         else:
             self.follow(target)
 
-    def remember(self, target):
+    def populate_recent(self):
+        self.recent_menu.clear()
+        for word in self.recent:
+            action = self.recent_menu.addAction(word.replace('&', '&&'))
+            action.triggered.connect(lambda checked, term=word: self.reopen(term))
+
+    def reopen(self, word):
+        self.search.setText(word)
+        self.follow(word)
+
+    def remember(self, target, term=None):
+        word = term or (self.entries[target][1] if isinstance(target, int) else target)
+        if not self.refreshing and word:
+            others = [w for w in self.recent if w.casefold() != word.casefold()]
+            self.recent = [word] + others[:9]
+            self.recent_button.setEnabled(True)
+            if self.recent_settings is not None:
+                self.recent_settings.setValue('recentWords', self.recent)
+                self.recent_settings.sync()
         if self.current is not None and self.current != target:
             self.history.append((self.current, self.table.currentRow()))
         self.current = target
@@ -506,7 +567,7 @@ class Dictionary(QMainWindow):
             self.filter()
             if self.current == term:
                 self.current = None
-            self.open_entry(ids[0])
+            self.open_entry(ids[0], term=term)
             return
         self.remember(term)
         self.title.setText(term)
@@ -516,46 +577,125 @@ class Dictionary(QMainWindow):
         self.suggestion.hide()
         self.offer.setVisible(bool(term) and key not in self.done)
         self.offer.setText(f'Charger « {term} » avec {DEFAULT_MODEL}…')
+        panel = self.nuances.catalogue.panel(term)
+        if panel:
+            self.sense_pane.show_sections([''] * (self.sense_pane.nav.count()-1) + [panel], True)
+            return
         self.sense_pane.nav.hide()
         self.detail.setPlainText('Aucun lexème trouvé lors de la recherche précédente.'
                                  if key in self.done else 'Ce mot ne figure pas encore dans la base locale.')
 
-    def open_entry(self, lid, row=0):
-        self.remember(lid)
+    def open_entry(self, lid, row=0, term=None):
+        self.remember(lid, term)
         _, lemma, cat, genre, query = self.entries[lid]
+        self.lookup_term = term or lemma
         self.title.setText(lemma)
         self.ipa.setText('  ·  '.join(r[0] for r in self.db.execute(
             'SELECT api FROM prononciations WHERE lexeme_id=? ORDER BY id', (lid,))))
         self.offer.hide()
         self.table.show()
         self.table.blockSignals(True)
-        self.senses = self.db.execute('SELECT id,numero,definition,exemple,registre FROM sens '
-                                      'WHERE lexeme_id=? ORDER BY numero,id', (lid,)).fetchall()
+        rows = self.db.execute("""
+            SELECT s.id,s.numero,s.definition,s.exemple,s.registre,d.niveau_cecr,
+                   (SELECT group_concat(anglais, ' · ') FROM
+                       (SELECT anglais FROM traductions WHERE sens_id=s.id ORDER BY id))
+            FROM sens s LEFT JOIN details_sens d ON d.sens_id=s.id
+            WHERE s.lexeme_id=? ORDER BY s.numero,s.id""", (lid,)).fetchall()
+        self.senses = [row[:5] for row in rows]
         self.table.setRowCount(len(self.senses))
         self.suggestion.setVisible(bool(self.senses))
         for r, sense in enumerate(self.senses):
-            for c, text in enumerate(sense[1:]):
+            level, english = rows[r][5:]
+            register = ' · '.join(filter(None, (sense[4], level)))
+            for c, text in enumerate((*sense[1:4], register)):
                 if c == 0 and self.flagged(self.sense_links(r)[0]):
                     text = "★ "+str(text)
                 self.table.setItem(r, c, QTableWidgetItem(str(text)))
+                if c == 1 and english:
+                    self.table.item(r,c).setData(Qt.UserRole, english)
                 if c == 2 and self.flagged(('exemple',str(sense[0]))):
                     self.table.item(r,c).setToolTip('★ Dans mes cartes')
         self.table.resizeRowsToContents()
         if self.senses:
             self.table.setCurrentCell(max(0, min(row, len(self.senses)-1)), 1)
         self.table.blockSignals(False)
-        self.describe()
+        self.describe(reset=True)
         if not self.loading:
             self.statusBar().showMessage(f'{cat} · {genre or "—"} · {len(self.senses)} sens · requête « {query} »')
 
-    def describe(self, *_):
+    def describe(self, *_, reset=False):
         lid = self.current
         if lid not in self.entries:
             return
         row = self.table.currentRow()
         sense = self.senses[row] if 0 <= row < len(self.senses) else None
         sections, self.targets = render(self.db, self.entries[lid], sense, self.aliases, self.done)
-        self.sense_pane.show_sections(sections)
+        books = self.difficulties
+        self.difficulty_matches = difficulty_entries.matches(books.index, self.entries[lid][1])
+        sections.append((lambda: difficulty_entries.render(
+            books.index, books.directory, self.difficulty_matches)) if self.difficulty_matches else '')
+        _, lemma, category, _, _ = self.entries[lid]
+        sections.append((lambda: valence(self.db, lid, sense[0] if sense else None))
+                        if category in ('verbe', 'locution verbale') else '')
+        sections.append((lambda: self.sound_page(lid, lemma)) if self.ipa.text() else '')
+        accounts, related = families.lookup(lemma, category)
+        sections.append((lambda: families.render(self.db, accounts, related, self.aliases))
+                        if accounts or related else '')
+        sections.append(self.nuances.catalogue.panel(lemma, self.lookup_term))
+        self.sense_pane.show_sections(sections, reset)
+
+    def sound_page(self, lid, lemma):
+        if self.sounds is None:
+            self.sounds = phonetics.Sounds(self.db)
+        self.pairs = []
+        return phonetics.render(self.sounds, lid, lemma, self.pairs)
+
+    def sound_action(self, action, index):
+        target, word, a, b = self.pairs[index]
+        lemma = self.entries[self.current][1]
+        if action in ('first', 'second'):
+            self.speak(lemma if action == 'first' else word)
+        elif action == 'listen':
+            self.speak(lemma, then=word)
+        elif action == 'quiz':
+            dialog = phonetics.ListeningQuiz(self, (lemma, word))
+            dialog.exec_()
+            dialog.deleteLater()
+        else:
+            data = dict(kind=LISTENING, context='Phonétique',
+                        front=f'Quel mot entendez-vous ?\n{lemma} ou {word} ?',
+                        back=lemma + '\n' + word,
+                        notes=f"{lemma} /{''.join(a)}/ · {word} /{''.join(b)}/",
+                        source='Dictionnaire · Phonétique')
+            self.edit_card(data, [('lexeme', str(self.current), lemma), ('lexeme', str(target), word)])
+
+    def detail_link(self, url):
+        if url.isRelative() and url.hasFragment():
+            self.detail.scrollToAnchor(url.fragment())
+        elif url.scheme() == 'nuance':
+            self.show_nuances(int(url.path()))
+        elif url.scheme() == 'lexeme':
+            self.open_entry(int(url.path()))
+        elif url.scheme() == 'word':
+            self.search.setText(url.path())
+            self.follow(url.path())
+        elif url.scheme() == 'https' and url.host() == 'fr.wiktionary.org':
+            QDesktopServices.openUrl(url)
+        elif url.scheme() == 'sense':
+            for i, sense in enumerate(self.senses):
+                if sense[0] == int(url.path()):
+                    self.table.setCurrentCell(i, 1)
+                    break
+        elif url.scheme() in ('first', 'second', 'listen', 'quiz', 'soundcard'):
+            self.sound_action(url.scheme(), int(url.path()))
+        elif url.scheme() == 'entry':
+            self.detail.scrollToAnchor('entry' + url.path())
+        elif url.scheme() == 'difficulty':
+            number, page = map(int, url.path().split('/'))
+            self.difficulties.open_indexed(self.difficulty_matches[number], page)
+            self.present(self.difficulties)
+        elif not url.scheme() and url.path().isdigit():
+            self.follow(self.targets[int(url.path())])
 
     def menu(self, widget, pos):
         selected = ''
@@ -604,19 +744,24 @@ class Dictionary(QMainWindow):
         if self.clip and code and status == QProcess.NormalExit:
             self.statusBar().showMessage('Enregistrement illisible. Vérifiez le format audio.')
         self.clip = None
+        if not code and status == QProcess.NormalExit and self.next_word:
+            self.pair_pause.start()
 
     def silence(self):
+        self.pair_pause.stop()
+        self.next_word = None
         for process in (self.voice, self.player):
             if process.state() != QProcess.NotRunning:
                 process.kill()
                 process.waitForFinished(1000)
 
-    def speak(self, text, key=None):
+    def speak(self, text, key=None, *, then=None):
         self.silence()
         cmd = command(key or self.study.config.get(VOICE_KEY), text)
         if not cmd:
             self.statusBar().showMessage('Lecture indisponible. Installez speech-dispatcher ou Piper.')
             return
+        self.next_word = then
         self.synthesizing = cmd[0] == sys.executable
         self.voice.start(*cmd)
         if self.synthesizing:
@@ -637,6 +782,9 @@ class Dictionary(QMainWindow):
             self.player.start('aplay', ['-q'])
             self.player.write(audio)
             self.player.closeWriteChannel()
+            # Piper only synthesized the word. Wait for aplay to finish.
+        elif self.next_word:
+            self.pair_pause.start()
 
     def request(self):
         term = self.current
@@ -681,7 +829,7 @@ class Dictionary(QMainWindow):
         if self.books:
             self.books.d_phrase.close()
             self.books.d_search.close()
-        for window in (self.books,self.grammar_page,self.robert,self.difficulties,self.questions):
+        for window in (self.books,self.grammar_page,self.robert,self.difficulties,self.nuances,self.questions):
             if window:
                 window.close()
         self.review.timer.stop()

@@ -35,7 +35,62 @@ The app also imports the previous grammar browser's saved answers from
 question and answer into the editor. Highlight a passage first to make a
 fill-in-the-blank card. Saved cards link back to the exchange.
 
+## Nuances
+
+Click **Nuance** or **Nombre** to sort by heading or group size. **Tous les mots**
+adds a sortable **Mot** column with one row per term per group. For instance,
+*arrêt* opens both *arrêté* and *jugement*. The size includes the heading once.
+Word mode filters the **Mot** column. Group mode also searches explanations,
+distinctions and example sentences.
+
+The comparison table has one row per term in this group. A sentence can
+distinguish meanings, register or typical usage even when another word is
+grammatical. The original explanation appears below under **À retenir**.
+Use **Image…** to attach an existing picture. The app saves a local PNG in
+`exports/nuances/<group id>.png` and displays it above the table. Pictures
+are optional and travel with the full private transfer.
+
+The five scans in `sources/Nuances.pdf` index words under named entries.
+They do not contain the full comparison boxes. The verified transcription
+in `exports/nuances.tsv` has three tab-separated fields per row in reading
+order (PDF page, word, group). A word can occur under several headings.
+Parenthetical forms keep their original wording. Browser searches ignore
+accents, while dictionary matches preserve them.
+
+The private SQLite file `data/nuances.db` contains `groupes`, membership
+and PDF positions in `mots`, one current French explanation per group in
+`explications`, per-term distinctions and examples in `contrastes`,
+and API records in `appels`. These include the returned model,
+input groups, raw response, token usage and cost estimate. The dictionary
+opens the database read-only. Copy these three files to a new machine
+or use the full private transfer. Git excludes the scans, index and database.
+
+Use **Créer une carte** for a whole comparison or select text and right-click
+for a cloze card. The source link on the card opens the group again.
+
+For a fresh local database, `python src/nuances.py --index exports/nuances.tsv`
+imports the index offline. Importing adds missing associations. An added
+member marks its group for regeneration. Preserve the database to retain
+stable card links and previously paid results.
+
+Only with a newly authorized budget, run `python src/nuances.py --budget USD`
+with a numeric total. This requests missing explanations from
+`gpt-6.3-astra` with storage disabled on the API. Use just one writer.
+The cumulative ceiling includes prior calls and outstanding reservations.
+Costs use the FLDB estimates of $8 and $40 per million input and output
+tokens. Check rates before running again. Use `--count` to limit the number
+of groups. Add `--contrasts` to generate missing comparison rows instead
+of the group summaries. Both tasks share the same cumulative cost ledger.
+Responses are committed by batch. **Actualiser** refreshes the view.
+
 ## Difficultés
+
+The dictionary shows a **Difficultés** tab for matching indexed headings.
+It matches the lemma, preserves accents and ignores OCR spacing differences.
+Use the book links at the top to jump between matches, then **Ouvrir dans
+Difficultés** to see the source page. The tab uses the existing index and
+reads the PDF text layer in column order. When searchable PDFs are missing,
+the indexed page text can include adjacent entries. Verify OCR against the scan.
 
 Use **Ajouter des PDF** or copy books to `sources/difficultes/` and click
 **Actualiser**. The app also detects filenames containing “difficultés”

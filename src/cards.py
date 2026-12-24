@@ -9,7 +9,7 @@ from PyQt5.QtWidgets import (
     QPushButton, QScrollArea, QSplitter, QTextBrowser, QVBoxLayout, QWidget,
 )
 
-from study import TYPES
+from study import LISTENING, TYPES
 from card_media import Attachment, SLOTS
 
 
@@ -69,6 +69,12 @@ class Editor(QDialog):
         self.kind.addItems(TYPES)
         self.kind.setCurrentText(data.get('kind', 'Dialogue'))
         form.addRow('Format', self.kind)
+        listening_hint = QLabel('Une réponse par ligne. Un mot sera tiré au hasard à chaque révision. '
+                                'Pour utiliser un enregistrement, gardez une seule réponse.')
+        listening_hint.setWordWrap(True)
+        listening_hint.setVisible(self.kind.currentText() == LISTENING)
+        self.kind.currentTextChanged.connect(lambda kind: listening_hint.setVisible(kind == LISTENING))
+        form.addRow(listening_hint)
         self.fields = {}
         for key, label, hint, height in [
             ('context', 'Situation', 'Ex. Au téléphone · reporter un rendez-vous', 0),
@@ -151,6 +157,10 @@ class Editor(QDialog):
         data = {k: w.toPlainText() if isinstance(w, QPlainTextEdit) else w.text()
                 for k, w in self.fields.items()}
         data['kind'] = self.kind.currentText()
+        if data['kind'] == LISTENING and ('front' in self.files or 'back' in self.files):
+            if len(data['back'].strip().splitlines()) != 1:
+                QMessageBox.warning(self, 'Écoute', 'Avec un enregistrement, indiquez un seul mot en réponse.')
+                return
         links = [self.links.item(i).data(Qt.UserRole) for i in range(self.links.count())]
         try:
             self.cid = self.app.study.save(data, links, self.cid, self.files)

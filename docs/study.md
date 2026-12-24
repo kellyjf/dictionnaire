@@ -121,3 +121,14 @@ La génération utilise `OPENAI_API_KEY`, le modèle d’image `gpt-image-2.5-fl
 et le modèle vocal Realtime `gpt-realtime-2.1-mini`. Les variables
 `OPENAI_IMAGE_MODEL` et `OPENAI_TTS_MODEL` permettent de choisir des modèles
 compatibles avec les mêmes API.
+
+## Comparer des mots
+
+Dans **Nuances**, lisez la colonne **Exemple en contexte** pour repérer
+ce qui distingue chaque mot. Utilisez **Créer une carte** pour réviser
+le groupe entier, ou sélectionnez un passage et faites un clic droit
+pour créer une carte à trous. Le lien source permet de revoir le groupe.
+
+Dans **Phonétique**, écoutez les deux mots en mode A/B. Une seconde
+les sépare. Pour travailler la distinction à l’oreille, essayez le quiz
+puis créez une carte d’écoute pour les sons que vous confondez.

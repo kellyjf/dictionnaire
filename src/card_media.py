@@ -8,6 +8,7 @@ import sys
 from PyQt5.QtCore import Qt, QTemporaryFile, QDir, QUrl, QBuffer, QIODevice
 from PyQt5.QtGui import QImage, QPixmap, QTextDocument, QDesktopServices
 from media_generation import GenerationDialog
+from study import LISTENING
 from PyQt5.QtWidgets import (
     QApplication,
     QInputDialog,
@@ -74,6 +75,8 @@ class Attachment(QWidget):
                 self.editor.app.speak(text)
 
     def spoken_text(self):
+        if self.editor.kind.currentText() == LISTENING:
+            return self.text("back").split("\n")[0]
         if self.slot == "front":
             return self.text("front").replace("____", " … ")
         return self.text("sentence") or self.text("back")

@@ -30,6 +30,86 @@ class Browser(unittest.TestCase):
         self.w.show()
         self.app.processEvents()
 
+    def test_recent_words_and_restart(self):
+        from tempfile import TemporaryDirectory
+        from PyQt5.QtCore import QSettings
+        with TemporaryDirectory() as tmp:
+            def launch():
+                settings = QSettings(tmp + '/prefs.ini', QSettings.IniFormat)
+                w = Dictionary(self.w.db, settings=settings)
+                self.addCleanup(w.close)
+                return w
+
+            w = launch()
+            w.refresh()
+            self.assertFalse(w.recent)
+            w.follow("faire")
+            self.assertEqual(launch().recent, ["faire"])
+            for n in range(12):
+                w.follow(f'mot {n}')
+            w.follow('créer')
+            w.follow('faire')
+            w.follow('créer')
+            self.assertEqual(len(w.recent), 10)
+            self.assertEqual(w.recent[:3], ['créer', 'faire', 'mot 11'])
+            w.search.setText('inachevé')
+            restored = launch()
+            self.assertEqual(restored.search.text(), 'créer')
+            self.assertEqual(restored.title.text(), 'créer')
+            self.assertFalse(restored.loading)
+            restored.populate_recent()
+            restored.recent_menu.actions()[1].trigger()
+            self.assertEqual(restored.title.text(), 'faire')
+            self.assertEqual(launch().title.text(), 'faire')
+
+    def test_difficulty_entry_and_browser_link(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from PyQt5.QtCore import QUrl
+        import pymupdf
+        from reference import index_book
+        from difficulty_entries import matches
+
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        w = self.w
+        books = w.difficulties
+        books.directory = Path(tmp.name)
+        books.index = books.directory / 'test.db'
+        path = books.directory / 'Test.pdf'
+        with pymupdf.open() as doc:
+            doc.new_page().insert_text((35, 90), 'Faire un dessin.')
+            page = doc.new_page()
+            page.insert_text((35, 80), 'Suite de la notice.')
+            page.insert_text((35, 180), 'Faire-part : autre notice.')
+            doc.save(path)
+        index_book(path, books.index)
+        db = sqlite3.connect(books.index)
+        with db:
+            db.execute('CREATE TABLE outline(book,entry,title,page,x,y,w,h,section)')
+            db.executemany('INSERT INTO outline VALUES(?,?,?,?,35,?,70,15,0)', [
+                (path.name, 1, 'FAI RE', 1, 70), (path.name, 2, 'Faire-part', 2, 160)])
+        db.close()
+        self.assertFalse(matches(books.index, 'fai'))
+        w.open_entry(1)
+        nav = w.sense_pane.nav
+        self.assertTrue(nav.isTabVisible(4))
+        nav.setCurrentIndex(4)
+        body = w.detail.toPlainText()
+        self.assertIn('Faire un dessin.', body)
+        self.assertIn('Suite de la notice.', body)
+        self.assertNotIn('autre notice', body)
+        self.assertEqual(w.detail.document().find('PDF 2').charFormat().anchorHref(), 'difficulty:0/2')
+        w.detail.anchorClicked.emit(QUrl('difficulty:0/2'))
+        self.assertEqual(books.viewer.number.value(), 2)
+        self.assertEqual(books.scope.currentData(), path)
+        self.assertTrue(books.isVisible())
+        self.assertFalse(books.worker.state())
+        w.entries[1] = (1, 'autre', 'nom', None, 'autre')
+        w.open_entry(1)
+        self.assertFalse(nav.isTabVisible(4))
+        self.assertNotIn('Suite de la notice.', w.detail.toPlainText())
+
     def test_search_and_link(self):
         w = self.w
         w.search.setText('creer')
@@ -55,8 +135,9 @@ class Browser(unittest.TestCase):
         from cards import selected_card
         w = self.w
         pane = w.sense_pane
-        self.assertTrue(pane.buttons['relations'].isVisible())
-        self.assertTrue(pane.buttons['grammar'].isHidden())
+        self.assertEqual(pane.nav.currentIndex(), 0)
+        self.assertFalse(pane.nav.isTabEnabled(3))
+        pane.nav.setCurrentIndex(1)
         self.assertEqual(w.targets, ['créer'])
         cursor = w.detail.document().find('un dessin')
         w.detail.setTextCursor(cursor)
@@ -65,14 +146,35 @@ class Browser(unittest.TestCase):
                          [(f'faire {n}', 'Exemple') for n in range(20)])
         w.describe()
         self.app.processEvents()
-        pane.buttons['usage'].click()
+        self.assertEqual(pane.nav.currentIndex(), 1)
+        self.assertIn('faire 19', w.detail.toPlainText())
+        w.detail.verticalScrollBar().setValue(100)
         self.assertGreater(w.detail.verticalScrollBar().value(), 0)
-        pane.buttons['sense'].click()
+        pane.nav.setCurrentIndex(0)
+        self.assertNotIn('faire 19', w.detail.toPlainText())
         self.assertEqual(w.detail.verticalScrollBar().value(), 0)
         w.follow('créer')
         self.assertTrue(pane.nav.isHidden())
         w.previous()
         self.assertTrue(pane.nav.isVisible())
+
+    def test_relations_first_and_links_survive_grouping(self):
+        w = self.w
+        w.db.executemany("INSERT INTO relations_lexicales VALUES(NULL,1,?,?,?)", [
+            ('quasi-synonyme', 'réaliser', 'Mettre en œuvre un projet.'),
+            ('antonyme', 'défaire', None)])
+        w.describe()
+        text = w.detail.toPlainText().strip()
+        self.assertTrue(text.startswith('Synonymes'))
+        self.assertLess(text.index('Antonymes'), text.index('Autres relations'))
+        self.assertIn('Mettre en œuvre', text)
+        self.assertIn('Type', text)
+        self.assertIn('Mot', text)
+        self.assertNotIn('Faire un dessin.', text)
+        self.assertNotIn('produire', text)
+        for term in ('créer', 'défaire', 'réaliser'):
+            link = w.detail.document().find(term).charFormat().anchorHref()
+            self.assertEqual(w.targets[int(link)], term)
 
     def test_ipa_in_headword_bar(self):
         w = self.w

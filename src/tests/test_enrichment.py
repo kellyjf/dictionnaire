@@ -64,7 +64,14 @@ class EnrichmentTests(unittest.TestCase):
         self.app = QApplication.instance() or QApplication([])
         window = Dictionary(self.db)
         self.addCleanup(window.close)
-        for text in ('to make', 'Pronominal', 'A1', 'avoir', 'faire mouche', 'usage fréquent'):
+        from PyQt5.QtCore import Qt
+        self.assertIn('to make', window.table.item(0, 1).data(Qt.UserRole))
+        self.assertIn('A1', window.table.item(0, 3).text())
+        self.assertNotIn('to make', window.detail.toPlainText())
+        window.sense_pane.nav.setCurrentIndex(2)
+        self.assertIn('faire mouche', window.detail.toPlainText())
+        window.sense_pane.nav.setCurrentIndex(3)
+        for text in ('Pronominal', 'avoir', 'usage fréquent'):
             self.assertIn(text, window.detail.toPlainText())
         self.app.processEvents()
 

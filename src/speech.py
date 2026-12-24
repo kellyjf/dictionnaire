@@ -14,17 +14,23 @@ MODELS = Path(__file__).resolve().parents[1] / 'data/voices'
 @lru_cache
 def voices():
     if sys.platform == 'darwin':
-        result = {'Flo (French (France))': 'Flo · France'}
+        result = {}
         try:
             listing = subprocess.check_output(['/usr/bin/say', '-v', '?'], text=True, timeout=3)
         except (OSError, subprocess.SubprocessError):
-            return result
+            return {'Flo (French (France))': 'Flo · France'}
         for line in listing.splitlines():
             match = re.match(r'(.+?)\s+fr_(FR|CA|BE|CH)\s+', line)
             if match:
                 voice, country = match.groups()
                 result[voice] = voice.replace(' (French (France))', '').replace(' (French (Canada))', '') + ' · ' + country
-        return result
+        # The first installed voice is the default for playback and the preferences panel.
+        def priority(name):
+            base = name.split(' (')[0]
+            quality = 0 if '(Premium)' in name else 1 if '(Enhanced)' in name else 2
+            return (not result[name].endswith(' · FR'), quality,
+                    base not in ('Audrey', 'Aurélie', 'Flo'), name)
+        return {name: result[name] for name in sorted(result, key=priority)}
     result = {}
     if find_spec('piper') and shutil.which('aplay'):
         for model in sorted(MODELS.glob('fr_*.onnx')):

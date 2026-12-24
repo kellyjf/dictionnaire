@@ -10,7 +10,8 @@ from PyQt5.QtWidgets import (QCheckBox, QComboBox, QFormLayout, QHBoxLayout,
 from card_media import display
 from cards import button, item, Suggestions
 from speech import VOICE_KEY, voices
-from study import TYPES
+from study import TYPES, LISTENING
+import random
 from dialogues import add_dialogues
 
 PHASES = {'new': 'Nouvelle', 'learning': 'En cours', 'active': 'Active'}
@@ -41,7 +42,7 @@ def render(card, links, answer):
             html += f"<p style='font-size:18px'>{rich(card['sentence'])}</p>"
         html += f"<p>{rich(card['notes'])}</p>"
         for entity, ref, label in links:
-            if entity in ('sens', 'concept', 'rule', 'example', 'lexeme', 'robert', 'question', 'exemple'):
+            if entity in ('sens', 'concept', 'rule', 'example', 'lexeme', 'robert', 'question', 'exemple', 'nuance'):
                 html += f'<p><a href="{entity}/{int(ref)}">{rich(label)}</a></p>'
         html += f"<p style='color:#647883'>{rich(card['source'])}</p>"
     return html
@@ -278,11 +279,16 @@ class Practice(QWidget):
                                       (time.time(), context)).fetchone()[0]
             self.info.setText(f"{n} à réviser   |   Intervalle : {c['hours']:.1f} h")
         self.files = self.store.media(c['id'])
+        if c['kind'] == LISTENING and not ('front' in self.files or 'back' in self.files):
+            # Draw once per presentation so replay and reveal use the same word.
+            choices = [w.strip() for w in c['back'].splitlines() if w.strip()]
+            if choices:
+                self.card = c = dict(c, back=random.choice(choices))
         display(self.text, render(c, [], False), self.files)
         self.play.setVisible(bool(c['front'] or 'front' in self.files))
         self.play.setText('▶ Question · P' if 'front' in self.files else 'Écouter · P')
         self.started = time.monotonic()
-        if self.store.config['audio']:
+        if self.store.config['audio'] or c['kind'] == LISTENING:
             self.listen()
 
     def flip(self):
@@ -304,6 +310,9 @@ class Practice(QWidget):
             slot = 'back' if self.shown else 'front'
             if slot in self.files:
                 self.app.play_clip(self.files[slot])
+                return
+            if self.card['kind'] == LISTENING:
+                self.app.speak(self.card['back'].split('\n')[0])
                 return
             if not self.card[slot]:
                 return

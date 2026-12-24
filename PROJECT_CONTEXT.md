@@ -62,6 +62,24 @@ Keep source and tests under `src/`, documentation in `docs/`, databases in
   and the rebuild tools. The old Claude API workflow is retired. Added
   left-drag and focused arrow-key panning to all desktop PDF panes.
 
+- 2026-12-23 — Reorganized sense details around relations, with English
+  under the gloss, CECR beside register and ten recent searches. Added
+  Difficultés links, verb valence, word families and IPA comparisons
+  with spaced A/B playback and listening cards to practice confusable words.
+  Added a sortable Nuances browser and dictionary tab. The comparison
+  table pairs each term with its distinction and a sentence showing why
+  it fits. Optional local pictures appear above the table.
+
+## Nuances handoff
+
+The Mac’s private `data/nuances.db` contains 502 Astra group explanations
+and 1,340 term comparisons including headings. Preserve the database for
+stable card links and to avoid paying again. See [reference](docs/reference.md)
+for the index and generation workflow and [Ubuntu](docs/ubuntu.md) for
+selective transfer. Git updates code only. Copy the completed database,
+PDF, index and optional assets separately without replacing the live
+dictionary on Denver. No dictionary rebuild is required.
+
 ## Restart and verification
 
 Use [README](README.md) and [reference setup](docs/reference.md). Install
@@ -78,7 +96,8 @@ QT_QPA_PLATFORM=offscreen GRAMMAIRE_CONFIG_DIR=$(mktemp -d) PYTHONPATH=src \
   .venv/bin/python -m unittest discover -s src/tests
 ```
 
-The Mac and Denver each passed 43 offline tests and rendered all four books offscreen.
-Local sentence analysis succeeded for *J’y pense*. No paid requests or full
-OCR rebuild were needed. Verify the installed model and PDF paths when
-diagnosing differences across hosts. After source updates, restart the GUI.
+On 2026-12-23 all 56 offline tests passed locally. Read-only SQLite
+integrity and foreign key checks passed for Nuances. All 1,340 examples
+were distinct across 502 groups. Denver’s earlier 43-test run predates
+these changes. Both machines previously rendered all four grammar books
+offscreen. Restart the GUI after updating and rerun the suite on Denver.

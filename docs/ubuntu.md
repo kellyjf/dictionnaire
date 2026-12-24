@@ -85,3 +85,17 @@ mkdir -p data/voices
 
 Restart the GUI after installing voices. To add other French Piper voices,
 download their model and configuration into the same directory.
+
+## Reuse the Nuances results on Denver
+
+After pulling the code, close the GUI and copy the completed
+`data/nuances.db` from the Mac with the Nuances writer stopped. Keep
+`sources/Nuances.pdf` and `exports/nuances.tsv` at the same relative paths.
+Copy `exports/nuances/` for attached pictures and `exports/etymologies.json`
+for word families if available. Restart the GUI and open **Nuances**.
+
+These files are private and travel separately from Git. If using a full
+private transfer archive, unpack it in a separate directory and copy only
+the files above. Leave Denver’s active dictionary and study data in place.
+The completed Nuances database already contains the paid explanations
+and examples.
