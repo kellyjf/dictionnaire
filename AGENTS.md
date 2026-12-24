@@ -29,3 +29,6 @@ Reader covers fill the entire first sheet. Start contents, each chapter
 and the word index on fresh sheets without altering cut-and-stack order.
 Use a consistent faint tint per chapter in TOC headings and page headers,
 including continuation pages and filtered booklets.
+Keep the Nuances definitions pane slightly wider than the index. Fit
+word labels before shrinking them. Offer Subcompact through High quality
+and preserve the original illustrations.

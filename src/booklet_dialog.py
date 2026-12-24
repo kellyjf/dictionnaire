@@ -37,6 +37,8 @@ def save_selection(path, added, removed):
 def show_export(parent, path, pages):
     box = QMessageBox(QMessageBox.Information, ui('Livret'), ui('{} pages de lecture\n{}').format(pages, path),
                       QMessageBox.Close, parent)
+    if path.is_file():
+        box.setInformativeText(ui('Taille du PDF · {:.2f} Mo').format(path.stat().st_size / 1_000_000))
     open_pdf = box.addButton(ui('Ouvrir le PDF'), QMessageBox.ActionRole)
     mac = sys.platform == 'darwin'
     reveal = box.addButton(ui('Afficher dans le Finder') if mac else ui('Ouvrir le dossier'),
@@ -56,7 +58,7 @@ def show_export(parent, path, pages):
 
 
 class Export(QThread):
-    def __init__(self, path, groups, paper, up, english, thematic, collections, cut_stack):
+    def __init__(self, path, groups, paper, up, english, thematic, collections, cut_stack, quality):
         super().__init__()
         self.path = path
         self.args = groups, paper, up
@@ -64,6 +66,7 @@ class Export(QThread):
         self.thematic = thematic
         self.collections = collections
         self.cut_stack = cut_stack
+        self.quality = quality
         self.error = None
 
     def run(self):
@@ -72,7 +75,8 @@ class Export(QThread):
             with TemporaryDirectory(dir=self.path.parent) as folder:
                 temp = Path(folder)/'livret.pdf'
                 self.pages = export_booklet(temp, *self.args, english=self.english, thematic=self.thematic,
-                                            collections=self.collections, cut_stack=self.cut_stack)
+                                            collections=self.collections, cut_stack=self.cut_stack,
+                                            quality=self.quality)
                 temp.replace(self.path)
         except ImportError:
             self.error = ui('Installez les dépendances de requirements.txt, puis relancez l’application.')
@@ -159,6 +163,16 @@ class BookletDialog(QDialog):
         self.order.addItem(ui('Ordre alphabétique'), False)
         for control in (self.paper, self.mode, self.cut_stack, self.order, self.english):
             line.addWidget(control)
+        images = QHBoxLayout()
+        images.addWidget(QLabel(ui('Qualité des images')))
+        self.quality = QComboBox()
+        for key, label in [('subcompact', 'Ultra-compact · 576 px'), ('compact', 'Compact · 768 px'),
+                           ('standard', 'Standard · 1 024 px'), ('high', 'Haute qualité · 1 550 px')]:
+            self.quality.addItem(ui(label), key)
+        saved = parent.settings.value('nuances/pdfQuality', 'standard') if parent.settings is not None else 'standard'
+        self.quality.setCurrentIndex(self.quality.findData(saved if saved in ('subcompact', 'compact', 'high') else 'standard'))
+        images.addWidget(self.quality, 1)
+        layout.addLayout(images)
         self.hint = QLabel()
         self.hint.setWordWrap(True)
         layout.addWidget(self.hint)
@@ -273,7 +287,7 @@ class BookletDialog(QDialog):
         groups = [self.browser.catalogue.groups[i] for i in self.print_ids]
         self.job = Export(path, groups, self.paper.currentText(), self.mode.currentData(),
                           self.english.isChecked(), self.order.currentData(), self.cover_collections(),
-                          self.cut_stack.isChecked())
+                          self.cut_stack.isChecked(), self.quality.currentData())
         self.setEnabled(False)
         self.export.setText(ui('Création du PDF…'))
         self.job.finished.connect(self.complete)
@@ -286,6 +300,8 @@ class BookletDialog(QDialog):
         if job.error:
             QMessageBox.warning(self, ui('Livret'), job.error)
         else:
+            if self.browser.settings is not None:
+                self.browser.settings.setValue('nuances/pdfQuality', job.quality)
             show_export(self, job.path, job.pages)
             self.accept()
         job.deleteLater()

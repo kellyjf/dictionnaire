@@ -6,6 +6,7 @@ from io import BytesIO
 from PIL import Image
 import unicodedata
 
+from reportlab import rl_config
 from reportlab.lib.colors import HexColor
 from reportlab.lib.pagesizes import A4, letter
 from reportlab.lib.styles import ParagraphStyle
@@ -16,6 +17,17 @@ from reportlab.platypus import Paragraph, Table, TableStyle
 
 from nuance_chapters import CHAPTERS
 from nuance_format import summary_runs
+
+# PDF accepts binary JPEG streams directly. ASCII85 adds about 25% to their size.
+rl_config.useA85 = False
+
+# Maximum pixel dimensions and JPEG quality. Only the embedded copies change.
+IMAGE_PRESETS = {
+    'subcompact': (576, 384, 70),
+    'compact': (768, 512, 74),
+    'standard': (1024, 683, 82),
+    'high': (1550, 1000, 91),
+}
 
 INK = HexColor('#20334A')
 TEAL = HexColor('#14675F')
@@ -72,15 +84,15 @@ class Page:
     chapter: int = 0
 
 
-def photo(path):
-    # Encode only the print copy at a practical resolution for small pages.
+def photo(path, quality):
+    width, height, jpeg_quality = IMAGE_PRESETS[quality]
     with Image.open(path) as original:
-        original.thumbnail((1550, 1000))
+        original.thumbnail((width, height), Image.Resampling.LANCZOS)
         image = original.convert('RGBA')
         matte = Image.new('RGB', image.size, 'white')
         matte.paste(image, mask=image.getchannel('A'))
         stream = BytesIO()
-        matte.save(stream, format='JPEG', quality=91)
+        matte.save(stream, format='JPEG', quality=jpeg_quality, optimize=True)
     stream.seek(0)
     return ImageReader(stream)
 
@@ -88,13 +100,14 @@ def photo(path):
 def definition_table(group, width, size, padding):
     rows = [['Mot', 'Nuance', 'Exemple en contexte']]
     terms = group.terms()
-    longest = max((stringWidth(word, 'Helvetica-Bold', size)
-                   for term in terms for word in term.split()), default=0)
-    first = min(width*.30, max(width*.20, longest + 2*padding + 1))
+    widths = {term: stringWidth(term, 'Helvetica-Bold', size) for term in terms}
+    inset = 2*padding + 1
+    first = min(width*.32, max(width*.20, max(widths.values()) + inset))
     rest = width - first
     for term in terms:
         nuance, example = group.contrasts.get(term, ('', ''))
-        label = [paragraph(term, 'Helvetica-Bold', size, TEAL)]
+        label_size = size * max(.88, (first-inset)/max(first-inset, widths[term]))
+        label = [paragraph(term, 'Helvetica-Bold', label_size, TEAL)]
         if term in group.cecr:
             label.append(paragraph(group.level_label(term), size=size*.82, color=HexColor('#53697a')))
         rows.append([label,
@@ -209,7 +222,7 @@ def cover_details(groups, collections, pictures):
     return names, picture
 
 
-def draw_page(c, page, number, width, height, total, groups, cover, reader):
+def draw_page(c, page, number, width, height, total, groups, cover, quality, reader):
     m = MARGIN
     right = width - m
     if number == 0:
@@ -243,7 +256,7 @@ def draw_page(c, page, number, width, height, total, groups, cover, reader):
             top -= 12
         available = top-70
         if picture:
-            c.drawImage(photo(str(picture.picture)), m, 70, width-2*m, available,
+            c.drawImage(photo(str(picture.picture), quality), m, 70, width-2*m, available,
                         preserveAspectRatio=True, anchor='c', mask='auto')
         else:
             radius = min(43, available*.4)
@@ -289,7 +302,7 @@ def draw_page(c, page, number, width, height, total, groups, cover, reader):
             c.linkRect('', f'p{target}', (left, top-title.height-1, end, top), relative=1, thickness=0)
         else:
             path, w, h = block
-            c.drawImage(photo(path), (width-w)/2, top-h, w, h, mask='auto')
+            c.drawImage(photo(path, quality), (width-w)/2, top-h, w, h, mask='auto')
     rule(c, m, 25, right)
     c.setFillColor(TEAL)
     c.setFont('Helvetica', 8)
@@ -421,7 +434,9 @@ def plan_booklet(groups, inner, height, pictures, compact, english, thematic):
 
 
 def export_booklet(path, groups, paper='Letter', up=1, pictures=True, english=True, thematic=False,
-                   collections=None, cut_stack=True):
+                   collections=None, cut_stack=True, quality='standard'):
+    if quality not in IMAGE_PRESETS:
+        raise ValueError('Qualité d’image inconnue.')
     groups = sorted(groups, key=order)
     if not groups or up not in (1, 2, 4):
         raise ValueError('Sélection ou format invalide.')
@@ -449,7 +464,7 @@ def export_booklet(path, groups, paper='Letter', up=1, pictures=True, english=Tr
                 continue
             if n == 0 and not cut_stack and up > 1:
                 c.bookmarkPage('p0', fit='XYZ', left=0, top=sh, zoom=0)
-                draw_page(c, pages[0], 0, sw, sh, len(pages), groups, cover, reader=True)
+                draw_page(c, pages[0], 0, sw, sh, len(pages), groups, cover, quality, reader=True)
                 continue
             x = (slot % cols) * sw / cols
             y = sh - (1 + slot // cols)*sh/rows
@@ -460,7 +475,7 @@ def export_booklet(path, groups, paper='Letter', up=1, pictures=True, english=Tr
             c.saveState()
             c.translate(x, y)
             c.scale(scale, scale)
-            draw_page(c, pages[n], n, w, h, len(pages), groups, cover, reader=not cut_stack)
+            draw_page(c, pages[n], n, w, h, len(pages), groups, cover, quality, reader=not cut_stack)
             c.restoreState()
         if cut_stack:
             c.setDash(2, 3)

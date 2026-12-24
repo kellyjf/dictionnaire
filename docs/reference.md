@@ -334,6 +334,14 @@ lists all groups alphabetically with the same full member lists.
 Both formats end with a compact multicolumn index. Each word links to its
 group, with separate page numbers and links for repeated words.
 
+Choose **Image quality** independently of page layout. Standard (1,024 px)
+is the initial default. Subcompact (576 px) targets small attachments,
+Compact (768 px) offers more detail, and High quality (1,550 px) suits
+printing. These widths are upper bounds. Only the embedded copies are
+resized. The full two-up reader with 502 illustrations measured 19.48 MB
+in Subcompact. File size depends on the illustrations and page count.
+The dialog reports the actual size and remembers the last successful preset.
+
 Choose Letter or A4. **Inclure l’anglais** and **Afficher l’anglais** both
 default to on for the English interface and off for French. Each remembers
 its own override per interface language. Each PDF contains a cover,
@@ -344,7 +352,9 @@ when available, then the French summary and optional English translation.
 In **À retenir**, member explanations are bulleted and examples in quotes
 or following a colon are italicized. After export, choose **Ouvrir le PDF**
 or **Afficher dans le Finder** on macOS. On Ubuntu, **Ouvrir le dossier**
-opens the containing folder. Long
+opens the containing folder. The browser and PDF size the word column for the longest
+label in each group. A long label can use slightly smaller type while
+the definition and example retain their normal size. Long
 tables repeat the column headings on continuation pages. Export is offline. The default folder is `exports/`.
 
 Choose **1, 2 or 4 pages per sheet** independently of **Cut and stack**

@@ -4,11 +4,12 @@ from collections import defaultdict
 from contextlib import closing
 from dataclasses import dataclass, field
 from html import escape
+from math import ceil
 import sqlite3
 from urllib.parse import quote
 
 from PyQt5.QtCore import Qt, QUrl, QSaveFile, QIODevice
-from PyQt5.QtGui import QImage, QTextDocument
+from PyQt5.QtGui import QFont, QFontMetricsF, QImage, QTextDocument
 from PyQt5.QtWidgets import (QComboBox, QShortcut, QMenu, QPushButton, QWidget, QVBoxLayout, QHBoxLayout, QSplitter, QLabel, QLineEdit,
                              QCheckBox, QFileDialog, QMessageBox, QHeaderView, QTreeWidget, QTreeWidgetItem, QTextBrowser, QTabWidget)
 
@@ -95,24 +96,26 @@ class Group:
             lines.append(" — ".join([term, *self.contrasts.get(term, ())]))
         return "\n".join(lines)
 
-    def comparison(self):
+    def comparison(self, column=20, sizes=None):
         if not self.contrasts:
             return ''
         rows = []
         for word in self.terms():
             nuance, example = self.contrasts.get(word, (ui('En attente'), '—'))
-            link = (f'<a href="word:{quote(lemma(word), safe="")}" style="color:#14675f">'
+            size = f'font-size:{sizes[word]}px;' if sizes and word in sizes else ''
+            link = (f'<a href="word:{quote(lemma(word), safe="")}" style="color:#14675f;{size}">'
                     f'<b>{escape(word)}</b></a>')
             if word in self.cecr:
                 levels = self.level_label(word)
                 link += f'<br><small style="color:#53697a">{levels}</small>'
             rows.append((link, escape(nuance), escape(example)))
-        return table((ui('Mot'), 'Nuance', ui('Exemple en contexte')), (20, 38, 42), rows)
+        middle = round((100-column)*.475)
+        return table((ui('Mot'), 'Nuance', ui('Exemple en contexte')), (column, middle, 100-column-middle), rows)
 
     def terms(self):
         return list(dict.fromkeys([self.title, *self.words]))
 
-    def html(self, compact=False, picture="", show_english=True):
+    def html(self, compact=False, picture="", show_english=True, column=20, sizes=None):
         links = ' &nbsp;·&nbsp; '.join(
             f'<a style="color:#14675f" href="word:{quote(lemma(w), safe="")}">{escape(w)}</a>'
             for w in self.terms())
@@ -126,7 +129,7 @@ class Group:
         else:
             source = ' &nbsp; '.join(f'<a href="scan:{n}">PDF {n} ↗</a>' for n in sorted(self.pages))
         credit = ui('Explication · {}').format(escape(self.model)) if self.model else ''
-        comparison = '' if compact else self.comparison()
+        comparison = '' if compact else self.comparison(column, sizes)
         body = comparison or f'<p style="font-weight:bold">{links}</p>'
         body += picture
         if comparison and text:
@@ -210,6 +213,20 @@ class ComparisonView(QTextBrowser):
         if group:
             self.render_group()
 
+    def word_layout(self):
+        # Match the table's 99% width, seven-pixel cell padding and borders.
+        available = max(1, (self.viewport().width() - 2*self.document().documentMargin())*.99)
+        font = QFont(self.document().defaultFont())
+        font.setBold(True)
+        metrics = QFontMetricsF(font)
+        widths = {term: metrics.horizontalAdvance(term) for term in self.group.terms()}
+        column = min(34, max(20, ceil(100*(max(widths.values()) + 19)/available)))
+        room = available*column/100 - 19
+        base = font.pixelSize() if font.pixelSize() > 0 else metrics.height()*.8
+        sizes = {term: max(12, int(base*room/width)) for term, width in widths.items()
+                 if width > max(room, 0) and base > 12}
+        return column, sizes
+
     def render_group(self):
         picture = ''
         if not self.picture.isNull():
@@ -219,11 +236,13 @@ class ComparisonView(QTextBrowser):
             self.document().addResource(QTextDocument.ImageResource, QUrl('nuance:picture'), self.picture)
             picture = (f'<p align="center"><img src="nuance:picture" width="{width}" '
                        f'height="{height}"></p>')
-        self.setHtml(self.group.html(picture=picture, show_english=self.show_english))
+        column, sizes = self.word_layout()
+        self.setHtml(self.group.html(picture=picture, show_english=self.show_english,
+                                     column=column, sizes=sizes))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        if self.group and not self.picture.isNull() and event.oldSize().width() != event.size().width():
+        if self.group and event.oldSize().width() != event.size().width():
             position = self.verticalScrollBar().value()
             self.render_group()
             self.verticalScrollBar().setValue(position)
@@ -360,7 +379,7 @@ class Nuances(QWidget):
         self.tabs.addTab(self.viewer, ui('Index original'))
         self.tabs.currentChanged.connect(self.show_scan)
         panes.addWidget(self.tabs)
-        panes.setSizes([590, 600])
+        panes.setSizes([540, 650])
         layout.addWidget(panes, 1)
         self.search.textChanged.connect(lambda: self.filter())
         self.all_words.toggled.connect(self.change_mode)

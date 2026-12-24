@@ -37,6 +37,11 @@ def ui(text):
 
 
 ENGLISH = {
+    'Qualité des images': 'Image quality',
+    'Ultra-compact · 576 px': 'Subcompact · 576 px',
+    'Standard · 1 024 px': 'Standard · 1,024 px',
+    'Haute qualité · 1 550 px': 'High quality · 1,550 px',
+    'Taille du PDF · {:.2f} Mo': 'PDF size · {:.2f} MB',
     'Révision Git au démarrage': 'Git revision at startup',
     'Révision indisponible': 'Revision unavailable',
     'Tous les chapitres': 'All chapters',

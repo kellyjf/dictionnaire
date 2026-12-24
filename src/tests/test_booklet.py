@@ -158,6 +158,33 @@ class BookletTests(unittest.TestCase):
                 self.assertIn('Voyage', doc[0].get_text())
                 self.assertFalse(doc[0].get_images())
 
+    def test_narrow_word_cells_fit_long_terms(self):
+        from booklet import definition_table
+        group = Group(1, 'applaudissements', '', '', words=['grâce (de bonne)', 'bravo'])
+        grid = definition_table(group, 255, 8.5, 3)
+        grid.wrap(255, 400)
+        for label, _, _ in grid._cellvalues[1:]:
+            self.assertEqual(len(label[0].blPara.lines), 1)
+        self.assertEqual(grid._cellvalues[-1][0][0].style.fontSize, 8.5)
+
+    def test_image_presets_keep_original_and_use_binary_jpeg(self):
+        from unittest.mock import patch
+        from PIL import Image
+        from booklet import IMAGE_PRESETS
+        group = Group(1, 'mot', '', '')
+        with TemporaryDirectory() as folder, patch('nuance_view.PICTURES', Path(folder)):
+            Image.new('RGB', (1600, 800), 'orange').save(group.picture)
+            original = group.picture.read_bytes()
+            path = Path(folder)/'quality.pdf'
+            for key, (width, _, _) in IMAGE_PRESETS.items():
+                export_booklet(path, [group], quality=key)
+                with pdf.open(path) as doc:
+                    image = doc[0].get_images()[0]
+                    self.assertEqual(image[2], width)
+                    self.assertEqual(image[8], 'DCTDecode')
+                    self.assertEqual(image[0], doc[2].get_images()[0][0])
+                self.assertEqual(group.picture.read_bytes(), original)
+
     def test_long_group(self):
         group = Group(1, 'grand', 'Un long passage. '*400 + 'Dernière ligne.', '')
         with TemporaryDirectory() as folder:

@@ -153,6 +153,27 @@ class NuanceTests(unittest.TestCase):
         w.jump(QUrl('nuance/2'))
         self.assertEqual(window.group.id, 2)
 
+    def test_comparison_fits_long_word_on_resize_without_picture(self):
+        from nuance_view import Group, ComparisonView
+        view = ComparisonView()
+        self.addCleanup(view.close)
+        view.setStyleSheet('font-size:15px')
+        view.document().setDocumentMargin(20)
+        view.resize(900, 440)
+        view.show()
+        term = 'applaudissements'
+        group = Group(0, term, '', '', contrasts={term: ('Bravo', 'Exemple')}, cecr={term: ('B1',)})
+        view.show_group(group)
+        view.resize(560, 440)
+        self.app.processEvents()
+        doc = view.document()
+        doc.size()
+        table = doc.rootFrame().childFrames()[0]
+        block = table.cellAt(1, 0).firstCursorPosition().block()
+        self.assertGreaterEqual(block.layout().lineAt(0).textLength(), len(term))
+        self.assertEqual(block.layout().lineCount(), 2)
+        self.assertEqual(view.horizontalScrollBar().maximum(), 0)
+
     def test_chapter_edit_and_pdf_filters(self):
         from booklet_dialog import BookletDialog
         from nuance_editor import GroupEditor

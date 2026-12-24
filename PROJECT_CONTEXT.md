@@ -245,3 +245,18 @@ found a clean checkout and a changed library. After sync, verify the 502
 assignments across 12 chapters and restart the GUI to see the new revision.
 Generated reader PDFs stay local. Recreate them offline from the Nuances
 export dialog. No dependency changes.
+
+2026-12-24. PDF export offers four local image presets, initially Standard.
+The 576 px Subcompact two-up reader measured 19.48 MB with all 502 images
+and the same 3,747 link destinations. Source PNGs stay unchanged. All 117
+offline tests passed. File sizes vary with content.
+
+2026-12-24. Nuances browser and PDF word columns adapt to each group.
+All 1,340 labels fit on single lines in the 450 and 560 pixel offscreen
+browser checks and in the two-up Subcompact reader. 119 tests passed.
+
+2026-12-24 release check. Shifted about 50 pixels from the Nuances index
+to the definitions pane to give examples more room. Both index modes fit
+without horizontal scrolling in the default offscreen window. All 119
+local tests passed. No database or dependency changes in this release.
+Restart the GUI to load the new export controls and default split.
