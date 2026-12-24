@@ -26,10 +26,20 @@ def bundle(dictionary_only=False):
     archive = destination / f'{name}-{stamp}.tar.gz'
     files = [ROOT / 'data/dictionnaire.db']
     if not dictionary_only:
-        files += [ROOT / x for x in ('README.md', 'requirements.txt', '.gitignore')]
+        files += [ROOT / x for x in ('README.md', 'PROJECT_CONTEXT.md', 'requirements.txt', '.gitignore')]
         for pattern in ('src/*.py', 'src/tests/*.py', 'src/*.sql', 'src/*.html', 'docs/*.md'):
             files.extend(ROOT.glob(pattern))
-        for optional in ('data/apprentissage.db', 'sources/grammar.db',
+        grammar = ROOT / 'src/grammar'
+        files.extend(p for p in grammar.rglob('*') if p.is_file() and
+                     p.suffix in {'.py', '.sql', '.tsv', '.html', '.js', '.css'})
+        for code in ('etudiant', 'enseignant', 'precis', 'pbu'):
+            for folder in ('exports', 'sources'):
+                pdf = ROOT / folder / f'{code}.pdf'
+                if pdf.is_file():
+                    files.append(pdf)
+                    break
+        grammar_db = 'data/grammar.db' if (ROOT / 'data/grammar.db').is_file() else 'sources/grammar.db'
+        for optional in ('data/apprentissage.db', grammar_db,
                          'sources/DICTIONNAIRE DES COMBINAISONS DE MOTS Le Robert.pdf'):
             if (ROOT / optional).is_file():
                 files.append(ROOT / optional)

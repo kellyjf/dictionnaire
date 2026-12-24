@@ -4,18 +4,25 @@ Run `python src/gui.py`. Closing the dictionary also closes its reference window
 
 ## Grammaire
 
-The book browser uses the desktop code at `~/src/claude/french-grammar-db`.
-Set `FRENCH_GRAMMAR_ROOT` for a different checkout. Keep the matching
-`grammar.db`, `pbu.pdf`, `precis.pdf`, `etudiant.pdf` and `enseignant.pdf`
-in `sources/`. Without the external project you can still use the examples,
-rules and concepts from the database.
+The book browser and diagrammer ship in `src/grammar/`. The application
+opens `data/grammar.db` read-only, falling back to `sources/grammar.db`.
+For each of `pbu.pdf`, `precis.pdf`, `etudiant.pdf` and `enseignant.pdf`,
+it checks `exports/`, then `sources/`, then the original book filename.
+Keep the PDF editions matched to the database.
+
+Install the French model once in the dictionary environment after installing
+the top-level requirements. The model is large and stays outside Git.
+
+```sh
+.venv/bin/python -m spacy download fr_core_news_lg
+```
 
 The **Diagrammeur** button opens the sentence tool independently of the book
 window. Use **Toutes mes questions** for a searchable table of past answers.
 Double-click a row to restore its sentence and ask a follow-up. Linked terms
 in answers open a separate grammar search. The **Fenêtres** menu in Grammaire
 also opens **Hiérarchies**, **Recherche** and **Phrase**.
-Sentence diagrams run locally with the grammar project's `.venv/bin/python`,
+Sentence diagrams run locally with the dictionary's `.venv/bin/python`,
 spaCy and `fr_core_news_lg`. **Demander à OpenAI** or Return in the question
 box sends a paid request with the sentence, its automatic analysis, the
 question and up to six previous exchanges for that sentence. It uses
@@ -74,3 +81,29 @@ a page or pinch on a trackpad to zoom around the pointer. Two-finger
 scrolling pans the enlarged page. If your desktop sends scroll events
 instead of a pinch, hold Ctrl or Command while scrolling to zoom.
 The + and − buttons remain available.
+
+Drag the enlarged page with the left mouse button, or click it and use the
+arrow keys. Click the index or a search field to return keyboard focus there.
+
+## Optional grammar tools
+
+Run `PYTHONPATH=src python -m grammar.server` for the local web browser at
+`http://127.0.0.1:8765`. The desktop app runs independently.
+
+Rebuilding requires the four original editions named in `src/grammar/common.py`
+in `sources/`, plus Tesseract with French language data. On Linux, check that
+the accented filenames match exactly. Back up existing generated files and
+close readers before rebuilding. These commands replace generated databases
+and PDFs. Skip them when using an existing reference collection.
+
+```sh
+source .venv/bin/activate
+export PYTHONPATH=src
+python -m grammar.ocr_book all
+python -m grammar.build_book_db all
+python -m grammar.build_pdf all
+python -m grammar.build_unified_db
+```
+
+OCR records go to `data/grammar-work/ocr/`, book databases to `data/books/`,
+searchable PDFs to `exports/` and the unified database to `data/grammar.db`.

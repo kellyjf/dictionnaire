@@ -2,6 +2,8 @@
 
 Build a French dictionary in SQLite, one spelling at a time.
 
+[Project history, architecture and session handoff](PROJECT_CONTEXT.md)
+
 [Ubuntu setup, voice selection and transfers](docs/ubuntu.md)
 
 ```sh
@@ -49,7 +51,10 @@ Press Escape to stop playback. Use Command-F to focus search.
 
 ## Reference windows
 
-Use **Grammaire**, **Difficultés**, **Collocations** or **Questions** on the
+For local sentence diagrams, install the French model once with
+`python -m spacy download fr_core_news_lg` in the activated environment.
+
+Use **Grammaire**, **Diagrammeur**, **Difficultés**, **Collocations** or **Questions** on the
 toolbar. You can keep these windows open alongside the dictionary.
 [Reference books, local analysis and paid questions](docs/reference.md)
 
@@ -70,7 +75,7 @@ select your target and choose **Masquer la sélection**.
 The editor accepts a clue picture and a recording for each side.
 Press **P** to hear the visible side. Set autoplay for each side in **Paramètres**.
 
-The application opens `sources/grammar.db` read-only when present. Cards, media, questions,
+The application opens `data/grammar.db` or `sources/grammar.db` read-only when present. Cards, media, questions,
 reviews and settings live in `data/apprentissage.db`. Back up this file
 when the app is closed. No API calls are required to study.
 

@@ -1,7 +1,6 @@
-"""Reuse the local grammar browser. Run spaCy in its own Python environment."""
+"""Dictionary integration for the grammar browser and local sentence parser."""
 
 import json
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -15,17 +14,14 @@ from questions import answer, Questions, linked_answer, open_term
 from html import escape
 import re
 
-PROJECT = Path(os.environ.get("FRENCH_GRAMMAR_ROOT", "~/src/claude/french-grammar-db")).expanduser()
-SOURCES = Path(__file__).resolve().parents[1] / "sources"
+from grammar.common import reference_db
 
 
 def analyze(sentence, database):
-    program = PROJECT / ".venv/bin/python"
     result = subprocess.run(
         [
-            str(program),
+            sys.executable,
             str(Path(__file__).with_name("parse_sentence.py")),
-            str(PROJECT / "src"),
             str(database),
         ],
         input=sentence,
@@ -37,8 +33,25 @@ def analyze(sentence, database):
     return json.loads(result.stdout)
 
 
+def analysis_text(a):
+    """A compact text version of analyze.analyze()'s result."""
+    if not a:
+        return "(pas d'analyse)"
+    out = ["Mots (n°, forme, lemme, nature, fonction, tête) :"]
+    for t in a["tokens"]:
+        nat = ", ".join(n["name"] for n in t["nature"] + t["verb"])
+        fn = ", ".join(n["name"] for n in t["function"])
+        out.append(f"{t['i']}. {t['text']} ({t['lemma']}) — {nat or t['pos']} — {fn or t['dep']} — tête {t['head']}")
+    if a.get("spans"):
+        out.append("Groupes et propositions :")
+        for s in a["spans"]:
+            out.append(f"- {s['notion']['name'] if s.get('notion') else s['layer']} : « {s['text']} »")
+    if a.get("sentence"):
+        out.append("Phrase : " + ", ".join(n["name"] for n in a["sentence"]))
+    return "\n".join(out)
+
+
 def ask(sentence, question, analysis, history):
-    from ask import analysis_text
 
     payload = dict(
         phrase=sentence, question=question, historique=history[-6:], analyse=analysis_text(analysis)
@@ -82,17 +95,12 @@ class Request(QThread):
 
 
 def browser(app):
-    gui = PROJECT / "src/gui"
-    if not (gui / "desktop.py").is_file():
-        raise FileNotFoundError(gui / "desktop.py")
-    sys.path.insert(0, str(gui))
-    import desktop
+    from grammar import desktop
 
     if app.grammar:
-        desktop.Q.DB_PATH = str(SOURCES / "grammar.db")
-    if all((SOURCES / (code + ".pdf")).exists() for code in ("etudiant", "enseignant", "precis", "pbu")):
-        desktop.C.OUTPUT = str(SOURCES)
-    # Configure the imported desktop module only in this process.
+        desktop.Q.DB_PATH = app.grammar.execute("PRAGMA database_list").fetchone()[2]
+    else:
+        desktop.Q.DB_PATH = reference_db()
     desktop.TREE_COLORS.update(
         {
             "pos": ("#14675f", "#e2f3ef"),
@@ -116,7 +124,9 @@ def browser(app):
         def __init__(self):
             super().__init__()
             self.page_scroll.setAlignment(Qt.AlignHCenter | Qt.AlignTop)
-            self.zoom_input = PdfZoom(self.page_scroll, lambda: self.zoom, self.set_zoom)
+            self.zoom_input = PdfZoom(
+                self.page_scroll, lambda: self.zoom, self.set_zoom, lambda: self.cur_page
+            )
             self.fit_box.setCurrentIndex(0)
             self.p_ask.setText("Demander à OpenAI")
             self.p_ask.setToolTip(

@@ -72,7 +72,9 @@ class PageView(QWidget):
         self.scroll.setStyleSheet("QScrollArea {background:#e0e7e7;border:none}")
         self.image = QLabel()
         self.scroll.setWidget(self.image)
-        self.zoom_input = PdfZoom(self.scroll, lambda: self.zoom, self.scale)
+        self.zoom_input = PdfZoom(
+            self.scroll, lambda: self.zoom, self.scale, lambda: (self.path, self.number.value())
+        )
         self.scroll.setMinimumSize(240, 160)
         layout.addWidget(self.scroll, 1)
         self.delay = QTimer(self, interval=65, singleShot=True)
@@ -121,6 +123,7 @@ class PageView(QWidget):
         self.delay.start()
 
     def paint_page(self):
+        self.delay.stop()
         if not self.doc:
             return
         p = self.doc[self.number.value() - 1]

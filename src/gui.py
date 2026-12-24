@@ -18,6 +18,8 @@ from PyQt5.QtWidgets import (
 from questions import Questions, import_history
 from reference import Difficulties
 from grammar_bridge import browser
+from grammar.common import reference_db
+from pathlib import Path
 from robert import Combinations
 from cards import Editor, Grammar, button, cut, selected_card
 from study import Study
@@ -696,7 +698,7 @@ if __name__ == '__main__':
         sys.exit(1)
     db = sqlite3.connect(DB)
     initialize_schema(db)
-    window = Dictionary(db, ROOT / 'data/apprentissage.db', ROOT / 'sources/grammar.db')
+    window = Dictionary(db, ROOT / 'data/apprentissage.db', Path(reference_db()))
     window.show()
     result = app.exec_()
     db.close()

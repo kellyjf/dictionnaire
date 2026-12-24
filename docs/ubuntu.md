@@ -62,7 +62,7 @@ The second step makes a local backup before replacement. This leaves
 
 Use `python src/transfer.py` without flags to build a full private archive
 on a working machine. It includes source, database snapshots, grammar and
-the original PDF when present. It excludes credentials, virtual environments,
+the four grammar viewer PDFs and original Le Robert PDF when present. It excludes credentials, virtual environments,
 Git history, OCR caches and downloaded voices. Extract into an empty directory.
 Use Python 3.10 or newer with venv and SQLite FTS5. A desktop session with
 the Qt XCB libraries is required for the GUI.
@@ -70,6 +70,7 @@ the Qt XCB libraries is required for the GUI.
 ```sh
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m spacy download fr_core_news_lg
 .venv/bin/python src/load.py --budget 0
 PYTHONPATH=src .venv/bin/python -m unittest discover -s src/tests
 ```

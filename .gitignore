@@ -12,3 +12,6 @@ data/tessdata/
 sources/*.db*
 data/voices/
 sources/difficultes/
+
+data/books/
+data/grammar-work/

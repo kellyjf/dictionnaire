@@ -140,7 +140,6 @@ class ReferenceTests(unittest.TestCase):
 
     def test_openai_response(self):
         with (
-            patch.dict("sys.modules", {"ask": SimpleNamespace(analysis_text=lambda a: "analyse")}),
             patch("grammar_bridge.OpenAI") as api,
         ):
             create = api.return_value.__enter__.return_value.responses.create
@@ -185,10 +184,10 @@ class ReferenceTests(unittest.TestCase):
             search.assert_called_once()
 
     def test_diagram_window_if_installed(self):
-        from grammar_bridge import PROJECT
+        from grammar.common import reference_db
 
-        if not (PROJECT / "src/gui/desktop.py").is_file() or not (PROJECT / "data/grammar.db").exists():
-            self.skipTest("Optional grammar desktop absent")
+        if not Path(reference_db()).exists():
+            self.skipTest("Grammar database absent")
         w = self.window
         with w.study.db:
             w.study.db.execute(
@@ -251,6 +250,7 @@ class ReferenceTests(unittest.TestCase):
 
         old = anchor()
         wheel(120)
+        page.paint_page()  # Redrawing the same page must preserve pending zoom.
         wheel(120)
         QTest.qWait(80)
         self.assertAlmostEqual(page.zoom, 1.44)
@@ -269,6 +269,25 @@ class ReferenceTests(unittest.TestCase):
         QTest.qWait(80)
         self.assertAlmostEqual(page.zoom, 2.16)
         self.assertGreater(bar.value(), prior)
+        from PyQt5.QtGui import QMouseEvent
+        from PyQt5.QtCore import QEvent
+        horizontal = page.scroll.horizontalScrollBar()
+        for axis in (horizontal, bar):
+            axis.setValue(axis.maximum() // 2)
+        x, y = horizontal.value(), bar.value()
+        local = page.image.mapFrom(viewport, point)
+        QTest.mousePress(page.image, Qt.LeftButton, pos=local)
+        move = QMouseEvent(QEvent.MouseMove, local - QPoint(16, 24),
+                           viewport.mapToGlobal(point - QPoint(16, 24)),
+                           Qt.NoButton, Qt.LeftButton, Qt.NoModifier)
+        self.app.sendEvent(page.image, move)
+        QTest.mouseRelease(page.image, Qt.LeftButton, pos=local)
+        self.assertEqual((horizontal.value(), bar.value()), (x + 16, y + 24))
+        self.assertIsNone(page.zoom_input.drag)
+        QTest.keyClick(page.scroll, Qt.Key_Left)
+        QTest.keyClick(page.scroll, Qt.Key_Up)
+        self.assertLess(horizontal.value(), x + 16)
+        self.assertLess(bar.value(), y + 24)
         wheel(-120, -20, Qt.ControlModifier)
         QTest.qWait(80)
         self.assertAlmostEqual(page.zoom, 1.8)
