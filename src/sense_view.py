@@ -6,7 +6,7 @@ from itertools import zip_longest
 from PyQt5.QtCore import Qt, QSize
 from PyQt5.QtGui import QTextDocument
 from PyQt5.QtWidgets import QStyledItemDelegate, QStyleOptionViewItem, QStyle
-from PyQt5.QtWidgets import QTextBrowser, QWidget, QTabBar, QVBoxLayout
+from PyQt5.QtWidgets import QTextBrowser, QWidget, QTabBar, QVBoxLayout, QComboBox
 
 
 class GlossDelegate(QStyledItemDelegate):
@@ -48,12 +48,20 @@ class SensePane(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         self.nav = QTabBar()
+        self.nav.setObjectName('sections')
+        self.nav.setElideMode(Qt.ElideNone)
         self.nav.setExpanding(False)
         self.nav.setDrawBase(False)
         self.nav.setStyleSheet('QTabBar::tab:disabled {color:#788787;background:#f5f7f6}')
         for name in ('Relations', ui('Combinaisons'), 'Expressions', ui('Grammaire'), ui('Difficultés'),
                      ui('Valence'), ui('Phonétique'), ui('Famille'), 'Nuances'):
             self.nav.addTab(name)
+        self.section_menu = QComboBox()
+        self.section_menu.setAccessibleName(ui('Détails du sens'))
+        self.section_menu.activated.connect(
+            lambda i: self.nav.setCurrentIndex(self.section_menu.itemData(i)))
+        self.section_menu.hide()
+        self.nav.hide()
         self.browser = QTextBrowser()
         self.browser.setOpenLinks(False)
         self.browser.document().setDefaultStyleSheet("a {color:#14675f}")
@@ -61,10 +69,29 @@ class SensePane(QWidget):
         self.sections = []
         self.nav.currentChanged.connect(self.display)
         layout.addWidget(self.nav)
+        layout.addWidget(self.section_menu)
         layout.addWidget(self.browser, 1)
+
+    def has_navigation(self):
+        return not (self.nav.isHidden() and self.section_menu.isHidden())
+
+    def hide_navigation(self):
+        self.nav.hide()
+        self.section_menu.hide()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self.has_navigation():
+            self.fit_navigation()
+
+    def fit_navigation(self):
+        compact = self.nav.sizeHint().width() > self.width()
+        self.nav.setVisible(not compact)
+        self.section_menu.setVisible(compact)
 
     def display(self, index):
         if index >= 0:
+            self.section_menu.setCurrentIndex(self.section_menu.findData(index))
             if callable(self.sections[index]):
                 self.sections[index] = self.sections[index]()
             self.browser.setHtml(self.sections[index])
@@ -85,7 +112,14 @@ class SensePane(QWidget):
         self.nav.setExpanding(False)
         self.nav.setCurrentIndex(index)
         self.nav.blockSignals(False)
-        self.nav.setVisible(any(sections))
+        self.section_menu.clear()
+        for i, body in enumerate(sections):
+            if body:
+                self.section_menu.addItem(self.nav.tabText(i), i)
+        if any(sections):
+            self.fit_navigation()
+        else:
+            self.hide_navigation()
         self.display(index)
 
 

@@ -41,6 +41,42 @@ def ui(text):
 
 
 ENGLISH = {
+    'Texte': 'Text',
+    'Médias et liens': 'Media and links',
+    'Sélectionnez un passage pour le masquer.': 'Select a passage to hide it.',
+    '{} notions · {} sections · {} passages · {} exemples · {} règles':
+        '{} concepts · {} sections · {} passages · {} examples · {} rules',
+    'Ouvrez un livre': 'Open a book',
+    'Dépliez un titre à gauche et choisissez une section pour lire le texte ou la page du PDF.':
+        'Expand a title on the left and select a section to read the text or the PDF page.',
+    'Chercher dans les livres': 'Search the books',
+    'Sections  {} / {}': 'Sections  {} / {}',
+    'Analyse de la phrase': 'Sentence analysis',
+    'Écrivez une phrase et cliquez sur Analyser, ou choisissez un exemple. Cliquez ensuite sur un mot du diagramme pour explorer la grammaire.':
+        'Enter a sentence and click Analyze, or choose an example. Then click a word in the diagram to explore its grammar.',
+
+    'Toutes les colonnes': 'All columns',
+    'Aucun résultat. Essayez un autre mot.': 'No results. Try another word.',
+    'Les questions posées dans le diagrammeur apparaîtront ici.': 'Questions you ask in the diagrammer will appear here.',
+    'Mots  {} / {}    ·    Cliquez sur la fréquence pour lire l’article ou sur la page pour voir le PDF.':
+        'Words  {} / {}    ·    Click the frequency to read the article or the page number to see the PDF.',
+    'Page précédente': 'Previous page',
+    'Page suivante': 'Next page',
+    'Agrandir': 'Zoom in',
+    '{} résultats  ·  Ouvrages  {} / {}': '{} results  ·  Books  {} / {}',
+    'Nouvelle carte': 'New card',
+    'Cartes  {} / {}   ·   {} nouvelles': 'Cards  {} / {}   ·   {} new',
+    'Apprentissage et révision': 'Learning and review',
+    'Voix et écoute': 'Voice and playback',
+    'Langue de l’interface': 'Interface language',
+    'Redémarrage automatique si la langue change.': 'Changing the language restarts the app.',
+    'Rechercher': 'Find',
+    'Collocations du mot · Le Robert': 'Collocations for this word · Le Robert',
+    'Résultats  {} / {}': 'Results  {} / {}',
+    '  ·  {} affichés': '  ·  {} shown',
+    '{} sens': '{} senses',
+    'requête « {} »': 'lookup “{}”',
+    'Détails du sens': 'Sense details',
     'Visuel': 'Visual',
     'Dictionnaire visuel': 'Visual dictionary',
     'Nouvelle collection…': 'New collection…',

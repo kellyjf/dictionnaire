@@ -10,7 +10,8 @@ import credentials
 from PyQt5.QtCore import Qt, QTimer, pyqtSignal
 from PyQt5.QtWidgets import (QCheckBox, QComboBox, QFormLayout, QHBoxLayout,
     QLabel, QLineEdit, QListWidget, QSpinBox, QSplitter, QTextBrowser,
-    QVBoxLayout, QWidget)
+    QVBoxLayout, QWidget, QScrollArea, QGroupBox, QSizePolicy)
+from desktop_style import caption, decorate, icon
 
 from card_media import display
 from cards import button, item, Suggestions
@@ -33,6 +34,7 @@ def rich(text):
 def browser(app):
     view = QTextBrowser()
     view.document().setDocumentMargin(24)
+    view.document().setDefaultStyleSheet('a {color:#156d68}')
     view.setContextMenuPolicy(Qt.CustomContextMenu)
     view.customContextMenuRequested.connect(lambda pos: app.menu(view, pos))
     return view
@@ -70,32 +72,45 @@ class Library(QWidget):
         self.phase.addItem(ui('Tous les états'))
         for phase in (*PHASES.values(), 'Suspendue'):
             self.phase.addItem(ui(phase), phase)
-        for w in (self.search, self.kind, self.phase, button('Suggestions', self.suggest), button(ui('+ Nouvelle carte'), self.new)):
+        create = decorate(button(ui('Nouvelle carte'), self.new), 'plus')
+        for w in (self.search, self.kind, self.phase, button('Suggestions', self.suggest), create):
             bar.addWidget(w)
         split = QSplitter()
+        split.setHandleWidth(10)
+        split.setChildrenCollapsible(False)
         self.cards = QListWidget()
+        self.cards.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.detail = browser(app)
         self.detail.setOpenLinks(False)
         self.detail.anchorClicked.connect(app.jump)
         split.addWidget(self.cards)
-        split.addWidget(self.detail)
+        preview = QWidget()
+        preview_layout = QVBoxLayout(preview)
+        preview_layout.setContentsMargins(0, 0, 0, 0)
+        preview_layout.addWidget(self.detail, 1)
+        split.addWidget(preview)
         split.setSizes([400, 660])
         layout.addWidget(split, 1)
         buttons = QHBoxLayout()
         layout.addLayout(buttons)
-        self.count = QLabel()
+        self.count = caption()
+        self.count.setWordWrap(True)
         buttons.addWidget(self.count, 1)
         self.starter = button(ui('Ajouter 10 dialogues'), self.demo)
         buttons.addWidget(self.starter)
         self.clips = {}
+        audio = QHBoxLayout()
+        audio.addStretch()
+        preview_layout.addLayout(audio)
         for slot, label in [('front',ui('▶ Question')), ('back',ui('▶ Réponse'))]:
             play = button(label, lambda checked=False, s=slot: app.play_clip(self.files[s]))
             self.clips[slot] = play
-            buttons.addWidget(play)
-        self.change = button(ui('Modifier'), self.edit)
+            audio.addWidget(play)
+        self.change = decorate(button(ui('Modifier'), self.edit), 'edit', compact=True)
         self.pause = button(ui('Suspendre'), self.toggle)
         self.known = button(ui('Déjà acquise'), self.skip)
         self.start = button(ui('Apprendre ce filtre'), self.learn)
+        self.start.setProperty('primary', True)
         for b in (self.change, self.pause, self.known, self.start):
             buttons.addWidget(b)
         self.search.textChanged.connect(self.refresh)
@@ -112,8 +127,10 @@ class Library(QWidget):
         self.available = []
         current = 0
         key = self.app.fold(self.search.text().strip())
+        total = 0
         for c in self.store.db.execute("""SELECT c.*,group_concat(l.label,' ') labels FROM cards c
                 LEFT JOIN links l ON l.card=c.id GROUP BY c.id ORDER BY c.id"""):
+            total += 1
             status = 'Suspendue' if c['suspended'] else PHASES[c['phase']]
             if self.phase.currentIndex() and status != self.phase.currentData():
                 continue
@@ -127,7 +144,7 @@ class Library(QWidget):
                 self.available.append(c['id'])
             item(self.cards, f"{ui(status)} · {ui(c['kind'])}\n{(c['front'] or c['context'] or 'Carte multimédia')[:75]}", c['id'])
         count = self.cards.count()
-        self.count.setText(ui('Cartes : {} · Nouvelles : {}').format(count, len(self.available)))
+        self.count.setText(ui('Cartes  {} / {}   ·   {} nouvelles').format(count, total, len(self.available)))
         self.starter.setVisible(not self.store.db.execute(
             "SELECT 1 FROM cards WHERE source LIKE 'Dialogues · %'").fetchone())
         active = self.store.next_card('learning') is not None
@@ -153,6 +170,7 @@ class Library(QWidget):
         for slot, play in self.clips.items():
             play.setVisible(slot in self.files)
         for b in (self.change, self.pause, self.known):
+            b.setVisible(bool(current))
             b.setEnabled(bool(current))
         if current:
             self.cid = current.data(Qt.UserRole)
@@ -204,18 +222,30 @@ class Practice(QWidget):
         self.app, self.mode, self.store = app, mode, app.study
         self.last = self.card = None
         self.shown = False
-        layout = QVBoxLayout(self)
+        outer = QHBoxLayout(self)
+        page = QWidget()
+        page.setMaximumWidth(850)
+        outer.addWidget(page)
+        layout = QVBoxLayout(page)
+        layout.setSpacing(14)
+        layout.addStretch(1)
+        heading = QHBoxLayout()
+        layout.addLayout(heading)
         self.info = QLabel()
-        self.info.setStyleSheet('padding:12px;font-weight:bold')
-        layout.addWidget(self.info)
+        self.info.setStyleSheet('color:#30566a; font-weight:bold')
+        heading.addWidget(self.info, 1)
         self.context = QComboBox()
+        self.context.setMaximumWidth(330)
         if mode == 'active':
-            layout.addWidget(self.context)
+            heading.addWidget(self.context)
             self.context.currentIndexChanged.connect(self.refresh)
         self.text = browser(app)
         self.text.setOpenLinks(False)
         self.text.anchorClicked.connect(app.jump)
-        layout.addWidget(self.text, 1)
+        self.text.setMinimumHeight(190)
+        self.text.setStyleSheet('QTextBrowser {border-radius:12px; border-top:3px solid #258177}')
+        self.text.document().setDocumentMargin(32)
+        layout.addWidget(self.text, 10)
         bar = QHBoxLayout()
         layout.addLayout(bar)
         self.undo = button(ui('Annuler la note'), self.revert)
@@ -224,10 +254,17 @@ class Practice(QWidget):
         self.reveal = button(ui('Voir la réponse · Espace'), self.flip)
         self.no = button(ui('← À revoir'), lambda: self.grade(False))
         self.yes = button(ui('Acquis →'), lambda: self.grade(True))
-        self.no.setStyleSheet('QPushButton {background:#a24c32}')
-        for b in (self.undo, self.play, self.start, self.reveal, self.no, self.yes):
+        self.no.setStyleSheet('QPushButton {color:#96462c; border-color:#dea890}')
+        self.library = decorate(button(ui('Mes cartes'), lambda: app.tabs.setCurrentWidget(app.library)), 'cards')
+        self.play.setIcon(icon('sound'))
+        for b in (self.start, self.reveal, self.yes):
+            b.setProperty('primary', True)
+        for b in (self.undo, self.play, self.library, self.start, self.reveal, self.no, self.yes):
             b.setFocusPolicy(Qt.NoFocus)
+            if b is self.library:
+                bar.addStretch()
             bar.addWidget(b)
+        layout.addStretch(1)
         self.timer = QTimer(self, interval=15000)
         self.timer.timeout.connect(self.poll)
         if mode == 'active':
@@ -256,7 +293,9 @@ class Practice(QWidget):
             context = self.context.currentData()
         self.card = self.store.next_card(self.mode, context=context)
         self.shown = False
-        self.undo.setEnabled(self.last is not None)
+        self.undo.setVisible(self.last is not None)
+        self.library.setVisible(not self.card)
+        self.text.setMaximumHeight(400 if self.card else 215)
         self.play.setVisible(bool(self.card))
         self.reveal.setVisible(bool(self.card))
         self.no.hide()
@@ -268,13 +307,17 @@ class Practice(QWidget):
                 n = self.store.db.execute("SELECT count(*) FROM cards WHERE phase='new' AND suspended=0").fetchone()[0]
                 self.info.setText(ui('Nouvelles cartes : {}').format(n))
                 self.start.setVisible(n > 0)
-                self.text.setPlainText(ui('Prochain lot : {} cartes. Pour choisir une situation, filtrez Mes cartes.').format(min(n, self.store.config['batch'])) if n else
-                                       ui("Aucun lot en attente. Créez des cartes à partir d’un passage de votre lecture ou d’un dialogue."))
+                message = (ui('Prochain lot : {} cartes. Pour choisir une situation, filtrez Mes cartes.')
+                           .format(min(n, self.store.config['batch'])) if n else
+                           ui("Aucun lot en attente. Créez des cartes à partir d’un passage de votre lecture ou d’un dialogue."))
+                heading = ui('Apprentissage')
             else:
                 due = self.store.db.execute("SELECT min(due) FROM cards WHERE phase='active' AND suspended=0 "
                                             "AND (?1 IS NULL OR context=?1)", (context,)).fetchone()[0]
                 self.info.setText(ui('Révisions à jour'))
-                self.text.setPlainText(ui('Prochaine révision · ')+stamp(due) if due else ui('Aucune carte active.'))
+                message = ui('Prochaine révision · ')+stamp(due) if due else ui('Aucune carte active.')
+                heading = ui('Révision')
+            self.text.setHtml(f'<h2 style="color:#116d65">{heading}</h2><p style="font-size:20px">{message}</p>')
             return
         c = self.card
         if self.mode == 'learning':
@@ -361,32 +404,70 @@ class Preferences(QWidget):
         super().__init__()
         self.store = store
         self.inputs = {}
-        layout = QFormLayout(self)
-        layout.setContentsMargins(36, 16, 36, 16)
-        self.revision = QLabel(git_revision())
+        outer = QVBoxLayout(self)
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        outer.addWidget(self.scroll)
+        content = QWidget()
+        self.scroll.setWidget(content)
+        columns = QHBoxLayout(content)
+        columns.setContentsMargins(4, 4, 4, 4)
+        columns.setSpacing(16)
+        left, right = QVBoxLayout(), QVBoxLayout()
+        for column in (left, right):
+            columns.addLayout(column, 1)
+            column.setSpacing(16)
+
+        def group(column, title):
+            box = QGroupBox(title)
+            box.setStyleSheet("""
+                QGroupBox {background:white; border:1px solid #d6e1e5; border-radius:9px;
+                           padding:24px 7px 7px; color:#116d65; font-weight:bold}
+                QGroupBox::title {subcontrol-origin:margin; left:18px; top:12px}
+                QLabel, QCheckBox {background:white}
+            """)
+            column.addWidget(box)
+            form = QFormLayout(box)
+            form.setLabelAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+            form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
+            form.setRowWrapPolicy(QFormLayout.WrapLongRows)
+            form.setVerticalSpacing(9)
+            return form
+
+        schedule = group(left, ui('Apprentissage et révision'))
+        general = group(right, 'Interface')
+        audio = group(right, ui('Voix et écoute'))
+        access = group(right, 'OpenAI')
+        left.addStretch()
+        right.addStretch()
+        self.revision = caption(git_revision())
         self.revision.setTextInteractionFlags(Qt.TextSelectableByMouse | Qt.TextSelectableByKeyboard)
-        layout.addRow(ui('Révision Git au démarrage'), self.revision)
+        self.revision.setToolTip(ui('Révision Git au démarrage'))
         self.local_settings = settings
         self.language = QComboBox()
         self.language.addItem('Français', 'fr')
         self.language.addItem('English', 'en')
         self.language.setCurrentIndex(self.language.findData(preferred(settings)))
-        layout.addRow(ui('Langue de l’interface · redémarrage automatique'), self.language)
-        layout.addRow(QLabel(ui('<h2>Apprentissage et révision</h2>')))
+        general.addRow(ui('Langue de l’interface'), self.language)
+        general.addRow(caption(ui('Redémarrage automatique si la langue change.')))
         for key, title in [('batch',ui('Cartes par lot')), ('streak',ui('Réussites consécutives')),
                            ('initial',ui('Intervalle initial (h)')), ('minimum','Minimum (h)'),
                            ('maximum','Maximum (h)'), ('increase',ui('Hausse (%)')), ('decrease',ui('Baisse (%)')),
                            ('shuffle',ui('Mélanger à chaque tour')), ('audio',ui('Lire la question automatiquement')),
                            ('answer_audio',ui('Lire la réponse automatiquement'))]:
             if key in ('shuffle','audio','answer_audio'):
-                control = QCheckBox()
+                control = QCheckBox(title)
                 control.setChecked(bool(store.config[key]))
             else:
                 control = QSpinBox()
                 control.setRange(1, 99 if key == 'decrease' else 100000)
                 control.setValue(store.config[key])
+                control.setMaximumWidth(130)
             self.inputs[key] = control
-            layout.addRow(title, control)
+            if isinstance(control, QCheckBox):
+                (schedule if key == 'shuffle' else audio).addRow(control)
+            else:
+                schedule.addRow(title, control)
         self.voice = QComboBox()
         for key, label in voices().items():
             self.voice.addItem(label, key)
@@ -395,20 +476,31 @@ class Preferences(QWidget):
             'Bonjour ! Est-ce que tu as pensé à réserver ? Oui, j’y ai pensé ce matin.',
             self.voice.currentData()))
         preview.setEnabled(self.voice.count() > 0)
-        layout.addRow(preview, self.voice)
+        self.voice.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self.voice.setMinimumWidth(120)
+        audio.addRow(preview, self.voice)
         self.key_field = QLineEdit()
         self.key_field.setEchoMode(QLineEdit.Password)
         self.key_field.setClearButtonEnabled(True)
         self.key_field.setPlaceholderText(ui('Vide pour utiliser OPENAI_API_KEY'))
         self.key_field.setToolTip(ui('Effacez la clé puis enregistrez pour revenir à la variable d’environnement.'))
-        layout.addRow(ui('Clé API OpenAI'), self.key_field)
+        access.addRow(ui('Clé API OpenAI'), self.key_field)
         self.key_status = QLabel()
         self.key_status.setWordWrap(True)
-        layout.addRow(self.key_status)
+        access.addRow(self.key_status)
         self.key_changed = False
         self.key_field.textChanged.connect(self.key_edited)
         self.message = QLabel()
-        layout.addRow(button(ui('Enregistrer'), self.apply), self.message)
+        footer = QHBoxLayout()
+        outer.addLayout(footer)
+        footer.addWidget(caption('Git'))
+        footer.addWidget(self.revision)
+        footer.addStretch()
+        self.message.setWordWrap(True)
+        footer.addWidget(self.message)
+        self.save_button = button(ui('Enregistrer'), self.apply)
+        self.save_button.setProperty('primary', True)
+        footer.addWidget(self.save_button)
 
     def key_edited(self):
         self.key_changed = True
@@ -473,20 +565,32 @@ class Statistics(QTextBrowser):
     def __init__(self, study):
         super().__init__()
         self.store = study
-        self.document().setDocumentMargin(30)
+        self.document().setDocumentMargin(24)
 
     def refresh(self):
         db, now = self.store.db, time.time()
         counts = dict(db.execute("""SELECT CASE WHEN suspended THEN 'paused' ELSE phase END,
                                       count(*) FROM cards GROUP BY 1"""))
+        def cells(values):
+            width = 100 // len(values)
+            return ('<table width="99%" cellspacing="5" cellpadding="13"><tr>' +
+                    ''.join(f'<td bgcolor="#edf5f5" width="{width}%">{label}<br>'
+                            f'<b style="font-size:24px;color:#116d65">{value}</b></td>'
+                            for label, value in values) + '</tr></table>')
+
         parts = [ui('<h1>Progression</h1>')]
+        values = []
         for phase, label in list(PHASES.items())+[('paused','Suspendue')]:
-            parts.append(f'<p>{ui(label)} · <b>{counts.get(phase,0)}</b></p>')
+            values.append((ui(label), counts.get(phase, 0)))
+        parts.append(cells(values))
+        values = []
         parts.append(ui('<h2>Échéances cumulées</h2>'))
         for hours, label in [(0,ui('Maintenant')),(24,ui('Dans 24 h')),(168,ui('Dans 7 jours'))]:
             n = db.execute("SELECT count(*) FROM cards WHERE phase='active' AND suspended=0 AND due<=?",
                            (now+hours*3600,)).fetchone()[0]
-            parts.append(f'<p>{ui(label)} · <b>{n}</b></p>')
+            values.append((label, n))
+        parts.append(cells(values))
+        parts.append('<table width="99%" cellpadding="7"><tr><td width="50%" valign="top">')
         parts.append(ui('<h2>Réussite en révision</h2>'))
         for days in (7,30):
             n, rate = db.execute("SELECT count(*),avg(positive) FROM reviews WHERE mode='active' AND at>=?",
@@ -496,10 +600,12 @@ class Statistics(QTextBrowser):
         graduated = db.execute("SELECT count(*) FROM reviews WHERE mode='learning' AND hours IS NOT NULL AND at>=?",
                                (now-7*86400,)).fetchone()[0]
         parts.append(ui('<p>Cartes passées en révision en 7 jours · <b>{}</b></p>').format(graduated))
+        parts.append('</td><td width="50%" valign="top">')
         parts.append(ui('<h2>Intervalles des cartes actives</h2>'))
         for label, low, high in [(ui('Moins de 24 h'),0,24), (ui('1 à 6 jours'),24,168),
                                  (ui('7 à 29 jours'),168,720), (ui('30 jours et plus'),720,float('inf'))]:
             n = db.execute("SELECT count(*) FROM cards WHERE phase='active' AND suspended=0 "
                            "AND hours>=? AND hours<?", (low,high)).fetchone()[0]
             parts.append(f'<p>{ui(label)} · <b>{n}</b></p>')
+        parts.append('</td></tr></table>')
         self.setHtml(''.join(parts))

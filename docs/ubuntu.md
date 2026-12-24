@@ -12,6 +12,10 @@ source .venv/bin/activate
 python src/gui.py
 ```
 
+Use **Ctrl+1** through **Ctrl+6** to switch tabs. **Ctrl+F** focuses the
+search field in the dictionary or **Mes cartes**. In a narrow window,
+hover over the toolbar icons or open **Bibliothèque** to see the tool names.
+
 The **Paramètres** tab lets you select a French voice, preview it with
 **Essayer la voix**, then save it with **Enregistrer**. The default Ubuntu
 voice is local Piper SIWIS when installed. The system voices use Speech
@@ -32,7 +36,8 @@ set `OPENAI_API_KEY` in the loader environment. The saved key takes priority.
 After updating, install the current requirements in the local virtual
 environment. Saving needs an unlocked Secret Service keyring. SSH and tmux
 sessions without desktop keyring access fall back to the environment.
-Use **Actualiser** to see completed entries. A remote terminal disconnect
+Click the circular arrows beside search (**Actualiser**) to see completed
+entries. A remote terminal disconnect
 can interrupt a foreground batch. Use a persistent terminal such as tmux
 if available. Each successfully loaded query is committed separately.
 

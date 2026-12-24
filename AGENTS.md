@@ -8,6 +8,12 @@ commit, including local commits. During precommit documentation review,
 record new Dictionnaire preferences here and in the handoff. Update the
 personal AGENTS.md with any new cross-project preferences.
 
+Keep the dictionary focused on the selected word. Use Nuances as the
+reference for resizable index and reading panes, and Voyelles for grouping
+related controls. Keep toolbar actions available through menus, with
+tooltips, visible shortcuts and a bottom status bar. Check narrow windows
+in both interface languages.
+
 For Nuances, keep tags independent of the primary chapter. Show row and
 group counts and copy active browser filters to the booklet dialog. In
 the continuous TOC, indent groups under chapter headings and show all

@@ -3,6 +3,7 @@ from interface_language import configure, ui
 import argparse
 import os
 from card_media import start_clip
+from desktop_style import THEME, TOOLBAR, WordDelegate, caption, decorate, icon, tool
 from speech import VOICE_KEY, command
 from sense_view import GlossDelegate, SensePane, render, valence
 import families
@@ -11,12 +12,12 @@ import sqlite3
 import sys
 import unicodedata
 
-from PyQt5.QtCore import Qt, QUrl, QProcess, QSettings, QTimer
+from PyQt5.QtCore import QEvent, Qt, QUrl, QSize, QProcess, QSettings, QTimer
 from PyQt5.QtGui import QDesktopServices, QKeySequence, QTextCursor
 from PyQt5.QtWidgets import (
-    QApplication, QAbstractItemView, QHeaderView, QHBoxLayout, QInputDialog,
+    QApplication, QAbstractItemView, QGridLayout, QHeaderView, QHBoxLayout, QInputDialog,
     QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu,
-    QMessageBox, QPushButton, QShortcut, QSplitter, QTableWidget,
+    QMessageBox, QPushButton, QShortcut, QSizePolicy, QSplitter, QTableWidget,
     QTableWidgetItem, QTabWidget, QTextBrowser, QVBoxLayout, QWidget,
 )
 
@@ -60,6 +61,44 @@ def startup_options(argv):
     if options.sense is not None and (not options.definition or options.sense < 1):
         parser.error('--sense requires --definition WORD and a positive sense number')
     return options
+
+
+class WordHeader(QWidget):
+    """When a word needs space, put pronunciation and actions on the next line."""
+
+    def __init__(self, back, title, ipa, actions):
+        super().__init__()
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.title, self.ipa, self.actions = title, ipa, actions
+        self.rows = QGridLayout(self)
+        self.rows.setContentsMargins(0, 0, 0, 0)
+        self.rows.setSpacing(6)
+        self.rows.setColumnStretch(2, 1)
+        self.rows.addWidget(back, 0, 0)
+        self.stacked = None
+        self.arrange()
+
+    def event(self, event):
+        if event.type() in (QEvent.Resize, QEvent.LayoutRequest) and hasattr(self, 'stacked'):
+            self.arrange()
+        return super().event(event)
+
+    def arrange(self):
+        # Allow for the back button, label insets and three gaps.
+        required = 74 + self.actions.sizeHint().width()
+        required += sum(label.fontMetrics().horizontalAdvance(label.text()) for label in (self.title, self.ipa))
+        stacked = required > self.width()
+        if self.stacked == stacked:
+            return
+        self.stacked = stacked
+        if stacked:
+            self.rows.addWidget(self.title, 0, 1, 1, 3)
+            self.rows.addWidget(self.ipa, 1, 0, 1, 3)
+            self.rows.addWidget(self.actions, 1, 3)
+        else:
+            self.rows.addWidget(self.title, 0, 1)
+            self.rows.addWidget(self.ipa, 0, 2)
+            self.rows.addWidget(self.actions, 0, 3)
 
 
 class Dictionary(QMainWindow):
@@ -123,61 +162,84 @@ class Dictionary(QMainWindow):
         split = QSplitter()
         self.tabs = QTabWidget()
         self.setCentralWidget(self.tabs)
+        self.tabs.setStyleSheet(THEME)
+        self.tabs.tabBar().setExpanding(False)
+        self.tabs.setIconSize(QSize(17, 17))
         self.tabs.addTab(split, ui('Dictionnaire'))
         left, right = QWidget(), QWidget()
         split.addWidget(left)
         split.addWidget(right)
-        split.setSizes([280, 880])
+        split.setHandleWidth(8)
+        split.setSizes([285, 875])
+        left.setMinimumWidth(214)
         split.setChildrenCollapsible(False)
         nav, main = QVBoxLayout(left), QVBoxLayout(right)
-        nav.addWidget(QLabel(ui('<h2>Dictionnaire</h2>')))
+        nav.setContentsMargins(14, 12, 2, 10)
+        main.setContentsMargins(2, 12, 14, 10)
+        nav.setSpacing(9)
+        main.setSpacing(9)
+        search_bar = QHBoxLayout()
+        search_bar.setSpacing(5)
+        nav.addLayout(search_bar)
         self.search = QLineEdit(placeholderText=ui('Rechercher un mot…'))
         self.search.setClearButtonEnabled(True)
-        nav.addWidget(self.search)
-        self.recent_button = QPushButton(ui('Mots récents'))
+        self.search.setToolTip(self.search.placeholderText())
+        search_bar.addWidget(self.search, 1)
+        self.recent_button = tool('history', ui('Mots récents'))
         self.recent_menu = QMenu(self.recent_button)
         self.recent_menu.aboutToShow.connect(self.populate_recent)
         self.recent_button.setMenu(self.recent_menu)
         self.recent_button.setEnabled(bool(self.recent))
-        nav.addWidget(self.recent_button)
+        search_bar.addWidget(self.recent_button)
+        self.refresh_button = tool('refresh', ui('Actualiser'), QKeySequence.Refresh)
+        search_bar.addWidget(self.refresh_button)
         self.list = QListWidget()
+        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.list.setUniformItemSizes(True)
+        self.list.setItemDelegate(WordDelegate(self.list))
         nav.addWidget(self.list)
-        self.refresh_button = QPushButton(ui('Actualiser'))
-        self.combinations = QPushButton('Collocations · Le Robert')
+        self.result_count = caption()
+        self.result_count.setWordWrap(True)
+        nav.addWidget(self.result_count)
+        self.combinations = tool('pairs', ui('Collocations du mot · Le Robert'))
         self.combinations.clicked.connect(self.show_combinations)
-        nav.addWidget(self.combinations)
-        nav.addWidget(self.refresh_button)
-        bar = QHBoxLayout()
-        main.addLayout(bar)
-        self.back = QPushButton(ui('← Retour'))
+        actions = QWidget()
+        bar = QHBoxLayout(actions)
+        bar.setContentsMargins(0, 0, 0, 0)
+        bar.setSpacing(6)
+        self.back = tool('back', ui('← Retour'), 'Alt+Left')
         self.back.setEnabled(False)
-        bar.addWidget(self.back)
         self.title = QLabel()
         self.title.setTextFormat(Qt.PlainText)
-        self.title.setStyleSheet('font: bold 25px Georgia')
+        self.title.setStyleSheet('font: bold 27px Georgia; padding:0 3px')
+        self.title.setWordWrap(True)
+        self.title.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
         self.title.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        bar.addWidget(self.title)
         self.ipa = QLabel()
         self.ipa.setTextFormat(Qt.PlainText)
         self.ipa.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.ipa.setWordWrap(True)
         self.ipa.setStyleSheet('color:#14675f;font-size:20px;padding-left:8px')
         self.ipa.setToolTip(ui('Prononciation · Alphabet phonétique international'))
-        bar.addWidget(self.ipa, 1)
-        self.visual_button = QPushButton(ui('Visuel'))
+        bar.addWidget(self.combinations)
+        self.visual_button = tool('image', ui('Dictionnaire visuel'))
         self.visual_button.hide()
         self.visual_menu = QMenu(self.visual_button)
         self.visual_view = None
         self.visual_button.clicked.connect(self.open_first_visual)
         bar.addWidget(self.visual_button)
-        self.listen = QPushButton(ui('Écouter'))
-        self.stop = QPushButton(ui('Arrêter'))
+        self.listen = tool('sound', ui('Écouter'))
+        self.stop = tool('stop', ui('Arrêter'), 'Esc')
         bar.addWidget(self.listen)
         bar.addWidget(self.stop)
         self.offer = QPushButton()
-        main.addWidget(self.offer)
         self.suggestion = button(ui('Créer une carte à partir du sens sélectionné'), self.from_sense)
-        main.addWidget(self.suggestion)
+        decorate(self.suggestion, 'plus', primary=True)
+        self.suggestion.setText(ui('Carte'))
+        bar.addWidget(self.suggestion)
+        main.addWidget(WordHeader(self.back, self.title, self.ipa, actions))
+        self.offer.setProperty('primary', True)
+        main.addWidget(self.offer)
         panes = QSplitter(Qt.Vertical)
         main.addWidget(panes)
         self.table = QTableWidget(0, 4)
@@ -201,7 +263,9 @@ class Dictionary(QMainWindow):
         self.detail = self.sense_pane.browser
         panes.addWidget(self.table)
         panes.addWidget(self.sense_pane)
-        panes.setSizes([290, 410])
+        panes.setHandleWidth(8)
+        panes.setChildrenCollapsible(False)
+        panes.setSizes([385, 315])
         self.timer = QTimer(self, singleShot=True, interval=100)
         self.timer.timeout.connect(self.filter)
         self.search.textChanged.connect(lambda: self.timer.start())
@@ -218,11 +282,9 @@ class Dictionary(QMainWindow):
         for widget in (self.detail, self.table, self.title, self.list, self.search):
             widget.setContextMenuPolicy(Qt.CustomContextMenu)
             widget.customContextMenuRequested.connect(lambda pos, w=widget: self.menu(w, pos))
-        QShortcut(QKeySequence.Find, self, activated=self.focus_search)
-        QShortcut(QKeySequence.Refresh, self, activated=self.refresh)
-        QShortcut(QKeySequence('Esc'), self, activated=self.silence)
         self.robert = Combinations(self, '', fold)
         self.grammar_page = Grammar(self)
+        self.grammar_page.setStyleSheet(THEME)
         self.grammar_page.setWindowTitle(ui('Grammaire · Exemples et règles'))
         self.grammar_page.resize(1080,720)
         self.books = None
@@ -235,16 +297,6 @@ class Dictionary(QMainWindow):
                 import_history(self.study.db)
             except (OSError, ValueError, KeyError) as exc:
                 self.statusBar().showMessage(ui('Historique inaccessible · {}').format(exc))
-        tools = self.addToolBar(ui('Bibliothèque'))
-        tools.setMovable(False)
-        tools.addAction(ui('Grammaire'), self.show_books)
-        tools.addAction(ui('Diagrammeur'), self.show_diagram)
-        tools.addAction(ui('Difficultés'), self.show_difficulties)
-        tools.addAction('Collocations', lambda: self.present(self.robert))
-        tools.addAction(ui('Dictionnaire visuel'), lambda: self.open_visual(1))
-        tools.addAction('Nuances', lambda: self.show_nuances())
-        tools.addAction('Questions', self.show_questions)
-        tools.addAction(ui('Sauvegarder…'), self.show_backup)
         self.library = Library(self)
         self.learning = Practice(self, 'learning')
         self.review = Practice(self, 'active')
@@ -253,6 +305,7 @@ class Dictionary(QMainWindow):
         for page, title in [(self.library,ui('Mes cartes')), (self.learning,ui('Apprentissage')),
                             (self.review,ui('Révision')), (self.stats,ui('Statistiques')), (self.settings,ui('Paramètres'))]:
             self.tabs.addTab(page, title)
+        self.setup_navigation()
         self.tabs.currentChanged.connect(self.tab_changed)
         for key, method in [('Space','flip'), ('Left','no'), ('Right','yes'), ('P','listen')]:
             shortcut = QShortcut(QKeySequence(key), self)
@@ -264,6 +317,91 @@ class Dictionary(QMainWindow):
         self.refresh()
         self.search.setFocus()
         self.search.selectAll()
+
+    def setup_navigation(self):
+        self.tools = self.addToolBar(ui('Bibliothèque'))
+        self.tools.setMovable(False)
+        self.tools.setIconSize(QSize(19, 19))
+        self.tools.setStyleSheet(TOOLBAR)
+        mark = QLabel()
+        mark.setPixmap(icon('book').pixmap(26, 26))
+        brand = QLabel(ui('Dictionnaire'))
+        brand.setStyleSheet('color:#183c50; font:bold 21px Georgia; padding:0 5px')
+        self.tools.addWidget(mark)
+        self.tools.addWidget(brand)
+        self.tools.addSeparator()
+        navigate = self.menuBar().addMenu(ui('Navigation'))
+        library = self.menuBar().addMenu(ui('Bibliothèque'))
+        for i, name in enumerate(('search', 'cards', 'learn', 'history', 'stats', 'settings')):
+            self.tabs.setTabIcon(i, icon(name))
+            action = navigate.addAction(icon(name), self.tabs.tabText(i),
+                                        lambda checked=False, n=i: self.tabs.setCurrentIndex(n))
+            action.setShortcut(f'Ctrl+{i+1}')
+            self.tabs.setTabToolTip(i, f'{action.text()}  ·  {action.shortcut().toString(QKeySequence.NativeText)}')
+        navigate.addSeparator()
+        for name, label, slot, key in (
+                ('search', ui('Rechercher'), self.focus_search, QKeySequence.Find),
+                ('back', ui('← Retour'), self.back.click, 'Alt+Left'),
+                ('refresh', ui('Actualiser'), self.refresh, QKeySequence.Refresh),
+                ('stop', ui('Arrêter'), self.silence, 'Esc')):
+            action = navigate.addAction(icon(name), label, slot)
+            action.setShortcut(QKeySequence(key))
+            if name == 'back':
+                self.back_action = action
+                action.setEnabled(False)
+        self.word_menu = self.menuBar().addMenu(ui('Mot'))
+        for name, control in (('sound', self.listen), ('pairs', self.combinations),
+                              ('image', self.visual_button), ('plus', self.suggestion)):
+            action = self.word_menu.addAction(icon(name), control.accessibleName(), control.click)
+            if control is self.visual_button:
+                self.visual_action = action
+            elif control is self.suggestion:
+                self.card_action = action
+        for name, label, slot in (
+                ('grammar', ui('Grammaire'), self.show_books),
+                ('diagram', ui('Diagrammeur'), self.show_diagram),
+                ('usage', ui('Difficultés'), self.show_difficulties),
+                ('pairs', 'Collocations', lambda: self.present(self.robert)),
+                ('image', ui('Dictionnaire visuel'), lambda: self.open_visual(1)),
+                ('nuances', 'Nuances', lambda: self.show_nuances()),
+                ('chat', 'Questions', self.show_questions),
+                ('backup', ui('Sauvegarder…'), self.show_backup)):
+            if name in ('usage', 'chat', 'backup'):
+                self.tools.addSeparator()
+                library.addSeparator()
+            action = library.addAction(icon(name), label, slot)
+            action.setStatusTip(label)
+            if name == 'image':
+                action.setIconText(ui('Visuel'))
+                action.setToolTip(label)
+            self.tools.addAction(action)
+            if name == 'backup':
+                self.backup_tool = self.tools.widgetForAction(action)
+        self.statusBar().setStyleSheet('QStatusBar, QLabel {background:#e7eef0; color:#415e70; font-size:13px}'
+                                      'QStatusBar::item {border:0} QLabel {padding:3px 8px}')
+        self.context = QLabel()
+        self.context.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.hints = QLabel()
+        self.statusBar().addWidget(self.context, 1)
+        self.statusBar().addPermanentWidget(self.hints)
+        self.update_hints()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self, 'backup_tool'):
+            self.tools.setToolButtonStyle(Qt.ToolButtonTextBesideIcon if self.width() >= 1110 else Qt.ToolButtonIconOnly)
+            self.backup_tool.setToolButtonStyle(Qt.ToolButtonIconOnly)
+
+    def update_hints(self):
+        find = QKeySequence(QKeySequence.Find).toString(QKeySequence.NativeText)
+        page = self.tabs.currentWidget()
+        if page is self.library or self.tabs.currentIndex() == 0:
+            text = f"{find}  {ui('Rechercher')}     Esc  {ui('Arrêter')}"
+        else:
+            shortcut = QKeySequence("Ctrl+1").toString(QKeySequence.NativeText)
+            text = f"{shortcut}–6  Navigation"
+        self.hints.setText(text)
+        self.word_menu.setEnabled(self.tabs.currentIndex() == 0)
 
     @staticmethod
     def present(window):
@@ -387,7 +525,7 @@ class Dictionary(QMainWindow):
 
     def refresh_nuance_panel(self):
         pane = self.sense_pane
-        if pane.sections and pane.sections[-1] and not pane.nav.isHidden():
+        if pane.sections and pane.sections[-1] and pane.has_navigation():
             pane.sections[-1] = self.nuances.panel(self.title.text(), self.lookup_term if self.current in self.entries else "")
             if pane.nav.currentIndex() == len(pane.sections) - 1:
                 pane.display(pane.nav.currentIndex())
@@ -418,6 +556,9 @@ class Dictionary(QMainWindow):
         self.silence()
         page = self.tabs.currentWidget()
         self.statusBar().clearMessage()
+        self.update_hints()
+        self.context.setVisible(index == 0)
+        self.back_action.setEnabled(index == 0 and self.back.isEnabled())
         if page in (self.library, self.learning, self.review, self.stats):
             self.learning.last = self.review.last = None
             page.refresh()
@@ -552,10 +693,11 @@ class Dictionary(QMainWindow):
 
     def focus_search(self):
         page = self.tabs.currentWidget()
-        if not self.tabs.currentIndex() or hasattr(page, 'search'):
-            field = getattr(page, 'search', self.search)
-            field.setFocus()
-            field.selectAll()
+        if page is not self.library:
+            self.tabs.setCurrentIndex(0)
+        field = self.library.search if page is self.library else self.search
+        field.setFocus()
+        field.selectAll()
 
     def refresh(self):
         self.nuances.catalogue.reload()
@@ -577,6 +719,8 @@ class Dictionary(QMainWindow):
             'SELECT DISTINCT mot FROM mots_visuels')}
         self.words = [(fold(w), w) for k, w in self.known.items()
                       if k not in self.done and k not in self.aliases]
+        self.visual_index = [(fold(w), w) for w in sorted(self.visual_words)
+                             if w.casefold() not in self.aliases]
         self.filter()
         self.refreshing = True
         if self.current is None:
@@ -606,20 +750,31 @@ class Dictionary(QMainWindow):
                 suffix = f' · {query}' if query != lemma else ''
                 self.add(f'{lemma}  ·  {cat}{suffix}', lid)
         if key:
-            for word in sorted(self.visual_words):
-                if fold(word).startswith(key) and word.casefold() not in self.aliases:
+            for normalized, word in self.visual_index:
+                if normalized.startswith(key):
                     self.add(word + '  ·  ' + ui('Visuel'), word)
+        extra = 0
         if key or not self.entries:
             candidates = [w for normalized, w in self.words if normalized.startswith(key)]
             candidates.sort(key=lambda w: fold(w) != key)
+            extra = max(0, len(candidates) - 50)
             for w in candidates[:50]:
                 self.add(f'{w}  ·  ' + ui('à charger'), w)
+        total = len(self.entries)
+        if key:
+            total += len(self.visual_index) + len(self.words)
+        elif not self.entries:
+            total = len(self.words)
+        self.result_count.setText(ui('Résultats  {} / {}').format(self.list.count() + extra, total))
+        if extra:
+            self.result_count.setText(self.result_count.text() + ui('  ·  {} affichés').format(self.list.count()))
         if self.list.count():
             self.list.setCurrentRow(0)
 
     def add(self, label, target):
         item = QListWidgetItem(label, self.list)
         item.setData(Qt.UserRole, target)
+        item.setToolTip(label)
 
     def enter(self):
         self.filter()
@@ -664,6 +819,10 @@ class Dictionary(QMainWindow):
             self.history.append((self.current, self.table.currentRow()))
         self.current = target
         self.back.setEnabled(bool(self.history))
+        self.back_action.setEnabled(bool(self.history) and self.tabs.currentIndex() == 0)
+        self.context.clear()
+        if not self.loading:
+            self.statusBar().clearMessage()
 
     def previous(self):
         target, row = self.history.pop()
@@ -677,6 +836,8 @@ class Dictionary(QMainWindow):
     def update_visual(self, *terms):
         self.visual_hits = visual_catalog.matches(self.db, *terms)
         self.visual_button.setVisible(bool(self.visual_hits))
+        self.visual_action.setEnabled(bool(self.visual_hits))
+        self.visual_action.setMenu(self.visual_menu if len(self.visual_hits) > 1 else None)
         self.visual_menu.clear()
         self.visual_button.setMenu(self.visual_menu if len(self.visual_hits)>1 else None)
         for page, category, heading, word in self.visual_hits:
@@ -691,8 +852,10 @@ class Dictionary(QMainWindow):
 
     def open_visual(self, page, word=''):
         if self.visual_view is None:
-            self.visual_view = PageView()
+            self.visual_view = PageView(compact=True)
             self.visual_view.setParent(self, Qt.Window)
+            self.visual_view.setStyleSheet(THEME)
+            self.visual_view.layout().setContentsMargins(10, 10, 10, 10)
             self.visual_view.setWindowTitle(ui('Dictionnaire visuel'))
             self.visual_view.resize(1120,850)
         try:
@@ -719,13 +882,14 @@ class Dictionary(QMainWindow):
         self.table.setRowCount(0)
         self.table.hide()
         self.suggestion.hide()
+        self.card_action.setEnabled(False)
         self.offer.setVisible(bool(term) and key not in self.done)
         self.offer.setText(ui('Charger « {} » avec {}…').format(term, DEFAULT_MODEL))
         panel = self.nuances.panel(term)
         if panel:
             self.sense_pane.show_sections([''] * (self.sense_pane.nav.count()-1) + [panel], True)
             return
-        self.sense_pane.nav.hide()
+        self.sense_pane.hide_navigation()
         self.detail.setPlainText(ui('Aucun lexème trouvé lors de la recherche précédente.')
                                  if key in self.done else ui('Ce mot ne figure pas encore dans la base locale.'))
 
@@ -749,6 +913,7 @@ class Dictionary(QMainWindow):
         self.senses = [row[:5] for row in rows]
         self.table.setRowCount(len(self.senses))
         self.suggestion.setVisible(bool(self.senses))
+        self.card_action.setEnabled(bool(self.senses))
         for r, sense in enumerate(self.senses):
             level, english = rows[r][5:]
             register = ' · '.join(filter(None, (sense[4], level)))
@@ -766,7 +931,10 @@ class Dictionary(QMainWindow):
         self.table.blockSignals(False)
         self.describe(reset=True)
         if not self.loading:
-            self.statusBar().showMessage(ui('{} · {} · {} sens · requête « {} »').format(cat, genre or '—', len(self.senses), query))
+            parts = [cat, genre, ui('{} sens').format(len(self.senses))]
+            if query != lemma:
+                parts.append(ui('requête « {} »').format(query))
+            self.context.setText('   ·   '.join(filter(None, parts)))
 
     def describe(self, *_, reset=False):
         lid = self.current

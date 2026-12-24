@@ -1,12 +1,13 @@
 """Browse OCR readings independently of generated dictionary senses."""
 from interface_language import ui
+from desktop_style import THEME, caption, decorate
 from html import escape
 import hashlib
 from collections import defaultdict
 from reference import PageView
 from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtGui import QColor
-from PyQt5.QtWidgets import (QComboBox, QHBoxLayout, QLabel, QLineEdit,
+from PyQt5.QtWidgets import (QComboBox, QHBoxLayout, QLineEdit,
     QMessageBox, QPushButton,
     QSplitter, QTextBrowser, QVBoxLayout, QWidget, QTableWidget, QTableWidgetItem,
     QAbstractItemView, QHeaderView)
@@ -37,6 +38,7 @@ def matches(db, query):
 class Combinations(QWidget):
     def __init__(self, parent, term, fold):
         super().__init__(parent, Qt.Window)
+        self.setStyleSheet(THEME)
         self.app = parent
         self.db, self.fold = parent.db, fold
         self.setWindowTitle(ui('Le Robert · Dictionnaire des combinaisons de mots'))
@@ -45,18 +47,21 @@ class Combinations(QWidget):
         bar = QHBoxLayout()
         self.search = QLineEdit(placeholderText=ui('Rechercher un nom ou un mot associé…'))
         self.search.setClearButtonEnabled(True)
-        bar.addWidget(self.search)
+        bar.addWidget(self.search, 1)
         self.open_button = QPushButton(ui('Voir dans le dictionnaire'))
         self.open_button.clicked.connect(self.open_word)
-        bar.addWidget(self.open_button)
+        bar.addWidget(decorate(self.open_button, "book"))
         layout.addLayout(bar)
-        self.info = QLabel()
+        self.info = caption()
         layout.addWidget(self.info)
         split = QSplitter()
+        split.setHandleWidth(10)
         self.items = QTableWidget(0, 2)
         self.items.setHorizontalHeaderLabels([ui('Mot'), ui('Fréq.')])
         self.items.horizontalHeaderItem(1).setToolTip(ui('Fréquence par million · livres et films'))
-        self.items.setColumnWidth(1, 73)
+        self.items.setColumnWidth(1, 80)
+        self.items.setShowGrid(False)
+        self.items.setAlternatingRowColors(True)
         self.items.setStyleSheet('QTableWidget::item {padding:2px 4px}')
         rows = self.items.verticalHeader()
         rows.setDefaultSectionSize(rows.defaultSectionSize()+4)
@@ -88,6 +93,7 @@ class Combinations(QWidget):
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.table.setShowGrid(False)
+        self.table.setTextElideMode(Qt.ElideNone)
         self.table.setStyleSheet('QTableWidget::item {padding:7px;border-bottom:1px solid #e6eeed}')
         header = self.table.horizontalHeader()
         for col in (0, 2, 3):
@@ -118,7 +124,7 @@ class Combinations(QWidget):
         pane.addWidget(self.text)
         pane.setSizes([530, 150])
         split.addWidget(pane)
-        self.pdf = PageView()
+        self.pdf = PageView(compact=True)
         split.addWidget(self.pdf)
         close = QPushButton(ui('Fermer le PDF'))
         close.clicked.connect(self.pdf.hide)
@@ -128,7 +134,7 @@ class Combinations(QWidget):
         split.setStretchFactor(2, 1)
         self.pdf.hide()
         layout.addWidget(split, 1)
-        layout.addWidget(QLabel(ui('OCR non vérifié · Par million : fréquence du mot associé seul (livres et films) · — : fréquence inconnue')))
+        layout.addWidget(caption(ui('OCR non vérifié · Par million : fréquence du mot associé seul (livres et films) · — : fréquence inconnue')))
         self.articles = [(i, name, fold(name), page, freq) for i, name, page, freq in self.db.execute(
             'SELECT a.id,a.lemme,a.page_pdf,f.frequency FROM articles_robert a '
             'LEFT JOIN frequencies f ON f.word=a.lemme ORDER BY a.id')]
@@ -181,9 +187,11 @@ class Combinations(QWidget):
             item.setData(Qt.UserRole, (i, name))
             self.items.setItem(r, 0, item)
             freq = QTableWidgetItem('—' if missing else f'{-neg:.0f}')
-            freq.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            freq.setTextAlignment(Qt.AlignCenter)
             self.items.setItem(r, 1, freq)
-        self.info.setText(ui('{} mots · Mot pour ouvrir le dictionnaire · Fréquence pour lire l’article · Page pour voir le PDF').format(len(candidates)))
+        total = len({article[1] for article in self.articles})
+        self.info.setText(ui('Mots  {} / {}    ·    Cliquez sur la fréquence pour lire l’article ou sur la page pour voir le PDF.')
+                          .format(len(candidates), total))
         self.open_button.setEnabled(bool(candidates))
         if candidates:
             self.items.setCurrentCell(focus, 1)

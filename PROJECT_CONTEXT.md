@@ -15,6 +15,15 @@ of *penser à*. Keep direct links between these tools.
 
 ## Current handoff · 2026-12-24
 
+- **Desktop layout** gives definitions more room. The dictionary moves
+  section names into a menu in narrow windows and wraps long headwords
+  above the pronunciation controls. Study, Settings, Questions and
+  reference windows share controls in `src/desktop_style.py` and `src/icons/`.
+  Restart the app after updating. No migration is needed. Reviewed French
+  and English screens on macOS with temporary profiles and a read-only
+  library. All 260 offline tests passed on the isolated layout changes.
+  Check the layouts on Ubuntu, including the 800 × 560 window.
+
 - **USB backups** now collect local databases, PDF references, study media,
   preferences, grammar history and Voyelles performance. Use one ZIP or
   separate numbered database and supporting file ZIPs. See [recovery](docs/library.md#usb-backups).
@@ -83,7 +92,9 @@ the contents. Keep one bilingual divider per major category with topic links.
   and credentials out of Git. Preserve the last dictionary word and nuance
   selection. Allow direct launches to a specific entry or window.
 - Favor icon toolbars with tooltips, menus, visible keyboard shortcuts
-  and a bottom status bar to reduce button clutter. Keep Voyelles recording
+  and a bottom status bar to reduce button clutter. Use Nuances as the
+  reference for a resizable index beside a reading pane and Voyelles for
+  grouping controls around the current task. Keep Voyelles recording
   controls in place while the user tries the current layout. Offer all
   Voyelles PDF manuals through Help. Show the Git revision and timestamp
   with UTC offset in Help and Settings. Keep the one-word `voyelles` launcher.

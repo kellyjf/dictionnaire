@@ -15,7 +15,8 @@ La réponse est « y ». Ajoutez « penser à quelque chose → y penser » dans
 notes. Pour réviser un autre élément de la même phrase, créez une deuxième
 carte. Chaque carte suit son propre calendrier.
 
-- **Dictionnaire** propose une carte avec le lemme, un exemple et le sens choisi.
+- Dans **Dictionnaire**, choisissez un sens et cliquez sur **+ Carte** à côté
+  du mot. La carte reprend le lemme, un exemple et le sens choisi.
 - **Collocations** permet de sélectionner un passage du Robert. Vérifiez les
   lectures OCR à l’aide des liens vers le scan.
 - **Grammaire** propose les exemples, les règles et les notions. Filtrez les
@@ -36,7 +37,9 @@ La recherche dans **Mes cartes** inclut les situations, les notes et les liens.
 
 ## Apprendre
 
-Dans **Mes cartes**, appliquez vos filtres puis choisissez **Apprendre ce filtre**.
+Dans **Mes cartes**, le crayon permet de modifier la carte sélectionnée.
+Le compteur indique combien de cartes correspondent à vos filtres et
+combien sont nouvelles. Choisissez **Apprendre ce filtre** pour commencer.
 Le prochain lot contient au maximum dix nouvelles cartes dans l’ordre de création.
 Un lot en cours reprend avant le suivant. **Apprentissage** permet aussi de
 commencer un lot sans filtre. Les cartes sont mélangées à chaque tour par défaut.
@@ -53,14 +56,17 @@ met une carte de côté sans effacer sa progression.
 
 ## Réviser
 
-**Révision** présente les cartes échues, la plus ancienne en premier. Le filtre
+**Révision** présente les cartes échues, la plus ancienne en premier. Quand
+vous êtes à jour, **Mes cartes** vous ramène à votre collection. Le filtre
 de situation est facultatif. Le premier intervalle est de 20 heures. Une réussite
 multiplie l’intervalle par 1,25 et un échec par 0,75. Les limites par défaut
 sont de 20 et 2 000 heures. Le délai court à partir de la réponse effective.
 Une carte en révision reste en révision après une erreur.
 
-**Paramètres** règle tous ces nombres, le mélange et la lecture automatique.
-Enregistrez vos modifications. Les échéances déjà fixées sont conservées
+Dans **Paramètres**, réglez les intervalles et le mélange sous
+**Apprentissage et révision**. Les options de lecture automatique se trouvent
+sous **Voix et écoute**. Cliquez sur **Enregistrer** en bas de la fenêtre.
+Les échéances déjà fixées sont conservées
 jusqu’à la prochaine note. **Statistiques** affiche les échéances, les séries
 terminées, la répartition des intervalles et la réussite en révision.
 

@@ -54,9 +54,10 @@ Changes since migration remain in the merged file.
 
 ## USB backups
 
-Open **Sauvegarder…** in the dictionary toolbar. Choose a mounted volume,
-or use **Autre dossier…** to select an existing folder. **Actualiser**
-rescans after you insert a drive. The app remembers the last successful
+Choose **Bibliothèque → Sauvegarder…** or click the archive box on the
+dictionary toolbar. Choose a mounted volume or use **Autre dossier…** to
+select an existing folder. Click the circular arrows (**Actualiser**) to
+rescan after inserting a drive. The app remembers the last successful
 destination on this computer. Wait for **Sauvegarde vérifiée** and eject
 the drive through the operating system before unplugging it.
 

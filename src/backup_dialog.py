@@ -1,5 +1,6 @@
 """Choose and verify a portable library backup without blocking Qt."""
 from interface_language import ui
+from desktop_style import THEME, decorate
 from PyQt5.QtCore import QThread, Qt, pyqtSignal
 from PyQt5.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QHBoxLayout, QLabel,
                              QProgressBar, QPushButton, QVBoxLayout)
@@ -27,6 +28,7 @@ class BackupWorker(QThread):
 class BackupDialog(QDialog):
     def __init__(self, parent):
         super().__init__(parent)
+        self.setStyleSheet(THEME)
         self.job = None
         self.setWindowTitle(ui('Sauvegarder la bibliothèque'))
         self.setMinimumWidth(580)
@@ -39,12 +41,12 @@ class BackupDialog(QDialog):
         layout.addWidget(self.estimate)
         self.destinations = QComboBox()
         self.destinations.setPlaceholderText(ui('Choisissez une destination'))
-        layout.addWidget(self.destinations)
         line = QHBoxLayout()
         layout.addLayout(line)
         self.refresh = QPushButton(ui('Actualiser'))
         self.browse = QPushButton(ui('Autre dossier…'))
-        line.addWidget(self.refresh)
+        line.addWidget(self.destinations, 1)
+        line.addWidget(decorate(self.refresh, "refresh", compact=True))
         line.addWidget(self.browse)
         self.status = QLabel()
         self.status.setWordWrap(True)
@@ -61,7 +63,7 @@ class BackupDialog(QDialog):
         self.save = QPushButton(ui('Sauvegarder'))
         actions.addStretch()
         actions.addWidget(self.close_button)
-        actions.addWidget(self.save)
+        actions.addWidget(decorate(self.save, "backup", primary=True))
         self.refresh.clicked.connect(self.reload)
         self.browse.clicked.connect(self.choose)
         self.close_button.clicked.connect(self.reject)

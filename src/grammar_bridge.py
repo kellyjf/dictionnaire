@@ -1,6 +1,7 @@
 """Dictionary integration for the grammar browser and local sentence parser."""
 
 from interface_language import ui
+from desktop_style import THEME, TOOLBAR, icon
 import json
 from pathlib import Path
 import subprocess
@@ -139,17 +140,25 @@ def browser(app):
             self.p_rtabs.setTabText(self.p_rtabs.indexOf(self.p_answer), "OpenAI")
             self.p_answer.setPlainText(ui("Posez une question sur cette phrase."))
             toolbar = self.findChild(QToolBar, "tools")
-            toolbar.addAction(ui("Exemples et règles"), lambda: app.present(app.grammar_page))
-            toolbar.addAction("Questions", app.show_questions)
+            toolbar.setStyleSheet(TOOLBAR)
+            toolbar.addSeparator()
+            for name, label, slot in (
+                    ("grammar", ui("Exemples et règles"), lambda: app.present(app.grammar_page)),
+                    ("chat", "Questions", app.show_questions)):
+                action = toolbar.addAction(icon(name), label, slot)
+                toolbar.widgetForAction(action).setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
             self.d_phrase.setParent(None, Qt.Window)
             theme = (
-                app.styleSheet()
+                app.styleSheet() + THEME
                 + """
                 QTreeWidget {background:white;border:1px solid #d9dedf;border-radius:6px}
                 QTreeWidget::item {padding:2px 3px}
                 QTreeWidget::item:selected {background:#cce9e5;color:#123e43}
                 QToolButton {padding:5px 7px;color:#14675f;border-radius:4px}
                 QToolButton:hover {background:#cce9e5}
+                QToolButton:disabled {color:#81919a}
+                QToolButton::menu-indicator {subcontrol-position:right center}
+                QToolButton[popupMode="2"] {padding-right:18px; background:white; border:1px solid #c6d6d9}
                 QToolBar {border:0;border-bottom:1px solid #d9dedf;padding:3px}
                 QGraphicsView {background:white;border:1px solid #d9dedf;border-radius:6px}
                 QLineEdit:focus,QPlainTextEdit:focus {border:1px solid #14675f}
@@ -158,6 +167,8 @@ def browser(app):
             )
             self.setStyleSheet(theme)
             self.d_phrase.setStyleSheet(theme)
+            for pane in (self.p_answer, self.p_panel, self.p_table, self.concept_view):
+                pane.document().setDocumentMargin(16)
             self.p_q.setStyleSheet("")
             self.p_ask.setStyleSheet("")
             self.page_scroll.setStyleSheet("QScrollArea { background:#e0e7e7; }")

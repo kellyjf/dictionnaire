@@ -1,6 +1,8 @@
 # Reference windows
 
-Run `python src/gui.py`. Closing the dictionary also closes its reference windows.
+Run `python src/gui.py`. Open a reference from **Bibliothèque** or its toolbar
+icon. Hover over an icon for its name. Closing the dictionary also closes
+its reference windows.
 
 ## Grammaire
 
@@ -19,7 +21,9 @@ the top-level requirements. The model is large and stays outside Git.
 ```
 
 The **Diagrammeur** button opens the sentence tool independently of the book
-window. Use **Toutes mes questions** for a searchable table of past answers.
+window. **Analyser** or **⌘Return** (**Ctrl+Return** on Ubuntu) analyzes the
+sentence locally. **Exemples** lists complete sentences to try. Use
+**Toutes mes questions** for a searchable table of past answers.
 Double-click a row to restore its sentence and ask a follow-up. Linked terms
 in answers open a separate grammar search. The **Fenêtres** menu in Grammaire
 also opens **Hiérarchies**, **Recherche** and **Phrase**.
@@ -31,6 +35,9 @@ the key saved in **Paramètres** (fallback `OPENAI_API_KEY`) and `OPENAI_MODEL` 
 alone never sends a question.
 
 **Questions** searches saved questions and answers in the personal database.
+Select a row to read the full answer alongside the list. Turn on
+**Toutes les colonnes** to see the sentence, answer and model in the
+sortable table with the full answer underneath.
 The app also imports the previous grammar browser's saved answers from
 `~/.config/grammaire/history.json` if present. Creating a card copies the
 question and answer into the editor. Highlight a passage first to make a
@@ -110,7 +117,7 @@ reads the PDF text layer in column order. When searchable PDFs are missing,
 the indexed page text can include adjacent entries. Verify OCR against the scan.
 
 Use **Ajouter des PDF** or copy books to `sources/difficultes/` and click
-**Actualiser**. The app also detects filenames containing “difficultés”
+the circular arrows (**Actualiser**). The app also detects filenames containing “difficultés”
 directly in `sources/`. Use unique filenames. Search ignores case and accents.
 For Larousse and Hanse, choose a book or keep both and expand a letter,
 then a heading, then a numbered paragraph. The page viewer highlights the
@@ -147,6 +154,11 @@ several articles for a word, choose one from the menu beside the search
 field. Frequencies display as whole numbers and sort at full precision.
 
 ## PDF zoom
+
+In **Difficultés**, **Collocations** and the visual dictionary, the arrows
+turn pages. Enter a PDF page number to jump directly to it. **Imprimé**
+shows the page number printed in the book when available. The fit icon
+between the minus and plus buttons restores the whole page.
 
 In Grammaire, Difficultés and Collocations, turn the mouse wheel over
 a page or pinch on a trackpad to zoom around the pointer. Two-finger

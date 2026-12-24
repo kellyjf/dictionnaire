@@ -1,5 +1,6 @@
 """Card creation and grammar browsing. Sources are optional, cards are self-contained."""
 from interface_language import ui
+from desktop_style import THEME, caption, decorate
 from html import escape
 import sqlite3
 from PyQt5.QtCore import Qt, QTimer
@@ -55,6 +56,7 @@ def selected_card(widget):
 class Editor(QDialog):
     def __init__(self, app, data, links=(), cid=None):
         super().__init__(app)
+        self.setStyleSheet(THEME)
         self.app, self.cid = app, cid
         self.setWindowTitle(ui('Modifier la carte') if cid else ui('Créer une carte'))
         self.resize(760, 690)
@@ -65,6 +67,9 @@ class Editor(QDialog):
         content = QWidget()
         scroll.setWidget(content)
         form = QFormLayout(content)
+        form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
+        form.setLabelAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        form.setVerticalSpacing(8)
         self.finished.connect(app.silence)
         self.kind = QComboBox()
         for kind in TYPES:
@@ -102,6 +107,7 @@ class Editor(QDialog):
             form.addRow(label, field)
             if key == 'sentence':
                 form.addRow('', button(ui('Masquer la sélection → question et réponse'), self.mask))
+        form.addRow(caption(ui('Médias et liens')))
         self.files = app.study.media(cid)
         for slot, label in SLOTS.items():
             form.addRow(ui(label), Attachment(self, slot))
@@ -129,6 +135,7 @@ class Editor(QDialog):
         row.addWidget(button(ui('Retirer'), lambda: self.links.takeItem(self.links.currentRow())))
         form.addRow('', row)
         controls = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        controls.button(QDialogButtonBox.Save).setProperty('primary', True)
         controls.button(QDialogButtonBox.Save).setText(ui('Enregistrer'))
         controls.button(QDialogButtonBox.Cancel).setText(ui('Annuler'))
         controls.accepted.connect(self.commit)
@@ -205,9 +212,9 @@ class Grammar(QWidget):
         split.setSizes([380, 680])
         layout.addWidget(split, 1)
         row = QHBoxLayout()
-        self.info = QLabel()
+        self.info = caption()
         row.addWidget(self.info, 1)
-        self.create = button(ui('Créer une carte'), self.suggest)
+        self.create = decorate(button(ui('Créer une carte'), self.suggest), 'plus', primary=True)
         self.flag = button(ui('☆ Marquer comme carte'), lambda: self.suggest(flag=True))
         row.addWidget(self.flag)
         row.addWidget(self.create)
@@ -244,7 +251,10 @@ class Grammar(QWidget):
             item(self.results, value[:90], rid)
         self.flag.setVisible(bool(rows) and self.mode.currentIndex()==0)
         self.create.setEnabled(bool(rows))
-        self.info.setText(ui('{} résultats · Sélectionnez un passage pour le masquer.').format(len(rows)))
+        total = self.db.execute(["SELECT count(*) FROM examples WHERE is_correct=1",
+                                 "SELECT count(*) FROM rules", "SELECT count(*) FROM concepts"][mode]).fetchone()[0]
+        self.info.setText(ui('Résultats  {} / {}').format(len(rows), total) + '    ·    ' +
+                          ui('Sélectionnez un passage pour le masquer.'))
         if rows:
             self.results.setCurrentRow(0)
         else:
@@ -316,6 +326,7 @@ class Suggestions(QDialog):
     def __init__(self, app):
         super().__init__(app)
         self.app = app
+        self.setStyleSheet(THEME)
         self.resize(860, 570)
         self.setWindowTitle(ui('Expressions et constructions'))
         layout = QVBoxLayout(self)
@@ -330,7 +341,11 @@ class Suggestions(QDialog):
         self.results = QListWidget()
         layout.addWidget(self.results, 1)
         self.pick = button(ui('Préparer une carte'), self.prepare)
-        layout.addWidget(self.pick)
+        footer = QHBoxLayout()
+        self.count = caption()
+        footer.addWidget(self.count, 1)
+        footer.addWidget(decorate(self.pick, 'plus', primary=True))
+        layout.addLayout(footer)
         self.timer = QTimer(self, interval=150, singleShot=True)
         self.timer.timeout.connect(self.refresh)
         self.search.textChanged.connect(lambda: self.timer.start())
@@ -352,11 +367,14 @@ class Suggestions(QDialog):
                ORDER BY s.numero,coalesce(f.rank,999999),l.lemme"""
         ][self.category.currentIndex()]
         key = self.app.fold(self.search.text().strip())
+        total = 0
         for row in self.app.db.execute(sql):
+            total += 1
             lemma, _, pattern, example, _ = row
             label = f'{lemma} · {pattern}\n{example}'
             if not key or key in self.app.fold(label):
                 item(self.results, label, row)
+        self.count.setText(ui('Résultats  {} / {}').format(self.results.count(), total))
         self.pick.setEnabled(bool(self.results.count()))
         if self.results.count():
             self.results.setCurrentRow(0)

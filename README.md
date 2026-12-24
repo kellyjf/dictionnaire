@@ -39,7 +39,20 @@ Run offline tests with `PYTHONPATH=src python -m unittest discover -s src/tests`
 
 Run `python src/gui.py` in the activated environment. Browsing is offline.
 
-At the top of **Paramètres** / **Settings**, copy the Git revision and
+The **Bibliothèque** / **Library** menu lists all the reference tools and
+the backup command. Hover over an icon to see what it does. Narrow windows
+keep the toolbar icons and hide their labels. **Navigation** shows the
+shortcuts for switching tabs. The bottom status bar shows details about
+the word, useful shortcuts and feedback on your last action.
+
+| Action | Mac | Ubuntu |
+| --- | --- | --- |
+| Switch tabs from Dictionary through Settings | ⌘1 through ⌘6 | Ctrl+1 through Ctrl+6 |
+| Search the dictionary or My cards | ⌘F | Ctrl+F |
+| Return to the previous word and sense | Option+← | Alt+← |
+| Stop playback | Esc | Esc |
+
+At the bottom of **Paramètres** / **Settings**, copy the Git revision and
 commit date, time and UTC offset captured at startup. Restart after pulling
 new code. The revision identifies the base commit and excludes local edits.
 
@@ -54,15 +67,23 @@ grammar hierarchy each default to on in English and off in French. The
 app remembers manual choices separately for each language.
 
 Search by spelling, lemma or recorded inflection. Accents are optional.
-Press Return or click a suggestion. **Mots récents** lists the ten most recent
-distinct words on this machine. The dictionary reopens the last one at startup.
-Typing a partial search leaves the history unchanged.
+Press Return or click a suggestion. Below the list, the first number is the
+number of matches and the second is the total. If the list is limited, a
+third number tells you how many results are shown. The clock icon
+**Mots récents** lists the ten most recent distinct words on this machine.
+The dictionary reopens the last one at startup. Typing a partial search
+leaves the history unchanged.
+
 English translations appear below the French definition. Select a sense and
 use **Relations**, **Combinaisons**, **Expressions** or **Grammaire** to view
-one section at a time. Empty tabs are disabled. The first three tabs show
+one section at a time. When space is tight, pick a section from the
+menu above the details. Empty tabs are disabled. The first three tabs show
 tables with selectable text. **Difficultés** appears for matching book entries.
 Click a related term to follow it.
-Use **Retour** to return to the previous sense and **Actualiser** after CLI loads.
+Drag the divider to give the definitions or details more room.
+The circular arrows beside search refresh the dictionary after command-line
+loads. Use **Mot** / **Word** for the selected word’s actions. The **+ Carte**
+button beside the word prepares a study card from the selected sense.
 
 Words in the frequency list and related terms marked **à charger** can be
 loaded individually. Click **Charger** and confirm the estimated USD budget
@@ -155,7 +176,8 @@ toolbar. You can keep these windows open alongside the dictionary.
 
 ## Le Robert
 
-Choose **Collocations · Le Robert** in the desktop app. Search for a noun
+Choose **Collocations** on the toolbar or use the chain icon beside the
+current word to open its entry in Le Robert. Search for a noun
 or a partner word, clear the search to browse everything, and click a PDF
 page to compare the OCR with the scan. This works without paid lookups.
 
@@ -190,7 +212,7 @@ The editor accepts a clue picture and a recording for each side.
 Press **P** to hear the visible side. Set autoplay for each side in **Paramètres**.
 
 The consolidated library keeps dictionary entries, books, grammar, study
-history, images and questions in **`data/dictionnaire.db`**. Use **Sauvegarder…** for a
+history, images and questions in **`data/dictionnaire.db`**. Use **Bibliothèque → Sauvegarder…** for a
 [verified USB backup](docs/library.md#usb-backups) while the app is open.
 The ZIP includes local PDFs, artwork, preferences, history and Voyelles
 progress. Choose separate ZIPs for databases and supporting files if needed. See [library migration and

@@ -1,6 +1,7 @@
 """Shared page viewer and cross-book search for the difficulties collection."""
 
 from interface_language import ui
+from desktop_style import THEME, decorate, caption
 from pathlib import Path
 from contextlib import closing
 import shutil
@@ -42,7 +43,7 @@ INDEX = component("difficultes.db")
 
 
 class PageView(QWidget):
-    def __init__(self):
+    def __init__(self, compact=False):
         super().__init__()
         self.path = self.doc = None
         self.zoom = 1
@@ -59,16 +60,21 @@ class PageView(QWidget):
         self.print_label = QLabel()
         self.number.valueChanged.connect(self.turn)
         self.number.setMinimum(1)
-        for w in (
-            self.prev,
-            self.number,
-            self.next,
-            self.print_label,
-            button("−", lambda: self.scale(self.zoom / 1.25)),
-            button(ui("Page entière"), lambda: self.scale(1)),
-            button("+", lambda: self.scale(self.zoom * 1.25)),
-        ):
+        zoom_out = button("−", lambda: self.scale(self.zoom / 1.25))
+        fit = button(ui("Page entière"), lambda: self.scale(1))
+        zoom_in = button("+", lambda: self.scale(self.zoom * 1.25))
+        if compact:
+            bar.setSpacing(5)
+            for control, name, label in (
+                    (self.prev, "back", ui("Page précédente")), (self.next, "next", ui("Page suivante")),
+                    (zoom_out, "minus", ui("Réduire")), (fit, "fit", ui("Page entière")),
+                    (zoom_in, "plus", ui("Agrandir"))):
+                control.setText(label)
+                decorate(control, name, compact=True)
+        for w in (self.prev, self.number, self.next, self.print_label, zoom_out, fit, zoom_in):
             bar.addWidget(w)
+            if compact and w is self.print_label:
+                bar.addStretch()
         layout.addLayout(bar)
         self.scroll = QScrollArea()
         self.scroll.setAlignment(Qt.AlignCenter)
@@ -191,6 +197,7 @@ def index_book(path, destination):
 class Difficulties(QWidget):
     def __init__(self, app, directory=BOOKS, index=INDEX):
         super().__init__(app, Qt.Window)
+        self.setStyleSheet(THEME)
         self.app, self.directory, self.index = app, directory, index
         self.resize(1150, 820)
         self.setWindowTitle(ui("Difficultés du français"))
@@ -204,8 +211,8 @@ class Difficulties(QWidget):
         bar.addWidget(toggle)
         bar.addWidget(self.scope)
         bar.addWidget(self.search, 1)
-        bar.addWidget(button(ui("Ajouter des PDF"), self.add))
-        bar.addWidget(button(ui("Actualiser"), self.reload))
+        bar.addWidget(decorate(button(ui("Ajouter des PDF"), self.add), "plus"))
+        bar.addWidget(decorate(button(ui("Actualiser"), self.reload), "refresh", compact=True))
         layout.addLayout(bar)
         split = QSplitter()
         layout.addWidget(split, 1)
@@ -218,7 +225,8 @@ class Difficulties(QWidget):
         self.tree.setWordWrap(True)
         self.tree.headerItem().setToolTip(2, ui("Numéro imprimé dans le livre"))
         self.tree.headerItem().setToolTip(3, ui("Page du fichier PDF"))
-        self.viewer = PageView()
+        split.setHandleWidth(10)
+        self.viewer = PageView(compact=True)
         self.viewer.changed = self.display_text
         self.text = QTextBrowser()
         self.text.setContextMenuPolicy(Qt.CustomContextMenu)
@@ -229,7 +237,7 @@ class Difficulties(QWidget):
         split.addWidget(self.tree)
         split.addWidget(self.tabs)
         split.setSizes([475, 675])
-        self.info = QLabel()
+        self.info = caption()
         layout.addWidget(self.info)
         self.tree.currentItemChanged.connect(self.select)
         self.tree.itemClicked.connect(self.return_to_entry)
@@ -488,7 +496,7 @@ class Difficulties(QWidget):
         else:
             self.select(None)
         self.info.setText(
-            ui('{} résultats · {} ouvrage(s)').format(count, len(paths))
+            ui('{} résultats  ·  Ouvrages  {} / {}').format(count, len(paths), len(self.books))
             if self.books
             else ui("Ajoutez vos PDF ou placez-les dans sources/difficultes/.")
         )
