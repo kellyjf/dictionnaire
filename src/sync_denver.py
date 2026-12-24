@@ -3,6 +3,7 @@ import argparse
 import hashlib
 from pathlib import Path
 import shlex
+import shutil
 import os
 import subprocess
 import sqlite3
@@ -10,7 +11,7 @@ from contextlib import closing
 from tempfile import TemporaryDirectory
 import uuid
 
-from library_db import DB, consolidated
+from library_db import DB, ROOT, consolidated
 from transfer import snapshot
 
 HOST = 'denver'
@@ -18,15 +19,24 @@ REMOTE = r'''
 set -euo pipefail
 cd "$HOME/src/dictionnaire"
 db=data/dictionnaire.db
-stage="data/dictionnaire.db.incoming-$2"
+incoming="data/dictionnaire.db.incoming-$2"
+stage="$incoming/dictionnaire.db"
+cleanup() {
+    [[ -d $incoming ]] || return 0
+    rm -f -- "$stage" "$stage-wal" "$stage-shm" "$stage-journal"
+    rmdir -- "$incoming"
+}
 fail() { echo "$*" >&2; exit 1; }
 if [[ $1 == clean ]]; then
-    rm -f -- "$stage"
+    cleanup
     exit
 fi
-check() {
+check_checkout() {
     [[ $(git branch --show-current) == main ]] || fail "Expected main on denver"
     [[ -z $(git status --porcelain) ]] || fail "Commit or stash Denver's changes first"
+}
+check() {
+    check_checkout
     [[ -f $db && ! -L $db ]] || fail "Expected a regular $db"
     for suffix in -wal -shm -journal; do
         [[ ! -e $db$suffix ]] || fail "SQLite sidecar present. Close Denver's app and loader cleanly."
@@ -36,6 +46,20 @@ check() {
     fi
     stat -c '%i %s %y' "$db"
 }
+command -v rsync >/dev/null || fail "Install rsync on Denver"
+pull() {
+    git pull --ff-only origin main
+    [[ $(git rev-parse HEAD) == $(git rev-parse FETCH_HEAD) ]] || fail "Denver has local commits"
+}
+if [[ $1 == check-files || $1 == pull-files ]]; then
+    check_checkout
+    if [[ $1 == check-files ]]; then
+        git ls-remote --exit-code origin refs/heads/main >/dev/null
+    else
+        pull
+    fi
+    exit
+fi
 command -v lsof sqlite3 sha256sum >/dev/null
 if [[ $1 == check ]]; then
     git ls-remote --exit-code origin refs/heads/main >/dev/null
@@ -47,10 +71,6 @@ if [[ $1 == check ]]; then
     echo "$stamp"
     exit
 fi
-pull() {
-    git pull --ff-only origin main
-    [[ $(git rev-parse HEAD) == $(git rev-parse FETCH_HEAD) ]] || fail "Denver has local commits"
-}
 if [[ $1 == pull ]]; then
     [[ $(check) == "$3" ]] || fail "Denver's library changed during comparison"
     pull
@@ -68,6 +88,7 @@ backup="data/dictionnaire.db.before-sync-$(date +%Y%m%d-%H%M%S)-$2"
 ln -- "$db" "$backup"
 chmod 600 "$backup"
 mv -T -- "$stage" "$db"
+cleanup
 echo "Installed $db. Previous database saved as $backup"
 '''
 
@@ -86,7 +107,64 @@ def sha256(path):
     return digest.hexdigest()
 
 
-def sync(check_only=False, force=False):
+MEDIA = {'.png', '.jpg', '.jpeg', '.webp', '.gif', '.avif', '.svg',
+         '.mp3', '.wav', '.aac', '.m4a', '.ogg', '.opus', '.flac',
+         '.mp4', '.mov', '.webm', '.m4v', '.mkv'}
+
+
+def supporting_files(root):
+    """Limit transfer to reference books and study media, never entire export folders."""
+    for folder in ('sources', 'exports'):
+        for path in (root / folder).rglob('*'):
+            rel = path.relative_to(root)
+            if any(part.startswith('.') for part in rel.parts) or path.is_symlink() or not path.is_file():
+                continue
+            name = path.name.lower()
+            if folder == 'sources':
+                include = path.suffix.lower() == '.pdf'
+            else:
+                include = (name.endswith(' - ocr.pdf') or
+                           name in {'etudiant.pdf', 'enseignant.pdf', 'precis.pdf', 'pbu.pdf'} or
+                           (rel.parts[1] in {'nuances', 'media', 'flashcards', 'audio', 'video', 'videos'}
+                            and path.suffix.lower() in MEDIA))
+            if include:
+                yield rel
+
+
+def sync_files(check_only):
+    files = sorted(supporting_files(ROOT))
+    if not files:
+        return
+    print(('Previewing' if check_only else 'Syncing') +
+          f' reference books and media ({len(files)} files to compare)…', flush=True)
+    command = ['rsync', '--times', '--update', '--itemize-changes', '--from0', '--files-from=-']
+    if check_only:
+        command.append('--dry-run')
+    command.extend([str(ROOT) + '/', f'{HOST}:src/dictionnaire/'])
+    manifest = b''.join(os.fsencode(path) + b'\0' for path in files)
+    subprocess.run(command, input=manifest, check=True)
+
+
+def sync(check_only=False, force=False, skip_db=False):
+    if not shutil.which("rsync"):
+        raise ValueError("Install rsync on the Mac before syncing")
+    if skip_db:
+        print('Skipping database comparison and transfer.', flush=True)
+        remote('check-files' if check_only else 'pull-files', uuid.uuid4().hex)
+    else:
+        sync_database(check_only, force)
+    sync_files(check_only)
+
+
+def upload_snapshot(source, destination):
+    # The staged file has the same basename as the live DB one directory above.
+    # Never trust size/mtime here: a same-size SQLite edit can occur within a second.
+    subprocess.run(['rsync', '--times', '--perms', '--compress', '--no-whole-file',
+                    '--copy-dest=..', '--ignore-times', '--progress', '--stats',
+                    str(source), destination], check=True)
+
+
+def sync_database(check_only, force):
     if not consolidated(DB):
         raise ValueError('Expected a consolidated local library')
     token = uuid.uuid4().hex
@@ -129,10 +207,10 @@ def sync(check_only=False, force=False):
             return
         # Preserve source age instead of dating the library at upload time.
         os.utime(source, ns=(local_time, local_time))
-        print('Uploading the complete library including personal history…', flush=True)
+        print('Syncing changed database blocks, including personal history…', flush=True)
         try:
-            subprocess.run(['scp', '-p', str(source),
-                            f'{HOST}:src/dictionnaire/data/dictionnaire.db.incoming-{token}'], check=True)
+            upload_snapshot(source, f'{HOST}:src/dictionnaire/data/dictionnaire.db.incoming-{token}/')
+            print('Verifying the reconstructed database on Denver…', flush=True)
             remote('install', token, checksum, stamp)
         except (subprocess.CalledProcessError, KeyboardInterrupt):
             remote('clean', token)
@@ -141,10 +219,13 @@ def sync(check_only=False, force=False):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--check', action='store_true', help='Only check readiness without transferring or pulling')
-    parser.add_argument('--force', action='store_true', help='Replace even an identical or newer Denver database')
+    parser.add_argument('--check', action='store_true', help='Compare the database and preview supporting files without uploading or pulling')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--skip-db', '--skip-database', action='store_true',
+                      help='Pull code and sync supporting files only, leaving both databases untouched')
+    mode.add_argument('--force', action='store_true', help='Replace even an identical or newer Denver database')
     args = parser.parse_args()
     try:
-        sync(args.check, args.force)
+        sync(args.check, args.force, args.skip_db)
     except (ValueError, OSError, sqlite3.Error, subprocess.CalledProcessError) as exc:
         raise SystemExit(str(exc))

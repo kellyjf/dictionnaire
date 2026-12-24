@@ -1,4 +1,5 @@
 """Selectable rich text for the dictionary's sense pane."""
+from interface_language import ui
 from html import escape
 from itertools import zip_longest
 
@@ -50,8 +51,8 @@ class SensePane(QWidget):
         self.nav.setExpanding(False)
         self.nav.setDrawBase(False)
         self.nav.setStyleSheet('QTabBar::tab:disabled {color:#788787;background:#f5f7f6}')
-        for name in ('Relations', 'Combinaisons', 'Expressions', 'Grammaire', 'Difficultés',
-                     'Valence', 'Phonétique', 'Famille', 'Nuances'):
+        for name in ('Relations', ui('Combinaisons'), 'Expressions', ui('Grammaire'), ui('Difficultés'),
+                     ui('Valence'), ui('Phonétique'), ui('Famille'), 'Nuances'):
             self.nav.addTab(name)
         self.browser = QTextBrowser()
         self.browser.setOpenLinks(False)
@@ -104,9 +105,9 @@ def table(headers, widths, rows, grouped=False):
         return ''
     html = ['<table width="99%" cellspacing="1" cellpadding="7" bgcolor="#dce7e5">']
     if grouped:
-        html.append('<tr><th rowspan="2" width="23%">Synonymes</th>'
-                    '<th rowspan="2" width="23%">Antonymes</th>'
-                    '<th colspan="2">Autres relations</th></tr>')
+        html.append('<tr><th rowspan="2" width="23%">{}</th>'
+                    '<th rowspan="2" width="23%">{}</th>'
+                    '<th colspan="2">{}</th></tr>'.format(ui('Synonymes'), ui('Antonymes'), ui('Autres relations')))
     html.append('<tr>')
     for label, width in zip(headers, widths):
         html.append(f'<th width="{width}%">{label}</th>')
@@ -129,7 +130,7 @@ def render(db, entry, sense, aliases, done):
     verb = db.execute('SELECT groupe,auxiliaire,participe_passe FROM details_lexemes '
                       'WHERE lexeme_id=?', (lid,)).fetchone()
     if verb:
-        for label, value in zip(('Groupe', 'Auxiliaire', 'Participe passé'), verb):
+        for label, value in zip((ui('Groupe'), ui('Auxiliaire'), ui('Participe passé')), verb):
             grammar += field(label, value)
     for form, genre, number in db.execute(
             'SELECT forme,genre,nombre FROM formes_flechies WHERE lexeme_id=? ORDER BY id', (lid,)):
@@ -144,8 +145,8 @@ def render(db, entry, sense, aliases, done):
                            'WHERE sens_id=?', (sid,)).fetchone()
         if extra:
             transitivity, note, region, pronominal = extra
-            grammar += field('Usage', note) + field('Région', region)
-            grammar += field('Transitivité', transitivity)
+            grammar += field('Usage', note) + field(ui('Région'), region)
+            grammar += field(ui('Transitivité'), transitivity)
             if pronominal is not None:
                 grammar += field('Pronominal', 'oui' if pronominal else 'non')
         for kind, term, nuance in db.execute(
@@ -174,7 +175,7 @@ def render(db, entry, sense, aliases, done):
 
     for (phrase,) in db.execute(
             'SELECT expression FROM collocations WHERE lexeme_id=? ORDER BY id', (lid,)):
-        combinations.append(('Générale', escape(phrase), ''))
+        combinations.append((ui('Générale'), escape(phrase), ''))
     if example:
         combinations.append(('Exemple du sens', '', escape(example)))
     expressions = [(escape(phrase), escape(gloss), escape(sentence or ''))
@@ -183,9 +184,9 @@ def render(db, entry, sense, aliases, done):
     relations = [(syn, ant, *(other or ('', '')))
                  for syn, ant, other in zip_longest(synonyms, antonyms, others)]
     return [
-        table(('Type', 'Mot'), (21, 33), relations, grouped=True),
-        table(('Type', 'Combinaison', 'Exemple'), (21, 34, 45), combinations),
-        table(('Expression', 'Définition', 'Exemple'), (27, 34, 39), expressions),
+        table(('Type', ui('Mot')), (21, 33), relations, grouped=True),
+        table(('Type', ui('Combinaison'), ui('Exemple')), (21, 34, 45), combinations),
+        table(('Expression', ui('Définition'), ui('Exemple')), (27, 34, 39), expressions),
         grammar,
     ], targets
 
@@ -201,5 +202,5 @@ def valence(db, lid, current):
             label = '<b style="background-color:#cce9e5">▶ ' + label + '</b>'
         kind = [transitivity, 'Pronominal' if pronominal else None]
         rows.append((label, escape(' · '.join(filter(None, kind)) or '—'),
-                     '<b>' + escape(pattern or 'Non renseignée') + '</b>', escape(example or '')))
-    return table(('Sens', 'Emploi', 'Construction', 'Exemple'), (25, 18, 24, 33), rows)
+                     '<b>' + escape(pattern or ui('Non renseignée')) + '</b>', escape(example or '')))
+    return table((ui('Sens'), ui('Emploi'), 'Construction', ui('Exemple')), (25, 18, 24, 33), rows)

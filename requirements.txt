@@ -9,3 +9,4 @@ spacy>=3.8.21,<3.9
 pytesseract>=0.3.10
 Pillow>=10
 keyring>=25,<27
+reportlab>=4.2,<5

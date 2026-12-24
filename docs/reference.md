@@ -38,18 +38,29 @@ fill-in-the-blank card. Saved cards link back to the exchange.
 
 ## Nuances
 
-The browser reopens the last selected group on this computer, even after
-a restart. Dictionary and flashcard links open their specific group.
+The browser remembers the selected group, **Tous les mots** mode and
+the exact member row on this computer. Clearing the search keeps the
+selected row. Reopening the window scrolls back to it. Dictionary and flashcard links open their specific group.
 
-Click **Nuance** or **Nombre** to sort by heading or group size. **Tous les mots**
+Drag any column boundary to resize it. Widths are saved on this computer.
+Click **Autres mots** to sort alphabetically by the other group members.
+Hover over the cell to see all members and their CECR levels. **Tous les mots**
 adds a sortable **Mot** column with one row per term per group. For instance,
-*arrêt* opens both *arrêté* and *jugement*. The size includes the heading once.
+*arrêt* opens both *arrêté* and *jugement*. Each row omits its own word from **Autres mots**.
 Word mode filters the **Mot** column. Group mode also searches explanations,
 distinctions and example sentences.
 
 The comparison table has one row per term in this group. A sentence can
 distinguish meanings, register or typical usage even when another word is
-grammatical. The original explanation appears below under **À retenir**.
+grammatical. The illustration sits between the comparison table and
+**À retenir**. The summary uses full-width French paragraphs followed by
+the English translation in blue italics. Clear **Afficher l’anglais** in
+Nuances for French alone. The browser and dictionary tab remember this
+choice across sessions.
+Both views emphasize the compared terms and distinguish
+quoted examples from the surrounding explanation. This formatting leaves
+the stored text unchanged. Both are searchable
+in group mode and included on the answer side of new group cards.
 Use **Image…** to attach an existing picture. The app saves a local PNG in
 `exports/nuances/<group id>.png` and displays it above the table. Pictures
 are optional and travel with the full private transfer.
@@ -64,7 +75,7 @@ accents, while dictionary matches preserve them.
 The library (formerly `data/nuances.db`) contains `groupes`, membership
 and PDF positions in `mots`, one current French explanation per group in
 `explications`, per-term distinctions and examples in `contrastes`,
-and API records in `appels`. These include the returned model,
+English summaries in `explications_en` and API records in `appels`. These include the returned model,
 input groups, raw response, token usage and cost estimate. The dictionary
 opens the database read-only. Use a full private transfer to move the library. Git excludes the scans, index and database.
 
@@ -175,6 +186,28 @@ unique group title. Use **Monter** or **Descendre** to reorder the terms.
 **À retenir** holds the optional summary. **Enregistrer** saves locally
 without contacting OpenAI. **Annuler** discards the draft.
 
+To explore a group from one word or expression, enter it in **Nouveau
+groupe…** and click **Suggérer des termes · payant**. Astra considers the
+terms in the list and the table together. Review up to six suggestions
+with short French explanations, check the ones you want and click
+**Ajouter la sélection**. Existing rows are preserved. Prefilling the
+comparison is a separate paid request.
+
+In **Nouveau groupe…**, paste a list such as *regarder, observer, jeter un
+coup d’œil*. Separate terms with commas, semicolons or line breaks. Leave
+the list empty to use the first column of the table instead. Click
+**Préremplir avec OpenAI · payant** for one paid Astra request. Only the
+terms are sent as user content. The first term names the group. Review
+the distinctions, examples and both summaries before saving. The original
+response is kept in `appels` alongside your saved comparison. Cancelling
+discards the draft but cannot undo the API charge.
+
+The same prefill request generates both French and English. To add English
+to an older group or refresh it after changing the French, open **Modifier…**
+and choose **Traduire en anglais · payant**. This sends just the French
+summary to Luna. Review the translation and click **Enregistrer**. You can
+also type the translation manually. Opening a group costs nothing.
+
 Personal edits are protected from index reimports and automatic Astra
 updates. The original PDF links remain available on edited source groups.
 Existing illustrations and linked flashcards keep the same group ID.
@@ -197,3 +230,125 @@ Choose **Format** and **Qualité** to specify the output. For a two-term
 comparison, try `1536x768` and `high` with `gpt-image-2.5-flare`.
 The default `auto` leaves the choice to the model. Price varies with the
 model, settings and prompt. The dialog also offers these controls for cards.
+
+## Nuance tags
+
+Click a cell in **Étiquettes** to open the tag picker for that group.
+Check as many tags as you like. Type a name and press Return to create
+and assign a tag or apply an existing one. Changes save immediately.
+Uncheck a tag to remove it from this group. **Renommer…** and
+**Supprimer…** affect the tag across all groups.
+
+Choose **Sans étiquette** in the tag dropdown to see groups with no saved
+tags. Applying the first tag removes the group from this view. The Livret
+checkmark and estimated CECR levels do not count as tags. The same filter
+is available in PDF export and as a scope for bulk CECR tagging. All words in a group
+share its tags. Existing collections appear as tags automatically. The old
+star ratings remain in the database but are no longer used.
+
+### CECR levels and bulk tagging
+
+The sortable **CECR** column shows the title’s levels or, in **Tous les mots**
+mode, the levels for each word. The comparison table and printed booklet
+also show the dictionary’s estimated levels below each word. Hover over the index title for the full list. All recorded senses
+of matching lemmas contribute. A recorded inflection with one matching
+lemma can supply a missing level. A dash means no level was found.
+These estimates do not classify the specific example sentence.
+
+Combine the tag dropdown with **Tous niveaux** to filter the index.
+In group mode, a level matches any member. **Tous les mots** narrows the
+list to the individual matching words.
+
+- **Niveaux variables** finds a word with multiple recorded sense levels.
+- **Profils différents** finds groups where at least two words have
+  different sets of known levels. This filter keeps the group together.
+- **Sans niveau** finds groups without any known levels, or individual
+  unclassified words in **Tous les mots** mode.
+
+Use **CECR…** to tag displayed groups, all groups, the Livret selection
+or an existing collection. Each group is counted once. Include every
+member or clear the checkbox to use only the group title. Choose the
+levels or special tags to add. The preview shows new associations per tag.
+To collect matches for any selected criterion under one name, check
+**Regrouper les correspondances** and choose or type a destination tag.
+Only **Ajouter les étiquettes** saves changes. Existing tags remain intact.
+The saved tags are a snapshot. Live filters use the dictionary on refresh.
+No paid requests are made.
+
+## Nuances booklets
+
+Check **Livret** for a quick selection that persists across restarts.
+Open **Exporter en PDF…** and choose a starting point.
+
+- **Sélection Livret** prints checked groups. Search by any member to
+  find groups without narrowing the PDF. **Cocher les résultats** and
+  **Décocher les résultats** change only visible matches. Save the
+  selection separately or export to save it automatically.
+- **Tous les résultats** prints all visible matches, including the text
+  search, without changing the saved Livret selection.
+
+In either mode, filter by tag and optionally by **Avec illustration uniquement**.
+For example, choose **Tous les résultats**, select your conversation tag
+and check the illustration filter to print illustrated conversation groups.
+
+Choose Letter or A4. **Inclure l’anglais** and **Afficher l’anglais** both
+default to on for the English interface and off for French. Each remembers
+its own override per interface language. Each PDF contains a cover,
+a clickable **Sommaire**, bookmarks and return links. Each group starts
+with the browser’s **Mot**, **Nuance** and **Exemple en contexte** table,
+followed by its illustration
+when available, then the French summary and optional English translation.
+In **À retenir**, member explanations are bulleted and examples in quotes
+or following a colon are italicized. After export, choose **Ouvrir le PDF**
+or **Afficher dans le Finder** on macOS. On Ubuntu, **Ouvrir le dossier**
+opens the containing folder. Long
+tables repeat the column headings on continuation pages. Export is offline. The default folder is `exports/`.
+
+- **Lecture** puts one logical page per PDF page for reading on screen.
+- **Couper et empiler · 2 pages** uses a landscape sheet. Cut vertically
+  and place the left pile on top of the right pile.
+- **Couper et empiler · 4 pages** uses a portrait sheet. Cut along both
+  guides. Stack the piles from top to bottom in this order — upper left,
+  upper right, lower left, lower right.
+
+For either cut layout, print single-sided at actual size with one PDF
+page per sheet. Turn off printer booklet and multiple-page settings.
+Arrange sheets face up with sheet 1 on top before cutting. Keep each pile
+in order and remove any blank leaves at the end. Different layouts may
+wrap longer groups onto different numbers of pages.
+
+## Translating missing summaries
+
+`python src/translate_nuances.py --budget 0` reports the number of French
+summaries awaiting English and creates the English table if necessary.
+For a paid run with an approved budget, pass a cumulative dollar limit
+with `--budget`. The ledger includes prior bulk translations and pending
+reservations. Use `--count` for a trial. Luna translates summaries in batches,
+preserving French terms and example sentences. Completed translations
+are saved in `explications_en` with response records in `appels`.
+Run one translator at a time. Existing English and changed French source
+texts are protected. Click **Actualiser** in Nuances after a run.
+
+### Generating missing Nuances illustrations on macOS or Linux
+
+Run `.venv/bin/python src/illustrate_nuances.py --budget 20 --quality high`
+from the project root. This makes paid OpenAI requests. Existing group PNGs
+are skipped. Add `--count 1` for a single image. The default quality is medium.
+
+Add `--checked-first` to generate missing **Livret** pictures first. The
+queue reads saved checkmarks before each request, then continues with
+unchecked groups. Previously blocked requests are skipped on restart.
+
+For a targeted retry, supply `--retry-prompts exports/scenes.json` with
+a UTF-8 JSON object mapping group IDs to new teaching scenes, for example
+`{"123": "Illustrer les deux termes par deux gestes du quotidien."}`.
+Only listed groups with an earlier blocked request and no picture are
+eligible. The generator uses the new scenes and the original word labels.
+The ordinary queue is excluded. This is a paid operation.
+
+The dollar budget includes previous runs recorded in
+`exports/nuance-images.jsonl`. Keep this file when resuming. The script
+reserves $0.50 before each request, then replaces the reservation with the
+estimated cost from reported tokens at $5 per million input and $30 per
+million output tokens. Interrupted requests keep their reservation.
+Check Flare pricing before a new campaign. The budget is enforced locally.

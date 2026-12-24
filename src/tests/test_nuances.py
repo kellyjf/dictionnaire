@@ -65,7 +65,7 @@ class NuanceTests(unittest.TestCase):
         populate(self.db, ROWS + [(5, 'décret', 'arrêté')])
         self.assertIn(1, pending(self.db, contrasts=True))
 
-    def test_optional_picture_above_table(self):
+    def test_optional_picture_below_table(self):
         from PyQt5.QtGui import QImage
         from nuance_view import ComparisonView, Group
         view = ComparisonView()
@@ -79,7 +79,7 @@ class NuanceTests(unittest.TestCase):
             self.assertTrue(image.save(str(group.picture)))
             view.show_group(group)
             html = view.toHtml()
-            self.assertLess(html.index('<img'), html.index('<table'))
+            self.assertLess(html.index('<table'), html.index('<img'))
             view.show_group(Group(2, 'autre', 'Autre explication', 'Astra'))
             self.assertNotIn('<img', view.toHtml())
 
@@ -92,6 +92,12 @@ class NuanceTests(unittest.TestCase):
         window = w.nuances
         window.catalogue = Catalogue(self.path)
         w.refresh()
+        from gui import startup_options
+        w.open_startup(startup_options(['--nuance', 'jugement']))
+        self.assertEqual(window.group.id, 2)
+        w.open_startup(startup_options(['--nuance', '1']))
+        self.assertEqual(window.group.id, 1)
+        window.close()
         w.search.setText('arrêt')
         w.enter()
         self.assertTrue(w.sense_pane.nav.isTabVisible(8))
@@ -99,6 +105,15 @@ class NuanceTests(unittest.TestCase):
         self.assertIn('Explication du groupe.', w.detail.toPlainText())
         w.detail.anchorClicked.emit(QUrl('nuance:1'))
         self.assertEqual(window.group.id, 1)
+        window.group.english = 'English summary.'
+        window.english.setChecked(False)
+        window.english.setChecked(True)
+        for pane in (window.text, w.detail):
+            self.assertIn('English summary.', pane.toPlainText())
+        window.english.click()
+        for pane in (window.text, w.detail):
+            self.assertNotIn('English summary.', pane.toPlainText())
+            self.assertIn('Explication du groupe.', pane.toPlainText())
         window.search.setText('arrete')
         self.assertEqual(window.index.topLevelItemCount(), 1)
         with patch.object(w, 'edit_card') as edit:
@@ -119,6 +134,7 @@ class NuanceTests(unittest.TestCase):
             index.setCurrentItem(row)
             self.assertEqual(window.group.title, row.text(1))
         self.assertEqual({r.text(1) for r in rows if r.text(0) == 'arrêt'}, {'arrêté', 'jugement'})
+        self.assertEqual({r.text(2) for r in rows if r.text(0) == 'arrêt'}, {'arrêté', 'jugement'})
         window.all_words.setChecked(False)
         self.assertTrue(index.isColumnHidden(0))
         self.assertEqual(index.topLevelItemCount(), 2)
@@ -126,7 +142,9 @@ class NuanceTests(unittest.TestCase):
         window.catalogue.groups[1].words.extend(f'terme {n}' for n in range(9))
         window.filter()
         index.sortItems(2, Qt.DescendingOrder)
-        self.assertEqual(index.topLevelItem(0).text(2), '11')
+        self.assertEqual(index.topLevelItem(0).text(2), 'arrêt, ' + ', '.join(f'terme {n}' for n in range(9)))
+        for col in (2, 4):
+            self.assertEqual(index.topLevelItem(0).font(col).pixelSize(), 13)
         window.search.setText('arrêt')
         index.sortItems(1, Qt.DescendingOrder)
         self.assertEqual(index.topLevelItem(0).text(1), 'jugement')
@@ -194,3 +212,486 @@ class NuanceTests(unittest.TestCase):
         self.assertEqual(linked.nuances.group.id, 1)
         linked.close()
         self.assertEqual(reopen().nuances.group.id, 1)
+
+    def test_prefill_new_group(self):
+        import json
+        from PyQt5.QtCore import QEventLoop, QTimer
+        from nuance_editor import GroupEditor
+        from nuances import MODEL
+        dialog = GroupEditor(None, self.path)
+        self.addCleanup(dialog.close)
+        terms = ['regarder', 'observer', 'jeter un coup d’œil']
+        data = dict(resume='Choisir selon la durée.', resume_en='Choose by duration.', lignes=[
+            dict(mot=word, nuance='Sens ' + word, exemple='Exemple ' + word) for word in terms])
+        with patch('nuances.api_key', return_value='offline'), patch('openai.OpenAI') as client:
+            create = client.return_value.__enter__.return_value.responses.create
+            response = create.return_value
+            response.status = 'completed'
+            response.output_text = json.dumps(data)
+            response.model = MODEL
+            response.model_dump_json.return_value = response.output_text
+            response.usage = None
+            dialog.terms.setPlainText(' regarder, observer ;\njeter un coup d’œil ')
+            dialog.prefill.click()
+            loop = QEventLoop()
+            dialog.job.finished.connect(loop.quit)
+            QTimer.singleShot(5000, loop.quit)
+            loop.exec_()
+            self.assertIsNone(dialog.job)
+            self.assertTrue(dialog.isEnabled())
+            self.assertEqual(json.loads(create.call_args.kwargs['input']), terms)
+            self.assertFalse(create.call_args.kwargs['store'])
+            self.assertEqual([row[0] for row in dialog.rows()], terms)
+            self.assertEqual(dialog.summary.toPlainText(), data['resume'])
+            self.assertEqual(dialog.english.toPlainText(), data['resume_en'])
+            self.assertEqual(self.db.execute('SELECT count(*) FROM groupes').fetchone()[0], 3)
+            dialog.table.item(0, 1).setText('Correction personnelle')
+            dialog.accept()
+            self.assertTrue(dialog.result())
+            cat = Catalogue(self.path)
+            cat.reload()
+            self.assertEqual(cat.groups[dialog.gid].contrasts['regarder'][0], 'Correction personnelle')
+            self.assertIn('Choose by duration.', cat.groups[dialog.gid].html())
+            self.assertIn('Choose by duration.', cat.panel('regarder'))
+            original = self.db.execute('SELECT reponse FROM appels a JOIN explications e ON e.appel_id=a.id '
+                                       'WHERE e.groupe_id=?', (dialog.gid,)).fetchone()[0]
+            self.assertEqual(json.loads(original), data)
+
+    def test_prefill_validation_and_failed_request(self):
+        from nuance_editor import GroupEditor, DraftWorker
+        dialog = GroupEditor(None, self.path)
+        self.addCleanup(dialog.close)
+        with patch.object(DraftWorker, 'start') as start:
+            dialog.terms.setPlainText('Mémoire, mémoire')
+            dialog.generate()
+            start.assert_not_called()
+            dialog.terms.clear()
+            dialog.table.item(0, 0).setText('recevoir')
+            dialog.table.item(1, 0).setText('obtenir')
+            dialog.generate()
+            self.assertEqual(dialog.job.terms, ['recevoir', 'obtenir'])
+            with patch('nuance_editor.draft_group', side_effect=RuntimeError('private')):
+                dialog.job.run()
+            dialog.complete()
+            self.assertNotIn('private', dialog.error.text())
+            self.assertEqual(dialog.rows()[0][0], 'recevoir')
+            self.assertTrue(dialog.prefill.isEnabled())
+
+    def test_translate_legacy_group_preserves_original(self):
+        from nuance_editor import GroupEditor, DraftWorker
+        self.db.execute('DROP TABLE explications_en')
+        cat = Catalogue(self.path)
+        cat.reload()
+        dialog = GroupEditor(None, self.path, cat.groups[1])
+        self.addCleanup(dialog.close)
+        record = ('Astra', 'Explication du groupe.', '{}', 'completed', 50)
+        with patch.object(DraftWorker, 'start'), patch('nuance_editor.translate_summary',
+                return_value=('Explanation <here>.', record)) as translate:
+            dialog.translate.click()
+            dialog.job.run()
+            dialog.complete()
+            translate.assert_called_once_with('Explication du groupe.')
+        self.assertEqual(dialog.english.toPlainText(), 'Explanation <here>.')
+        dialog.accept()
+        self.assertTrue(dialog.result())
+        cat.reload()
+        html = cat.panel('arrêté')
+        self.assertIn('Explanation &lt;here&gt;.</i>', html)
+        self.assertLess(html.index('Explication du groupe.'), html.index('Explanation &lt;here&gt;'))
+        self.assertEqual(self.db.execute('SELECT * FROM explications WHERE groupe_id=1').fetchone(),
+                         (1, 'Explication du groupe.', 1))
+        self.assertFalse(self.db.execute('SELECT * FROM nuances_personnelles').fetchall())
+
+    def test_remember_exact_member_after_clear_and_restart(self):
+        from PyQt5.QtCore import QSettings
+        db = sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        initialize_schema(db)
+        path = str(self.path.with_suffix('.ini'))
+
+        def reopen():
+            app = Dictionary(db, settings=QSettings(path, QSettings.IniFormat))
+            self.addCleanup(app.close)
+            app.nuances.catalogue = Catalogue(self.path)
+            app.show_nuances()
+            self.app.processEvents()
+            return app
+
+        first = reopen()
+        window = first.nuances
+        window.english.setChecked(False)
+        window.all_words.setChecked(True)
+        from PyQt5.QtWidgets import QHeaderView
+        for col in range(5):
+            self.assertEqual(window.index.header().sectionResizeMode(col), QHeaderView.Interactive)
+            window.index.setColumnWidth(col, 125 + col)
+        window.all_words.setChecked(False)
+        window.all_words.setChecked(True)
+        window.search.setText('arrêt')
+        rows = [window.index.topLevelItem(i) for i in range(window.index.topLevelItemCount())]
+        window.index.setCurrentItem(next(row for row in rows if row.text(0) == 'arrêt' and row.text(1) == 'jugement'))
+        window.search.clear()
+        self.assertEqual(window.group.id, 2)
+        self.assertEqual(window.index.currentItem().text(0), 'arrêt')
+        window.close()
+        first.show_nuances()
+        self.assertEqual(window.index.currentItem().text(0), 'arrêt')
+        first.close()
+        second = reopen()
+        self.assertFalse(second.nuances.english.isChecked())
+        self.assertEqual([second.nuances.index.columnWidth(col) for col in range(5)], list(range(125, 130)))
+        self.assertTrue(second.nuances.all_words.isChecked())
+        self.assertEqual(second.nuances.group.id, 2)
+        self.assertEqual(second.nuances.index.currentItem().text(0), 'arrêt')
+        second.show_nuances(1)
+        self.assertEqual(second.nuances.group.id, 1)
+
+    def test_suggestions_single_seed_and_checkbox_pick(self):
+        import json
+        from nuance_editor import GroupEditor, DraftWorker, MemberPicker
+        editor = GroupEditor(None, self.path)
+        self.addCleanup(editor.close)
+        editor.terms.setPlainText('regarder')
+        data = [dict(mot=m, raison='Différence') for m in
+                ('Regarder', 'observer', 'OBSERVER', 'jeter un coup d’œil')]
+        def pick(dialog):
+            self.assertEqual([x for x, _ in dialog.options], ['observer', 'jeter un coup d’œil'])
+            dialog.options[1][1].setChecked(True)
+            return True
+        with patch.object(DraftWorker, 'start'), patch('nuances.api_key', return_value='offline'), \
+                patch('openai.OpenAI') as client, patch.object(MemberPicker, 'exec_', pick):
+            create = client.return_value.__enter__.return_value.responses.create
+            response = create.return_value
+            response.status = 'completed'
+            response.output_text = json.dumps(dict(candidats=data))
+            response.model = 'test'
+            response.model_dump_json.return_value = response.output_text
+            response.usage = None
+            editor.suggest.click()
+            editor.job.run()
+            editor.complete()
+            self.assertFalse(create.call_args.kwargs['store'])
+            self.assertEqual(json.loads(create.call_args.kwargs['input']), ['regarder'])
+            self.assertEqual(editor.rows(), [['regarder', '', ''], ['jeter un coup d’œil', '', '']])
+            self.assertFalse(editor.terms.toPlainText())
+            editor.prefill.click()
+            self.assertEqual(editor.job.terms, ['regarder', 'jeter un coup d’œil'])
+            editor.job.error = 'Erreur simulée'
+            editor.complete()
+            self.assertEqual(self.db.execute('SELECT count(*) FROM groupes').fetchone()[0], 3)
+            editor.accept()
+            self.assertEqual(self.db.execute('SELECT count(*) FROM appels').fetchone()[0], 2)
+
+    def test_booklet_selection_across_filters_and_restarts(self):
+        from booklet_dialog import BookletDialog, selection
+        from PyQt5.QtCore import Qt
+        db = sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        initialize_schema(db)
+        app = Dictionary(db)
+        self.addCleanup(app.close)
+        window = app.nuances
+        window.catalogue = Catalogue(self.path)
+        window.refresh(1)
+        window.include.click()
+        self.assertEqual(selection(self.path), {1})
+        window.refresh(2)
+        self.assertFalse(window.include.isChecked())
+        dialog = BookletDialog(window)
+        dialog.search.setText('jugement')
+        dialog.mark(Qt.Checked)
+        self.assertEqual(dialog.ids, {1, 2})
+        dialog.search.clear()
+        dialog.illustrated = {1}
+        dialog.presence.setChecked(True)
+        self.assertEqual(dialog.print_ids, {1})
+        dialog.mark(Qt.Unchecked)
+        self.assertEqual(dialog.ids, {2})
+        self.assertFalse(dialog.export.isEnabled())
+        dialog.mark(Qt.Checked)
+        dialog.presence.setChecked(False)
+        self.assertEqual(dialog.print_ids, {1, 2})
+        dialog.save_marks()
+        self.assertEqual(selection(self.path), {1, 2})
+        self.assertTrue(window.include.isChecked())
+        window.include.click()
+        self.assertEqual(selection(self.path), {1})
+
+    def test_summary_reading_layout(self):
+        from PyQt5.QtGui import QTextDocument
+        from nuance_view import summary_html
+        terms = ['regarder', 'jeter un coup d’œil']
+        fr = 'Regarder implique de l’attention. Jeter un coup d’œil est bref : « Regarde ! Vite ! »'
+        en = 'Regarder & jeter un coup d’œil <example>. A glance is brief.'
+        html = summary_html(fr, terms) + summary_html(en, terms, english=True)
+        self.assertIn('>Jeter un coup d’œil</b>', html)
+        self.assertIn('&lt;example&gt;', html)
+        doc = QTextDocument()
+        doc.setHtml(html)
+        self.assertNotIn('<table', html)
+        self.assertEqual(doc.toPlainText().replace('\n', ' '), fr + ' ' + en)
+        self.assertGreaterEqual(doc.findBlockByNumber(2).blockFormat().topMargin(), 20)
+        self.assertIn('#386fa2', doc.toHtml())
+
+    def test_summary_after_image_and_examples(self):
+        from nuance_view import Group
+        group = Group(3, 'ici', 'Résumé.', 'test', contrasts={'ici': ('lieu', 'Ici.')})
+        html = group.html(picture='<img>')
+        self.assertLess(html.index('Exemple en contexte'), html.index('<img>'))
+        self.assertLess(html.index('<img>'), html.index('À retenir'))
+
+    def test_image_budget_and_skip_on_resume(self):
+        import base64
+        import illustrate_nuances as batch
+        from PyQt5.QtGui import QImage
+        root = self.path.parent
+        image = QImage(10, 10, QImage.Format_RGB32)
+        image.fill(0xff00aabb)
+        image.save(str(root / '1.png'))
+        original = (root / '1.png').read_bytes()
+        with (patch('nuance_view.PICTURES', root),
+              patch.object(batch, 'PICTURES', root),
+              patch.object(batch, 'LEDGER', root / 'ledger'),
+              patch.object(batch, 'Catalogue', return_value=Catalogue(self.path)),
+              patch.object(batch, 'api_key', return_value='offline'),
+              patch.object(batch, 'OpenAI') as client,
+              patch('sys.argv', ['illustrate_nuances', '--budget', '0.50'])):
+            generate = client.return_value.__enter__.return_value.images.generate
+            response = generate.return_value
+            response.usage.input_tokens = 100
+            response.usage.output_tokens = 900
+            response.usage.model_dump.return_value = {}
+            response.data[0].b64_json = base64.b64encode(original)
+            batch.main()
+            batch.main()
+            generate.assert_called_once()
+            self.assertEqual((root / '1.png').read_bytes(), original)
+            self.assertEqual(len(list(root.glob('*.png'))), 2)
+
+    def test_targeted_retry_only_generates_missing_blocked_groups(self):
+        import base64
+        import json
+        import illustrate_nuances as batch
+        from PyQt5.QtGui import QImage
+        root = self.path.parent
+        cat = Catalogue(self.path)
+        cat.reload()
+        done, retry, other = cat.groups
+        ledger = root / 'ledger'
+        ledger.write_text(''.join(json.dumps(dict(group=gid, status='blocked', delta_usd_micro=0))
+                                  + '\n' for gid in [done, retry]))
+        prompts = root / 'scenes.json'
+        prompts.write_text(json.dumps({done: 'Already saved', retry: 'Updated scene', other: 'Never blocked'}))
+        image = QImage(10, 10, QImage.Format_RGB32)
+        image.fill(0xff00aabb)
+        saved = root / f'{done}.png'
+        image.save(str(saved))
+        with (patch('nuance_view.PICTURES', root),
+              patch.object(batch, 'PICTURES', root),
+              patch.object(batch, 'LEDGER', ledger),
+              patch.object(batch, 'Catalogue', return_value=cat),
+              patch.object(batch, 'api_key', return_value='offline'),
+              patch.object(batch, 'OpenAI') as client,
+              patch('sys.argv', ['illustrate_nuances', '--budget', '1', '--retry-prompts', str(prompts)])):
+            generate = client.return_value.__enter__.return_value.images.generate
+            response = generate.return_value
+            response.usage.input_tokens = 100
+            response.usage.output_tokens = 900
+            response.usage.model_dump.return_value = {}
+            response.data[0].b64_json = base64.b64encode(saved.read_bytes())
+            batch.main()
+            batch.main()
+            generate.assert_called_once()
+            self.assertIn('Updated scene', generate.call_args.kwargs['prompt'])
+            self.assertTrue(cat.groups[retry].picture.exists())
+            self.assertFalse(cat.groups[other].picture.exists())
+
+    def test_tags_and_export_scope(self):
+        from PyQt5.QtCore import Qt
+        from PyQt5.QtTest import QTest
+        from booklet_dialog import BookletDialog, selection
+        import study_collections as study
+        db = sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        initialize_schema(db)
+        app = Dictionary(db)
+        self.addCleanup(app.close)
+        window = app.nuances
+        window.catalogue = Catalogue(self.path)
+        window.refresh(1)
+        window.include.click()
+        study.create(self.path, 'Conversation', 1)
+        study.create(self.path, 'Voyage', 1)
+        study.assign(self.path, 1, 2, True)
+        window.refresh(2)
+        org = study.Organization.load(self.path)
+        self.assertEqual(org.members, {1: {1, 2}, 2: {1}})
+        dialog = BookletDialog(window)
+        self.addCleanup(dialog.close)
+        self.assertEqual(dialog.print_ids, {1})
+        dialog.scope.setCurrentIndex(1)
+        dialog.collection.setCurrentText('Sans étiquette')
+        self.assertEqual(dialog.print_ids, set(window.catalogue.groups) - {1, 2})
+        dialog.collection.setCurrentText('Conversation')
+        self.assertEqual(dialog.print_ids, {1, 2})
+        dialog.collection.setCurrentText('Voyage')
+        self.assertEqual(dialog.print_ids, {1})
+        dialog.illustrated = {2}
+        dialog.presence.setChecked(True)
+        self.assertFalse(dialog.export.isEnabled())
+        dialog.collection.setCurrentText('Conversation')
+        self.assertEqual(dialog.print_ids, {2})
+        dialog.search.setText('introuvable')
+        self.assertFalse(dialog.print_ids)
+        dialog.scope.setCurrentIndex(0)
+        dialog.presence.setChecked(False)
+        self.assertEqual(dialog.print_ids, {1})
+        self.assertEqual(selection(self.path), {1})
+        study.rename(self.path, 1, 'Conversation courante')
+        study.remove(self.path, 2)
+        org = study.Organization.load(self.path)
+        self.assertEqual(org.names, {1: 'Conversation courante'})
+        self.assertEqual(org.members, {1: {1, 2}})
+
+    def test_picture_queue_follows_live_checkmarks(self):
+        from booklet_dialog import save_selection
+        from illustrate_nuances import queue
+        cat = Catalogue(self.path)
+        cat.reload()
+        ids = list(cat.groups)
+        with patch('nuance_view.PICTURES', self.path.parent):
+            save_selection(self.path, {ids[1]}, set())
+            pending = queue(cat, set(), True)
+            self.assertEqual(next(pending), (cat.groups[ids[1]], True))
+            save_selection(self.path, {ids[2]}, set())
+            self.assertEqual(next(pending), (cat.groups[ids[2]], True))
+            self.assertEqual(list(pending), [(cat.groups[ids[0]], False)])
+            cat.groups[ids[1]].picture.touch()
+            self.assertEqual(list(queue(cat, {ids[2]}, True)), [(cat.groups[ids[0]], False)])
+
+    def test_inline_tags_under_sorting(self):
+        from PyQt5.QtCore import Qt
+        from PyQt5.QtTest import QTest
+        from study_collections import Organization
+        db = sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        initialize_schema(db)
+        app = Dictionary(db)
+        self.addCleanup(app.close)
+        window = app.nuances
+        window.catalogue = Catalogue(self.path)
+        window.refresh(1)
+        window.tag_filter.setCurrentText('Sans étiquette')
+        self.assertEqual(window.index.topLevelItemCount(), len(window.catalogue.groups))
+        window.all_words.setChecked(True)
+        window.show()
+        tree = window.index
+        tree.sortItems(3, Qt.DescendingOrder)
+        self.app.processEvents()
+
+        from nuance_tags import TagPicker
+        from PyQt5.QtWidgets import QMessageBox
+        picker = TagPicker(window, window.catalogue.groups[2])
+        self.addCleanup(picker.close)
+        for tag in ('Voyage', 'Conversation', 'voyage'):
+            picker.name.setText(tag)
+            picker.add.click()
+        self.assertEqual(picker.tags.count(), 2)
+        picker.tags.item(0).setCheckState(Qt.Unchecked)
+        self.assertEqual(Organization.load(self.path).labels(2), ['Voyage'])
+        picker.tags.item(0).setCheckState(Qt.Checked)
+        picker.tags.setCurrentRow(1)
+        with patch('nuance_tags.QInputDialog.getText', return_value=('Tourisme', True)):
+            picker.rename.click()
+        self.assertEqual(Organization.load(self.path).labels(2), ['Conversation', 'Tourisme'])
+
+        row = next(i for i in range(tree.topLevelItemCount())
+                   if tree.topLevelItem(i).data(0, Qt.UserRole) == 2)
+        rect = tree.visualRect(tree.model().index(row, 3))
+        from PyQt5.QtCore import QTimer
+        def change():
+            dialog = QApplication.activeModalWidget()
+            dialog.tags.setCurrentRow(0)
+            with patch('nuance_tags.QMessageBox.question', return_value=QMessageBox.Yes):
+                dialog.remove.click()
+            dialog.accept()
+        QTimer.singleShot(0, change)
+        QTest.mouseClick(tree.viewport(), Qt.LeftButton, pos=rect.center())
+        self.assertEqual(window.tag_filter.currentText(), 'Sans étiquette')
+        self.assertNotIn(2, [tree.topLevelItem(i).data(0, Qt.UserRole) for i in range(tree.topLevelItemCount())])
+        self.assertEqual(Organization.load(self.path).labels(2), ['Tourisme'])
+        window.tag_filter.setCurrentText('Tourisme')
+        self.assertEqual(tree.topLevelItemCount(), 2)
+        for i in range(2):
+            self.assertIn('Tourisme', tree.topLevelItem(i).text(3))
+
+    def test_cecr_levels_and_bulk_tags(self):
+        from nuance_levels import LevelDialog, VARIABLE, DIFFERENT, group_tags
+        from study_collections import Organization, create
+        db = sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        initialize_schema(db)
+        db.executescript("""
+            INSERT INTO entries(word,model,cost_usd) VALUES ('arrêt','test',0), ('jugement','test',0);
+            INSERT INTO lexemes VALUES (1,'arrêt','arrêt','nom',NULL),(2,'jugement','jugement','nom',NULL);
+            INSERT INTO sens VALUES (1,1,1,'test','',''),(2,1,2,'test','',''),(3,2,1,'test','','');
+            INSERT INTO details_sens(sens_id,niveau_cecr) VALUES (1,'B1'),(2,'C1'),(3,'B1');
+        """)
+        create(self.path, 'Voyage', 2)
+        app = Dictionary(db)
+        self.addCleanup(app.close)
+        window = app.nuances
+        window.catalogue = Catalogue(self.path)
+        window.refresh(2)
+        group = window.group
+        self.assertEqual(group.cecr['arrêt'], ('B1', 'C1'))
+        self.assertEqual(group_tags(group, False), {'B1'})
+        self.assertEqual(group_tags(group, True), {'B1', 'C1', VARIABLE, DIFFERENT})
+        window.tag_filter.setCurrentText('Voyage')
+        window.level_filter.setCurrentText(VARIABLE)
+        self.assertEqual(window.index.topLevelItemCount(), 1)
+        window.all_words.setChecked(True)
+        self.assertEqual(window.index.currentItem().text(0), 'arrêt')
+        self.assertEqual(window.index.currentItem().text(4), 'B1 · C1')
+        dialog = LevelDialog(window)
+        self.addCleanup(dialog.close)
+        self.assertEqual(dialog.pending, {VARIABLE: {2}})
+        dialog.members.setChecked(False)
+        self.assertFalse(dialog.apply.isEnabled())
+        dialog.members.setChecked(True)
+        dialog.boxes['B1'].setChecked(True)
+        dialog.save()
+        org = Organization.load(self.path)
+        self.assertEqual(set(org.labels(2)), {'Voyage', 'B1', VARIABLE})
+        self.assertFalse(org.labels(1))
+        window.refresh()
+        dialog = LevelDialog(window)
+        self.addCleanup(dialog.close)
+        self.assertFalse(dialog.apply.isEnabled())
+        dialog.single.setChecked(True)
+        dialog.target.setEditText('À étudier')
+        dialog.save()
+        self.assertIn('À étudier', Organization.load(self.path).labels(2))
+
+    def test_member_bullets_and_examples(self):
+        from PyQt5.QtGui import QTextDocument
+        from nuance_view import summary_html
+        doc = QTextDocument()
+        doc.setHtml(summary_html('Deux verbes. Joindre : joindre les mains. Unir : « Il unit ses forces. »',
+                                 ['joindre', 'unir']))
+        self.assertIsNone(doc.firstBlock().textList())
+        self.assertEqual(doc.lastBlock().textList().count(), 2)
+        for phrase in ('les mains', 'ses forces'):
+            self.assertTrue(doc.find(phrase).charFormat().fontItalic())
+
+    def test_reveal_export_in_finder(self):
+        from booklet_dialog import show_export
+        from PyQt5.QtCore import QTimer
+        def reveal():
+            box = QApplication.activeModalWidget()
+            next(btn for btn in box.buttons() if 'Finder' in btn.text()).click()
+        with patch('booklet_dialog.sys.platform', 'darwin'), patch('booklet_dialog.QProcess.startDetached') as launch:
+            QTimer.singleShot(0, reveal)
+            path = self.path.with_name('Mon livret.pdf')
+            show_export(None, path, 4)
+            launch.assert_called_once_with('/usr/bin/open', ['-R', str(path)])

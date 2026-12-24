@@ -1,24 +1,101 @@
-"""Offline editor for imported and personal comparisons."""
+"""Editor for imported and personal comparisons."""
+from interface_language import ui
 from contextlib import closing
 import sqlite3
+import re
+
+from PyQt5.QtCore import QThread, Qt
 
 from PyQt5.QtWidgets import (QDialog, QDialogButtonBox, QHBoxLayout, QHeaderView,
-                             QLabel, QPlainTextEdit, QPushButton, QTableWidget,
+                             QCheckBox, QLabel, QMessageBox, QPlainTextEdit, QPushButton, QTableWidget,
                              QTableWidgetItem, QVBoxLayout)
-from nuances import save_group
+from nuances import MODEL, TRANSLATOR, SCHEMA, draft_group, key, save_english, save_group, suggest_members, translate_summary
+
+
+class DraftWorker(QThread):
+    def __init__(self, terms=None, summary=None, suggest=False):
+        super().__init__()
+        self.suggest = suggest
+        self.terms = terms
+        self.summary = summary
+        self.result = None
+        self.error = None
+
+    def run(self):
+        try:
+            if self.suggest:
+                self.result = suggest_members(self.terms)
+            elif self.summary:
+                self.result = translate_summary(self.summary)
+            else:
+                self.result = draft_group(self.terms)
+        except ValueError:
+            self.error = ui('Comparaison incomplète ou termes différents. Le brouillon est conservé.')
+        except Exception as exc:
+            self.error = ui('OpenAI · {}. Vérifiez la clé dans Paramètres et la connexion.').format(type(exc).__name__)
+
+
+class MemberPicker(QDialog):
+    def __init__(self, parent, candidates):
+        super().__init__(parent)
+        self.setWindowTitle(ui('Termes proposés'))
+        self.resize(630, 320)
+        layout = QVBoxLayout(self)
+        layout.addWidget(QLabel(ui('Cochez les termes à ajouter à la comparaison.')))
+        self.options = []
+        for term, reason in candidates:
+            line = QHBoxLayout()
+            check = QCheckBox(term.replace('&', '&&'))
+            self.options.append((term, check))
+            line.addWidget(check)
+            detail = QLabel(reason)
+            detail.setTextFormat(Qt.PlainText)
+            detail.setWordWrap(True)
+            line.addWidget(detail, 1)
+            layout.addLayout(line)
+        buttons = QDialogButtonBox()
+        buttons.addButton(ui('Annuler'), QDialogButtonBox.RejectRole)
+        buttons.addButton(ui('Ajouter la sélection'), QDialogButtonBox.AcceptRole)
+        buttons.rejected.connect(self.reject)
+        buttons.accepted.connect(self.accept)
+        layout.addWidget(buttons)
+
+    def selected(self):
+        return [term for term, check in self.options if check.isChecked()]
 
 
 class GroupEditor(QDialog):
     def __init__(self, parent, path, group=None):
         super().__init__(parent)
         self.path = path
+        self.suggestions = []
+        self.job = self.draft = self.translation = None
         self.gid = group.id if group else None
-        self.setWindowTitle('Modifier le groupe' if group else 'Nouveau groupe')
+        self.setWindowTitle(ui('Modifier le groupe') if group else ui('Nouveau groupe'))
         self.resize(940, 560)
         layout = QVBoxLayout(self)
-        layout.addWidget(QLabel('Le premier terme donne son titre au groupe. Les modifications restent locales.'))
+        layout.addWidget(QLabel(ui('Le premier terme donne son titre au groupe.')))
+        if group is None:
+            self.resize(940, 670)
+            entry = QHBoxLayout()
+            self.terms = QPlainTextEdit()
+            self.terms.setPlaceholderText(ui('Liste facultative · séparez les termes par des virgules, des points-virgules ou des retours à la ligne.\nEx. regarder, observer, jeter un coup d’œil'))
+            self.terms.setMaximumHeight(68)
+            entry.addWidget(self.terms, 1)
+            self.prefill = QPushButton(ui('Préremplir avec OpenAI · payant'))
+            self.prefill.setAutoDefault(False)
+            self.prefill.clicked.connect(self.generate)
+            actions = QVBoxLayout()
+            self.suggest = QPushButton(ui('Suggérer des termes · payant'))
+            self.suggest.setAutoDefault(False)
+            self.suggest.clicked.connect(self.suggest_clicked)
+            actions.addWidget(self.suggest)
+            actions.addWidget(self.prefill)
+            entry.addLayout(actions)
+            layout.addLayout(entry)
+            layout.addWidget(QLabel(ui('Chaque bouton envoie les termes à {}. Si la liste est vide, la colonne Mot ou expression est utilisée.').format(MODEL)))
         self.table = QTableWidget(0, 3)
-        self.table.setHorizontalHeaderLabels(['Mot ou expression', 'Nuance', 'Exemple en contexte'])
+        self.table.setHorizontalHeaderLabels([ui('Mot ou expression'), 'Nuance', ui('Exemple en contexte')])
         self.table.setColumnWidth(0, 185)
         for col in (1, 2):
             self.table.horizontalHeader().setSectionResizeMode(col, QHeaderView.Stretch)
@@ -35,17 +112,32 @@ class GroupEditor(QDialog):
             button.setAutoDefault(False)
             button.clicked.connect(action)
             bar.addWidget(button)
-        layout.addWidget(QLabel('À retenir'))
+        headings = QHBoxLayout()
+        headings.addWidget(QLabel(ui('À retenir · Français')), 1)
+        headings.addWidget(QLabel('Key takeaway · English'))
+        self.translate = QPushButton(ui('Traduire en anglais · payant'))
+        self.translate.setToolTip(ui('Envoyer le résumé français à {} pour le traduire.').format(TRANSLATOR))
+        self.translate.setAutoDefault(False)
+        self.translate.clicked.connect(self.translate_clicked)
+        headings.addWidget(self.translate)
+        layout.addLayout(headings)
+        summaries = QHBoxLayout()
         self.summary = QPlainTextEdit()
-        self.summary.setMaximumHeight(105)
+        self.english = QPlainTextEdit()
+        for field in (self.summary, self.english):
+            field.setMaximumHeight(135)
+            summaries.addWidget(field)
+        layout.addLayout(summaries)
         self.summary.setPlainText((group.explanation or '') if group else '')
-        layout.addWidget(self.summary)
+        self.english.setPlainText(group.english if group else '')
+        self.original = self.rows(), self.summary.toPlainText()
+        self.original_english = self.english.toPlainText()
         self.error = QLabel()
         self.error.setStyleSheet('color:#a32b26')
         layout.addWidget(self.error)
         buttons = QDialogButtonBox()
-        buttons.addButton('Annuler', QDialogButtonBox.RejectRole)
-        buttons.addButton('Enregistrer', QDialogButtonBox.AcceptRole)
+        buttons.addButton(ui('Annuler'), QDialogButtonBox.RejectRole)
+        buttons.addButton(ui('Enregistrer'), QDialogButtonBox.AcceptRole)
         buttons.rejected.connect(self.reject)
         buttons.accepted.connect(self.accept)
         layout.addWidget(buttons)
@@ -74,11 +166,131 @@ class GroupEditor(QDialog):
             self.table.setItem(target, col, item)
         self.table.setCurrentCell(target, 0)
 
+    def rows(self):
+        return [[self.table.item(i, j).text().strip() for j in range(3)]
+                for i in range(self.table.rowCount())]
+
+    def seed_terms(self):
+        return [w.strip() for w in re.split(r'[,;\n]', self.terms.toPlainText()) if w.strip()]
+
+    def suggest_clicked(self):
+        terms = [row[0] for row in self.rows() if row[0]] + self.seed_terms()
+        if not terms:
+            self.error.setText(ui('Saisissez au moins un mot ou une expression.'))
+            return
+        unique = {}
+        for term in terms:
+            unique.setdefault(key(term), term)
+        self.suggest.setText(ui('Recherche en cours…'))
+        self.start_job(DraftWorker(list(unique.values()), suggest=True))
+
+    def add_suggestions(self, seeds, candidates):
+        if not candidates:
+            self.error.setText(ui('Aucun terme supplémentaire proposé.'))
+            return
+        picker = MemberPicker(self, candidates)
+        if picker.exec_() and picker.selected():
+            rows = self.rows()
+            existing = {key(row[0]) for row in rows}
+            for i in reversed(range(len(rows))):
+                if not any(rows[i]):
+                    self.table.removeRow(i)
+            for term in seeds + picker.selected():
+                if key(term) not in existing:
+                    self.append(term)
+                    existing.add(key(term))
+            self.terms.clear()
+        picker.deleteLater()
+
+    def generate(self):
+        if self.job:
+            return
+        rows = self.rows()
+        existing = [row[0] for row in rows if row[0]]
+        terms = self.seed_terms() or existing
+        if len(terms) < 2 or len({key(w) for w in terms}) != len(terms):
+            self.error.setText(ui('Saisissez au moins deux termes distincts, sans doublons.'))
+            return
+        if (self.summary.toPlainText().strip() or self.english.toPlainText().strip() or any(r[1] or r[2] for r in rows)
+                or (existing and existing != terms)):
+            if QMessageBox.question(self, ui('Préremplir'), ui('Remplacer le tableau et les deux résumés par la réponse ?'),
+                                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+                return
+        self.prefill.setText(ui('Comparaison en cours…'))
+        self.start_job(DraftWorker(terms))
+
+    def translate_clicked(self):
+        summary = self.summary.toPlainText().strip()
+        if not summary:
+            self.error.setText(ui('Saisissez d’abord le résumé français.'))
+            return
+        if self.english.toPlainText().strip() and QMessageBox.question(
+                self, ui('Traduire'), ui('Remplacer le résumé anglais ?'), QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No) != QMessageBox.Yes:
+            return
+        self.translate.setText(ui('Traduction en cours…'))
+        self.start_job(DraftWorker(summary=summary))
+
+    def start_job(self, job):
+        self.error.clear()
+        self.setEnabled(False)
+        self.job = job
+        self.job.finished.connect(self.complete)
+        self.job.start()
+
+    def complete(self):
+        job, self.job = self.job, None
+        job.deleteLater()
+        self.setEnabled(True)
+        if job.suggest:
+            self.suggest.setText(ui('Suggérer des termes · payant'))
+        elif job.summary:
+            self.translate.setText(ui('Traduire en anglais · payant'))
+        else:
+            self.prefill.setText(ui('Préremplir avec OpenAI · payant'))
+        if job.error:
+            self.error.setText(job.error)
+            return
+        if job.suggest:
+            candidates, record = job.result
+            self.suggestions.append(record)
+            self.add_suggestions(job.terms, candidates)
+            return
+        if job.summary:
+            english, self.translation = job.result
+            self.english.setPlainText(english)
+            return
+        rows, summary, english, self.draft = job.result
+        self.translation = None
+        self.english.setPlainText(english)
+        self.table.setRowCount(0)
+        for row in rows:
+            self.append(*row)
+        self.table.setCurrentCell(0, 0)
+        self.summary.setPlainText(summary)
+        self.terms.clear()
+
+    def reject(self):
+        if not self.job:
+            super().reject()
+
     def accept(self):
-        rows = [[self.table.item(i, j).text() for j in range(3)] for i in range(self.table.rowCount())]
+        if self.job:
+            return
+        rows = self.rows()
         try:
             with closing(sqlite3.connect(self.path)) as db:
-                self.gid = save_group(db, self.gid, rows, self.summary.toPlainText())
+                summary = self.summary.toPlainText()
+                english = self.english.toPlainText()
+                if self.gid is not None and (rows, summary) == self.original:
+                    # A translation alone must preserve the French text and Astra source links.
+                    if english != self.original_english or self.translation:
+                        db.executescript(SCHEMA)
+                        with db:
+                            save_english(db, self.gid, english, self.translation)
+                else:
+                    self.gid = save_group(db, self.gid, rows, summary, self.draft, english, self.translation,
+                                          self.suggestions)
         except (sqlite3.Error, ValueError) as exc:
             self.error.setText(str(exc))
             return

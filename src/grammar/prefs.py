@@ -24,15 +24,13 @@ database = ""
 default_view = "pdf"
 # Ajustement de la page du PDF : "page" (page entière) ou "width" (largeur).
 fit = "page"
-# Afficher les noms anglais des notions dans le diagramme.
-english_names = false
 
 [history]
 # Nombre d'entrées gardées par liste (recherches, filtres, phrases, questions).
 max_entries = 200
 '''
 
-DEFAULTS = {"app": {"database": "", "default_view": "pdf", "fit": "page", "english_names": False},
+DEFAULTS = {"app": {"database": "", "default_view": "pdf", "fit": "page"},
             "history": {"max_entries": 200, "keep_answers": True}}
 
 

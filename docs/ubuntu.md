@@ -44,20 +44,52 @@ finishes. From the Mac project root run
 .venv/bin/python src/sync_denver.py
 ```
 
-The optional `--check` compares the libraries without uploading or pulling.
-Normal sync skips SCP and backup when the SHA-256 hashes match, and still
+To pull code and sync supporting files while keeping Denver’s database,
+use `--skip-db`. This bypasses database checks, snapshots and transfers
+on both machines. The clean checkout and main branch checks still apply.
+Use the first command to preview and the second to sync.
+
+```sh
+.venv/bin/python src/sync_denver.py --skip-db --check
+.venv/bin/python src/sync_denver.py --skip-db
+```
+
+Both computers need `rsync`. The optional `--check` compares the libraries
+and lists pending supporting files without uploading or pulling.
+Normal sync skips database transfer and backup when the SHA-256 hashes match, and still
 runs `git pull --ff-only origin main` in `~/src/dictionnaire` on Denver.
 SQLite can change the header during backup, so the script may need to
 create and compare a temporary snapshot even when no upload is needed.
 
-If the files differ and Denver’s modification time is newer, sync stops
+After the pull, even when the library matches, rsync checks these paths
+relative to the project root on both computers.
+
+- Source PDFs under `sources/`.
+- Searchable `* - OCR.pdf` files under `exports/` and the legacy grammar
+  PDFs named `etudiant.pdf`, `enseignant.pdf`, `precis.pdf` and `pbu.pdf`.
+- Images, audio and videos under `exports/nuances/`, `exports/media/`,
+  `exports/flashcards/`, `exports/audio/`, `exports/video/` and `exports/videos/`.
+
+Rsync compares size and modification time. It skips newer Denver copies
+even with `--force`, leaves Denver-only files in place and excludes logs,
+booklets and backup archives. Rerun sync to pick up illustrations completed
+after the file list was built. If media transfer fails, the database and
+code may already be updated. Rerun the same command to finish.
+
+If the databases differ and Denver’s modification time is newer, sync stops
 before pulling. Timestamps depend on both clocks and cannot detect every
 independent edit. Review Denver’s changes first. Use `--force` to copy
 even if Denver is newer or identical. Combine it with `--check` to preview.
 Open database and Git checks still apply.
 
-For a transfer, the script uploads a consistent SQLite snapshot with SCP,
-checks SHA-256 and SQLite integrity, then pulls the code. It keeps the
+For a transfer, rsync uses Denver’s current database as a read-only
+reference to reconstruct a consistent SQLite snapshot in a staging
+directory. It compresses changed blocks and shows progress. The progress
+rate includes reused data. Look at **Literal data** for unmatched bytes
+before compression and **Total bytes sent** for the rsync upload size.
+Both machines still read the database and Denver needs room for a full copy.
+
+The script checks SHA-256 and SQLite integrity, then pulls the code. It keeps the
 previous database under `data/dictionnaire.db.before-sync-*`
 and atomically replaces the working file. Backups accumulate on Denver.
 If a check fails after the pull, the code may already have advanced.

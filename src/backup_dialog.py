@@ -1,4 +1,5 @@
 """Choose and verify a portable library backup without blocking Qt."""
+from interface_language import ui
 from PyQt5.QtCore import QThread, Qt, pyqtSignal
 from PyQt5.QtWidgets import (QComboBox, QDialog, QFileDialog, QHBoxLayout, QLabel,
                              QProgressBar, QPushButton, QVBoxLayout)
@@ -27,19 +28,19 @@ class BackupDialog(QDialog):
     def __init__(self, parent):
         super().__init__(parent)
         self.job = None
-        self.setWindowTitle('Sauvegarder la bibliothèque')
+        self.setWindowTitle(ui('Sauvegarder la bibliothèque'))
         self.setMinimumWidth(580)
         layout = QVBoxLayout(self)
         size = DB.stat().st_size / 1024**3
-        layout.addWidget(QLabel(f'Bibliothèque SQLite · 1 fichier · environ {size:.2f} Gio'))
-        layout.addWidget(QLabel('Copie privée non chiffrée. Chaque sauvegarde crée un nouveau fichier.'))
+        layout.addWidget(QLabel(ui('Bibliothèque SQLite · 1 fichier · environ {} Gio').format(f'{size:.2f}')))
+        layout.addWidget(QLabel(ui('Copie privée non chiffrée. Chaque sauvegarde crée un nouveau fichier.')))
         self.destinations = QComboBox()
-        self.destinations.setPlaceholderText('Choisissez une destination')
+        self.destinations.setPlaceholderText(ui('Choisissez une destination'))
         layout.addWidget(self.destinations)
         line = QHBoxLayout()
         layout.addLayout(line)
-        self.refresh = QPushButton('Actualiser')
-        self.browse = QPushButton('Autre dossier…')
+        self.refresh = QPushButton(ui('Actualiser'))
+        self.browse = QPushButton(ui('Autre dossier…'))
         line.addWidget(self.refresh)
         line.addWidget(self.browse)
         self.status = QLabel()
@@ -53,8 +54,8 @@ class BackupDialog(QDialog):
         layout.addWidget(self.bar)
         actions = QHBoxLayout()
         layout.addLayout(actions)
-        self.close_button = QPushButton('Fermer')
-        self.save = QPushButton('Sauvegarder')
+        self.close_button = QPushButton(ui('Fermer'))
+        self.save = QPushButton(ui('Sauvegarder'))
         actions.addStretch()
         actions.addWidget(self.close_button)
         actions.addWidget(self.save)
@@ -82,8 +83,8 @@ class BackupDialog(QDialog):
 
     def selection(self):
         self.save.setEnabled(self.destinations.currentIndex() >= 0)
-        self.status.setText('Ne débranchez pas le support pendant la sauvegarde.'
-                            if self.destinations.count() else 'Branchez une clé USB puis cliquez sur Actualiser.')
+        self.status.setText(ui('Ne débranchez pas le support pendant la sauvegarde.')
+                            if self.destinations.count() else ui('Branchez une clé USB puis cliquez sur Actualiser.'))
 
     def choose(self):
         folder = QFileDialog.getExistingDirectory(self, 'Destination de la sauvegarde')
@@ -114,10 +115,9 @@ class BackupDialog(QDialog):
         self.busy(False)
         if self.job.result:
             remember(self.job.drive)
-            self.status.setText(f'Sauvegarde vérifiée dans {self.job.result}\n'
-                                'Éjectez le support avant de le débrancher.')
+            self.status.setText(ui('Sauvegarde vérifiée dans {}\nÉjectez le support avant de le débrancher.').format(self.job.result))
         else:
-            self.status.setText(f'Échec de la sauvegarde · {self.job.error}')
+            self.status.setText(ui('Échec de la sauvegarde · {}').format(self.job.error))
         self.job.deleteLater()
         self.job = None
 

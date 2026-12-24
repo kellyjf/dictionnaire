@@ -7,6 +7,7 @@ import unicodedata
 
 from PyQt5.QtWidgets import QDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
 from sense_view import table
+from interface_language import ui
 
 VOWELS = set('aeiouyɑɛœøəɔɐɪʊæɒ')
 VOICING = ('pb', 'td', 'kɡ', 'fv', 'sz', 'ʃʒ')
@@ -109,7 +110,7 @@ def marked(seq, diff):
 
 
 def render(sounds, lid, lemma, pairs):
-    parts = ['<p>Comparaisons selon les API enregistrées. La voix système peut choisir une autre variante.</p>']
+    parts = [ui('<p>Comparaisons selon les API enregistrées. La voix système peut choisir une autre variante.</p>')]
     for variant, seq in enumerate(sounds.forms[lid]):
         parts.append(f'<h3>{escape(lemma)} · {marked(seq, ())}</h3>')
         groups = sounds.groups(lid, lemma, seq)
@@ -129,29 +130,29 @@ def render(sounds, lid, lemma, pairs):
                             f'<a href="listen:{idx}">A/B</a>')
                 if other != seq:
                     controls += (f' · <a href="quiz:{idx}">Quiz</a>'
-                                 f' · <a href="soundcard:{idx}">★ Carte</a>')
-                rows.append((link, marked(seq, diff), marked(other, diff), escape(label), controls))
+                                 f' · <a href="soundcard:{idx}">' + ui('★ Carte') + '</a>')
+                rows.append((link, marked(seq, diff), marked(other, diff), escape(ui(label)), controls))
                 if len(rows) == 40:
                     break
             if rows:
                 anchor = f'sounds{variant}-{number}'
-                jumps.append(f'<a href="#{anchor}">{name}</a>')
-                parts.append(f'<h4><a name="{anchor}">{name}</a></h4>')
-                parts.append(table(('Mot B', 'API A', 'API B', 'Contraste', 'Écouter'),
+                jumps.append(f'<a href="#{anchor}">{ui(name)}</a>')
+                parts.append(f'<h4><a name="{anchor}">{ui(name)}</a></h4>')
+                parts.append(table((ui('Mot B'), ui('API A'), ui('API B'), ui('Contraste'), ui('Écouter')),
                                    (18, 16, 16, 21, 29), rows))
         if jumps:
             parts.insert(start, ' &nbsp;·&nbsp; '.join(jumps))
         else:
-            parts.append('<p>Aucun voisin trouvé.</p>')
+            parts.append(ui('<p>Aucun voisin trouvé.</p>'))
     if not sounds.forms[lid]:
-        parts.append('<p>Transcription non reconnue.</p>')
+        parts.append(ui('<p>Transcription non reconnue.</p>'))
     return ''.join(parts)
 
 
 class ListeningQuiz(QDialog):
     def __init__(self, app, words):
         super().__init__(app)
-        self.setWindowTitle('Discrimination auditive')
+        self.setWindowTitle(ui('Discrimination auditive'))
         self.app, self.words = app, words
         layout = QVBoxLayout(self)
         self.prompt = QLabel()
@@ -164,24 +165,24 @@ class ListeningQuiz(QDialog):
             choice.clicked.connect(lambda _, w=word: self.check(w))
             self.choices.append(choice)
             row.addWidget(choice)
-        replay = QPushButton('Réécouter')
+        replay = QPushButton(ui('Réécouter'))
         replay.clicked.connect(lambda: app.speak(self.answer))
         layout.addWidget(replay)
-        self.again = QPushButton('Encore')
+        self.again = QPushButton(ui('Encore'))
         self.again.clicked.connect(self.start)
         layout.addWidget(self.again)
         self.start()
 
     def start(self):
         self.answer = random.choice(self.words)
-        self.prompt.setText('Quel mot entendez-vous ?')
+        self.prompt.setText(ui('Quel mot entendez-vous ?'))
         for button in self.choices:
             button.setEnabled(True)
         self.again.setEnabled(False)
         self.app.speak(self.answer)
 
     def check(self, word):
-        self.prompt.setText(('Bravo ! ' if word == self.answer else 'Réponse · ') + self.answer)
+        self.prompt.setText((ui('Bravo ! ') if word == self.answer else ui('Réponse · ')) + self.answer)
         for button in self.choices:
             button.setEnabled(False)
         self.again.setEnabled(True)

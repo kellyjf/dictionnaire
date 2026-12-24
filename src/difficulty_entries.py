@@ -121,6 +121,7 @@ def stored_text(index, item):
 
 
 def render(index, directory, items):
+    from interface_language import ui
     parts = []
     jumps = []
     for i, item in enumerate(items):
@@ -147,7 +148,7 @@ def render(index, directory, items):
             if number != previous:
                 previous = number
                 parts.append(f'<a href="difficulty:{i}/{number}" style="color:#14675f">'
-                             f'Ouvrir dans Difficultés · PDF {number} ↗</a>')
+                             + ui('Ouvrir dans Difficultés · PDF {} ↗').format(number) + '</a>')
             text = re.sub(r'\xad\s*', '', text)
             text = re.sub(r'(?<=\w)-\s*\n\s*(?=[a-zà-ÿ])', '', text)
             for paragraph in re.split(r'\n\s*(?=\d{1,2}\s*\.\s|[©@]\s)|\n\s*\n', text):

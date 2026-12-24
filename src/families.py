@@ -95,6 +95,7 @@ def lookup(lemma, category, path=None):
 
 def render(db, accounts, related, aliases):
     from sense_view import table
+    from interface_language import ui
     parts = []
     for _, url, texts, _ in accounts:
         parts.extend('<p>' + escape(text) + '</p>' for text in texts)
@@ -108,12 +109,12 @@ def render(db, accounts, related, aliases):
         gloss = db.execute('SELECT definition FROM sens WHERE lexeme_id=? ORDER BY numero LIMIT 1',
                            (min(ids),)).fetchone() if ids else None
         link = f'<a href="word:{quote(word)}">{escape(word)}</a>'
-        rows.append((link, escape(reason), escape(gloss[0]) if gloss else '—'))
+        rows.append((link, escape(ui(reason)), escape(gloss[0]) if gloss else '—'))
         if len(rows) == 50:
             break
     if rows:
-        parts.append('<p>Les renvois entre notices sont des pistes à vérifier.</p>')
-        parts.append(table(('Mot', 'Lien', 'Premier sens'), (23, 32, 45), rows))
+        parts.append(ui('<p>Les renvois entre notices sont des pistes à vérifier.</p>'))
+        parts.append(table((ui('Mot'), ui('Lien'), ui('Premier sens')), (23, 32, 45), rows))
     return ''.join(parts)
 
 

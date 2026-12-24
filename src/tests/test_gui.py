@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
-from gui import QApplication, Dictionary, QInputDialog
+from gui import QApplication, Dictionary, QInputDialog, startup_options
 from storage import initialize_schema, save
 
 
@@ -29,6 +29,51 @@ class Browser(unittest.TestCase):
         self.addCleanup(self.w.close)
         self.w.show()
         self.app.processEvents()
+
+    def test_speak_clicked_html_cell_and_selection(self):
+        from PyQt5.QtWidgets import QMenu
+        from sense_view import table
+        view = self.w.nuances.text
+        view.setHtml(table(['Mot', 'Nuance', 'Exemple'], [20, 38, 42], [
+            ('voir', 'Apercevoir<br>sans effort', 'Je vois un chat.'),
+            ('regarder', 'Observer', 'Regarde ici.')]))
+        self.w.nuances.show()
+        self.app.processEvents()
+        view.setTextCursor(view.document().find('un chat'))
+        for word, expected in [('voir', 'voir'), ('effort', 'Apercevoir\nsans effort'),
+                               ('Je vois', 'Je vois un chat.'), ('Observer', 'Observer')]:
+            rect = view.cursorRect(view.document().find(word))
+            with patch.object(self.w, 'speak') as speak, patch.object(QMenu, 'exec_', return_value=None):
+                self.w.menu(view, rect.center())
+                menu = self.w.findChildren(QMenu)[-1]
+                actions = {a.text(): a for a in menu.actions()}
+                actions['Écouter le champ'].trigger()
+                speak.assert_called_once_with(expected)
+                actions['Écouter la sélection'].trigger()
+                speak.assert_called_with('un chat')
+
+    def test_startup(self):
+        w = self.w
+        w.db.execute("INSERT INTO sens(lexeme_id, numero, definition, exemple, registre) "
+                     "VALUES (1, 2, 'réaliser', 'Faire un voyage.', 'courant')")
+        w.open_startup(startup_options(['--definition', 'faire', '--sense', '2']))
+        self.assertEqual(w.table.currentRow(), 1)
+        w.open_startup(startup_options([]))
+        self.assertEqual(w.table.currentRow(), 1)
+        w.open_startup(startup_options(['--sense-id', str(w.senses[0][0])]))
+        self.assertEqual(w.table.currentRow(), 0)
+        w.open_startup(startup_options(['--word', 'créer']))
+        self.assertEqual(w.title.text(), 'créer')
+        self.assertFalse(w.loading)
+        w.open_startup(startup_options(['--collocation', 'accord']))
+        self.assertTrue(w.robert.isVisible())
+        self.assertEqual(w.robert.search.text(), 'accord')
+        w.open_startup(startup_options(['--tab', 'review']))
+        self.assertIs(w.tabs.currentWidget(), w.review)
+        with patch('sys.stderr'):
+            for args in (['--sense', '2'], ['--word', 'faire', '--nuance', 'ici']):
+                with self.assertRaises(SystemExit):
+                    startup_options(args)
 
     def test_recent_words_and_restart(self):
         from tempfile import TemporaryDirectory
@@ -91,6 +136,9 @@ class Browser(unittest.TestCase):
                 (path.name, 1, 'FAI RE', 1, 70), (path.name, 2, 'Faire-part', 2, 160)])
         db.close()
         self.assertFalse(matches(books.index, 'fai'))
+        w.open_startup(startup_options(['--difficulty', 'faire']))
+        self.assertTrue(books.isVisible())
+        self.assertEqual(books.viewer.number.value(), 1)
         w.open_entry(1)
         nav = w.sense_pane.nav
         self.assertTrue(nav.isTabVisible(4))

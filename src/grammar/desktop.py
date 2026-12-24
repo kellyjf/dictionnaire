@@ -1,4 +1,5 @@
 """Book, hierarchy and sentence widgets for the dictionary."""
+from interface_language import english_checkbox, ui
 import sys, os, html, subprocess, unicodedata
 from . import server as Q, prefs as P
 C = Q.C
@@ -133,7 +134,7 @@ class Node(QGraphicsRectItem):
             nf = QFont(); nf.setPointSize(9); n.setFont(nf); n.setBrush(QBrush(QColor("#667085")))
             n.setPos(right - n.boundingRect().width(), (self.H - n.boundingRect().height()) / 2)
         self.setToolTip(f"{c['name']}" + (f" — {c['name_en']}" if c.get("name_en") else "")
-                        + (f"\ntraité dans {c['nbooks']} livre(s)" if c.get("nbooks") else ""))
+                        + (ui('\ntraité dans {} livre(s)').format(c['nbooks']) if c.get("nbooks") else ""))
 
     def mousePressEvent(self, ev):
         if self.has_kids and ev.pos().x() > self.W - 20:
@@ -303,7 +304,7 @@ class Browser(QTextBrowser):
 class App(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Base grammaticale du français")
+        self.setWindowTitle(ui("Base grammaticale du français"))
         g = QApplication.primaryScreen().availableGeometry()
         self.resize(int(g.width() * 0.9), int(g.height() * 0.9))
         self.move(g.x() + int(g.width() * 0.05), g.y() + int(g.height() * 0.05))
@@ -332,35 +333,35 @@ class App(QMainWindow):
         self.fit_mode = "width" if self.cfg["app"].get("fit") == "width" else "page"
         self.setCentralWidget(self.build_books_tab())
         self.settings = QSettings("french-grammar-db", "desktop")
-        self.d_hier = self.make_window("Hiérarchies", "hierarchies", self.build_diagram_tab())
-        self.d_phrase = self.make_window("Phrase", "phrase", self.build_phrase_tab())
-        self.d_search = self.make_window("Recherche", "search", self.build_search_tab())
-        tb = QToolBar("Outils"); tb.setObjectName("tools"); tb.setMovable(False)
+        self.d_hier = self.make_window(ui("Hiérarchies"), "hierarchies", self.build_diagram_tab())
+        self.d_phrase = self.make_window(ui("Phrase"), "phrase", self.build_phrase_tab())
+        self.d_search = self.make_window(ui("Recherche"), "search", self.build_search_tab())
+        tb = QToolBar(ui("Outils")); tb.setObjectName("tools"); tb.setMovable(False)
         tb.setToolButtonStyle(Qt.ToolButtonIconOnly)
         from PyQt5.QtCore import QSize
         tb.setIconSize(QSize(26, 26))
         self.addToolBar(Qt.TopToolBarArea, tb)
-        tb.addWidget(QLabel("  <b>Référence grammaticale</b>   "))
-        menu = self.menuBar().addMenu("Fenêtres")
-        for d, label, key, tip in ((self.d_hier, "Hiérarchies", "Ctrl+1", "Les arbres des notions : natures, catégories du verbe, unités, fonctions"),
-                                   (self.d_search, "Recherche", "Ctrl+2", "Chercher une notion, un titre de section ou un passage des livres"),
-                                   (self.d_phrase, "Phrase", "Ctrl+3", "Analyser une phrase et poser une question à son sujet")):
-            act = QAction(tool_icon(label), label, self); act.setShortcut(QKeySequence(key))
-            act.setToolTip(f"<b>{label}</b><br>{tip}<br>({key.replace('Ctrl', '⌘')})")
+        tb.addWidget(QLabel(ui("  <b>Référence grammaticale</b>   ")))
+        menu = self.menuBar().addMenu(ui("Fenêtres"))
+        for d, label, key, tip in ((self.d_hier, "Hiérarchies", "Ctrl+1", ui("Les arbres des notions : natures, catégories du verbe, unités, fonctions")),
+                                   (self.d_search, "Recherche", "Ctrl+2", ui("Chercher une notion, un titre de section ou un passage des livres")),
+                                   (self.d_phrase, "Phrase", "Ctrl+3", ui("Analyser une phrase et poser une question à son sujet"))):
+            act = QAction(tool_icon(label), ui(label), self); act.setShortcut(QKeySequence(key))
+            act.setToolTip(f"<b>{ui(label)}</b><br>{tip}<br>({key.replace('Ctrl', '⌘')})")
             act.triggered.connect(lambda _, d=d: self.launch(d))
             tb.addAction(act); menu.addAction(act)
         tb.addSeparator()
         for label, fn, tip in (("back", self.go_back, "<b>Précédent</b><br>(⌘[)"), ("forward", self.go_forward, "<b>Suivant</b><br>(⌘])")):
             act = QAction(tool_icon(label), tip, self); act.triggered.connect(fn); act.setToolTip(tip); tb.addAction(act)
         menu.addSeparator()
-        act = QAction("Fermer les fenêtres d'outils", self); act.triggered.connect(self.close_tools); menu.addAction(act)
+        act = QAction(ui("Fermer les fenêtres d'outils"), self); act.triggered.connect(self.close_tools); menu.addAction(act)
         menu.addSeparator()
-        act = QAction("Préférences… (config.toml)", self); act.setShortcut(QKeySequence("Ctrl+,"))
+        act = QAction(ui("Préférences… (config.toml)"), self); act.setShortcut(QKeySequence("Ctrl+,"))
         act.triggered.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(P.ensure_config()))); menu.addAction(act)
-        act = QAction("Effacer l'historique", self); act.triggered.connect(self.clear_history); menu.addAction(act)
+        act = QAction(ui("Effacer l'historique"), self); act.triggered.connect(self.clear_history); menu.addAction(act)
         if self.cfg.get("error"):
             QTimer.singleShot(500, lambda: self.statusBar().showMessage("Préférences illisibles : " + self.cfg["error"], 15000))
-        self.en_box.setChecked(bool(self.cfg["app"].get("english_names")))
+        english_checkbox(self.en_box, self.settings, 'grammar')
         for wdg, kind in ((self.q, "search"), (self.f_text, "filter"), (self.p_q, "question")):
             self.attach_history(wdg, kind)
         self.refresh_sentence_menu()
@@ -372,8 +373,7 @@ class App(QMainWindow):
 
         cnt = self.meta["counts"]
         sb = QStatusBar(); self.setStatusBar(sb)
-        sb.showMessage(f"{cnt['concepts']} notions · {cnt['topics']} sections · {cnt['passages']} passages · "
-                       f"{cnt['examples']} exemples · {cnt['rules']} règles   —   {Q.DB_PATH}")
+        sb.showMessage(ui('{} notions · {} sections · {} passages · {} exemples · {} règles   —   {}').format(cnt['concepts'], cnt['topics'], cnt['passages'], cnt['examples'], cnt['rules'], Q.DB_PATH))
         QShortcut(QKeySequence.Back, self, self.go_back)
         QShortcut(QKeySequence("Ctrl+["), self, self.go_back)
         QShortcut(QKeySequence.Forward, self, self.go_forward)
@@ -390,7 +390,7 @@ class App(QMainWindow):
     def make_window(self, title, name, widget):
         """A tool window: a separate top-level window (not docked), its size and place remembered."""
         w = ToolWindow(self, name)
-        w.setWindowTitle(f"{title} — Base grammaticale du français")
+        w.setWindowTitle(ui('{} — Base grammaticale du français').format(title))
         lay = QVBoxLayout(w); lay.setContentsMargins(0, 0, 0, 0); lay.addWidget(widget)
         w.hide()
         return w
@@ -432,7 +432,7 @@ class App(QMainWindow):
         answers = self.hist.data.get("answers", {})
         for t in self.hist.get("sentence")[:30]:
             n = len(answers.get(t, []))
-            act = m.addAction((t if len(t) < 90 else t[:87] + "…") + (f"   ({n} réponse{'s' if n > 1 else ''})" if n else ""))
+            act = m.addAction((t if len(t) < 90 else t[:87] + "…") + (ui('   ({} réponse{})').format(n, 's' if n > 1 else '') if n else ""))
             act.triggered.connect(lambda _, t=t: (self.p_text.setPlainText(t), self.analyze_sentence()))
         self.p_recent.setEnabled(bool(m.actions()))
 
@@ -441,7 +441,7 @@ class App(QMainWindow):
         for kind, model in getattr(self, "_hist_models", {}).items():
             model.setStringList([])
         self.refresh_sentence_menu()
-        self.statusBar().showMessage("Historique effacé.", 5000)
+        self.statusBar().showMessage(ui("Historique effacé."), 5000)
 
     def close_tools(self):
         for d in (self.d_hier, self.d_search, self.d_phrase):
@@ -467,11 +467,11 @@ class App(QMainWindow):
             cb.toggled.connect(self.trees_changed)
             self.tree_boxes[t["slug"]] = cb; bar.addWidget(cb)
         bar.addSpacing(12)
-        for label, fn in (("Tout déplier", self.expand_all), ("Replier", self.collapse_all)):
+        for label, fn in ((ui("Tout déplier"), self.expand_all), (ui("Replier"), self.collapse_all)):
             b = QPushButton(label); b.clicked.connect(fn); bar.addWidget(b)
-        self.en_box = QCheckBox("noms anglais"); self.en_box.toggled.connect(self.en_changed); bar.addWidget(self.en_box)
+        self.en_box = QCheckBox(ui("noms anglais")); self.en_box.toggled.connect(self.en_changed); bar.addWidget(self.en_box)
         bar.addStretch()
-        bar.addWidget(QLabel("Ctrl/⌘ + molette : zoom"))
+        bar.addWidget(QLabel(ui("Ctrl/⌘ + molette : zoom")))
         lay.addLayout(bar)
         split = QSplitter()
         self.diagram = Diagram(self)
@@ -564,7 +564,7 @@ class App(QMainWindow):
                       f"<td class='loc'>{loc(r)}</td></tr>")
             h += "</table>"
             if len(rs) > 60:
-                h += f"<p class='muted'>… {len(rs) - 60} autres</p>"
+                h += ui("<p class='muted'>… {} autres</p>").format(len(rs) - 60)
         labels = {}
         for l in c["labels"]:
             if l["label_type"] != "preferred":
@@ -572,7 +572,7 @@ class App(QMainWindow):
         if labels:
             h += "<h3>Termes</h3>" + "".join(f"<div><b>{esc(k)}</b> : {' · '.join(esc(x) for x in dict.fromkeys(v))}</div>" for k, v in labels.items())
         if c["rules"]:
-            h += f"<h3>Règles (extraites, à relire) — {len(c['rules'])}</h3>"
+            h += ui('<h3>Règles (extraites, à relire) — {}</h3>').format(len(c['rules']))
             for r in c["rules"][:40]:
                 h += (f"<p><span class='kind'>{esc(r['rule_type'])}</span> {esc(r['statement'])} "
                       f"<span class='src'>&nbsp;{esc(r['source'])}&nbsp;</span> <a href='topic:{r['topic_id']}'>{loc(r)}</a></p>")
@@ -583,17 +583,17 @@ class App(QMainWindow):
         split = QSplitter()
         left = QWidget(); ll = QVBoxLayout(left); ll.setContentsMargins(6, 6, 6, 6)
         row = QHBoxLayout()
-        self.f_source = QComboBox(); self.f_source.addItem("Tous les livres", None)
+        self.f_source = QComboBox(); self.f_source.addItem(ui("Tous les livres"), None)
         for s in self.meta["sources"]:
             self.f_source.addItem(s["short_title"], s["id"])
-        self.f_text = QLineEdit(); self.f_text.setPlaceholderText("Filtrer les titres…"); self.f_text.setClearButtonEnabled(True)
+        self.f_text = QLineEdit(); self.f_text.setPlaceholderText(ui("Filtrer les titres…")); self.f_text.setClearButtonEnabled(True)
         row.addWidget(self.f_source); row.addWidget(self.f_text)
         ll.addLayout(row)
-        self.f_concept = QComboBox(); self.f_concept.addItem("Toutes les notions", None)
+        self.f_concept = QComboBox(); self.f_concept.addItem(ui("Toutes les notions"), None)
         for c in self.ordered_concepts():
             self.f_concept.addItem("   " * c["depth"] + c["name"], c["id"])
         ll.addWidget(self.f_concept)
-        self.f_linked = QCheckBox("seulement les sections liées à une notion"); ll.addWidget(self.f_linked)
+        self.f_linked = QCheckBox(ui("seulement les sections liées à une notion")); ll.addWidget(self.f_linked)
         self.tree = QTreeWidget(); self.tree.setHeaderLabels(["Section", "Page"])
         self.tree.header().setSectionResizeMode(0, QHeaderView.Stretch)
         self.tree.header().setSectionResizeMode(1, QHeaderView.ResizeToContents)
@@ -614,14 +614,14 @@ class App(QMainWindow):
 
         right = QWidget(); rl = QVBoxLayout(right); rl.setContentsMargins(6, 6, 6, 6)
         # one line over the viewer: section title, book and page, notions (full path in the tooltip)
-        self.topic_head = QLabel("<span style='color:#667085'>Choisissez une section dans l’arbre.</span>")
+        self.topic_head = QLabel(ui("<span style='color:#667085'>Choisissez une section dans l’arbre.</span>"))
         self.topic_head.setTextFormat(Qt.RichText); self.topic_head.setWordWrap(False)
         self.topic_head.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self.topic_head.linkActivated.connect(lambda u: self.follow(QUrl(u)))
         rl.addWidget(self.topic_head)
         self.ttabs = QTabWidget()
         self.topic_text = Browser(self)
-        self.ttabs.addTab(self.topic_text, "Texte (OCR)")
+        self.ttabs.addTab(self.topic_text, ui("Texte (OCR)"))
         pdfw = QWidget(); pl = QVBoxLayout(pdfw); pl.setContentsMargins(0, 0, 0, 0)
         nav = QHBoxLayout()
         self.b_prev = QToolButton(text="◀"); self.b_next = QToolButton(text="▶")
@@ -631,14 +631,14 @@ class App(QMainWindow):
         self.page_spin = QSpinBox(); self.page_spin.setPrefix("PDF p. "); self.page_spin.setKeyboardTracking(False)
         self.page_spin.valueChanged.connect(self.goto_pdf_page)
         self.fit_box = QComboBox()
-        for label, mode in (("Page entière", "page"), ("Largeur", "width")):
+        for label, mode in ((ui("Page entière"), "page"), (ui('Largeur'), "width")):
             self.fit_box.addItem(label, mode)
         self.fit_box.currentIndexChanged.connect(lambda: (setattr(self, "fit_mode", self.fit_box.currentData()), self.set_zoom(1.0)))
         self.b_zoom_out = QToolButton(text="−"); self.b_zoom_in = QToolButton(text="+")
         self.b_zoom_out.clicked.connect(lambda: self.set_zoom(self.zoom / 1.2))
         self.b_zoom_in.clicked.connect(lambda: self.set_zoom(self.zoom * 1.2))
-        self.b_zoom_in.setToolTip("Agrandir (au-delà de l'ajustement)"); self.b_zoom_out.setToolTip("Réduire")
-        self.b_open = QPushButton("Ouvrir le PDF à cette page ↗"); self.b_open.clicked.connect(self.open_current_pdf)
+        self.b_zoom_in.setToolTip(ui("Agrandir (au-delà de l'ajustement)")); self.b_zoom_out.setToolTip(ui("Réduire"))
+        self.b_open = QPushButton(ui("Ouvrir le PDF à cette page ↗")); self.b_open.clicked.connect(self.open_current_pdf)
         for wdg in (self.b_prev, self.page_label, self.b_next, self.page_spin, self.fit_box, self.b_zoom_out, self.b_zoom_in):
             nav.addWidget(wdg)
         nav.addStretch(); nav.addWidget(self.b_open)
@@ -647,7 +647,7 @@ class App(QMainWindow):
         self.page_scroll = FitScroll(self); self.page_scroll.setWidget(self.page_img); self.page_scroll.setWidgetResizable(True)
         self.page_scroll.setStyleSheet("QScrollArea { background: #e9e7e1; }")
         pl.addWidget(self.page_scroll)
-        self.ttabs.addTab(pdfw, "Page du PDF")
+        self.ttabs.addTab(pdfw, ui("Page du PDF"))
         self.ttabs.setCurrentIndex(0 if self.cfg["app"].get("default_view") == "texte" else 1)   # PDF page by default
         self.fit_box.setCurrentIndex(1 if self.fit_mode == "width" else 0)
         self.ttabs.currentChanged.connect(lambda i: i == 1 and self.topic and self.show_page(self.page_i))
@@ -834,7 +834,7 @@ class App(QMainWindow):
         self.free = (n, half)
         self.ttabs.setCurrentIndex(1)
         self.render(n, half)
-        self.page_label.setText(f"PDF {n}{' ' + half if half else ''} (feuilleter)")
+        self.page_label.setText(ui('PDF {}{} (feuilleter)').format(n, ' ' + half if half else ''))
         self.b_prev.setEnabled(n > 1 or half == "R"); self.b_next.setEnabled(n < last or half == "L")
 
     def set_zoom(self, z):
@@ -854,7 +854,7 @@ class App(QMainWindow):
     # -------------------------------------------------------------- tab 3: search
     def build_search_tab(self):
         w = QWidget(); lay = QVBoxLayout(w); lay.setContentsMargins(6, 6, 6, 6)
-        self.q = QLineEdit(); self.q.setPlaceholderText("Rechercher une notion, un titre, un passage…  (⌘F)")
+        self.q = QLineEdit(); self.q.setPlaceholderText(ui("Rechercher une notion, un titre, un passage…  (⌘F)"))
         self.q.setClearButtonEnabled(True)
         self.results = QListWidget(); self.results.setWordWrap(True); self.results.setAlternatingRowColors(True)
         self._search_timer = QTimer(singleShot=True, interval=300, timeout=self.run_search)
@@ -876,7 +876,7 @@ class App(QMainWindow):
                 f = QFont(); f.setBold(True); it.setFont(f)
             self.results.addItem(it)
         if not res and len(self.q.text().strip()) >= 2:
-            self.results.addItem("Aucun résultat.")
+            self.results.addItem(ui("Aucun résultat."))
 
     def open_result(self, it):
         d = it.data(Qt.UserRole)
@@ -916,16 +916,16 @@ class App(QMainWindow):
         f = self.p_text.font(); f.setPointSize(15); self.p_text.setFont(f)
         ll.addWidget(self.p_text)
         row = QHBoxLayout()
-        go = QPushButton("Analyser"); go.setDefault(True); go.clicked.connect(self.analyze_sentence); row.addWidget(go)
+        go = QPushButton(ui("Analyser")); go.setDefault(True); go.clicked.connect(self.analyze_sentence); row.addWidget(go)
         QShortcut(QKeySequence("Ctrl+Return"), self.p_text, self.analyze_sentence)
-        row.addWidget(QLabel("Exemples :"))
+        row.addWidget(QLabel(ui("Exemples :")))
         for i, e in enumerate(self.EXAMPLES):
             b = QToolButton(text=str(i + 1)); b.setToolTip(e)
             b.clicked.connect(lambda _, e=e: (self.p_text.setPlainText(e), self.analyze_sentence()))
             row.addWidget(b)
         row.addSpacing(12)
         self.p_recent = QToolButton(text="Phrases récentes ▾"); self.p_recent.setPopupMode(QToolButton.InstantPopup)
-        self.p_recent.setMenu(QMenu(self.p_recent)); self.p_recent.setToolTip("Les phrases déjà analysées (avec le nombre de réponses de OpenAI gardées)")
+        self.p_recent.setMenu(QMenu(self.p_recent)); self.p_recent.setToolTip(ui("Les phrases déjà analysées (avec le nombre de réponses de OpenAI gardées)"))
         row.addWidget(self.p_recent)
         row.addStretch()
         ll.addLayout(row)
@@ -933,13 +933,13 @@ class App(QMainWindow):
         self.p_sentence.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         ll.addWidget(self.p_sentence)
         qrow = QHBoxLayout()
-        self.p_q = QLineEdit(); self.p_q.setPlaceholderText("Une question sur cette phrase ?  ex. : Pourquoi « que » et pas « qui » ?")
+        self.p_q = QLineEdit(); self.p_q.setPlaceholderText(ui("Une question sur cette phrase ?  ex. : Pourquoi « que » et pas « qui » ?"))
         self.p_q.setStyleSheet("QLineEdit { border:1px solid #9aa4b2; border-radius:5px; padding:4px 6px; background:white; }"
                                "QLineEdit:focus { border:2px solid #2f5aa8; }")
         self.p_q.returnPressed.connect(self.ask_question)
         btn = ("QPushButton { background:#2f5aa8; color:white; border-radius:5px; padding:5px 12px; }"
                "QPushButton:disabled { background:#9aa9c4; }")
-        self.p_ask = QPushButton("Demander à OpenAI"); self.p_ask.clicked.connect(self.ask_question); self.p_ask.setStyleSheet(btn)
+        self.p_ask = QPushButton(ui("Demander à OpenAI")); self.p_ask.clicked.connect(self.ask_question); self.p_ask.setStyleSheet(btn)
         self.p_ask.setMinimumWidth(self.p_ask.fontMetrics().horizontalAdvance("OpenAI réfléchit…") + 40)
         qrow.addWidget(QLabel("Question :")); qrow.addWidget(self.p_q, 1); qrow.addWidget(self.p_ask)
         ll.addLayout(qrow)
@@ -962,7 +962,7 @@ class App(QMainWindow):
         self.p_panel.setHtml("<p class='muted'>Analysez une phrase, puis cliquez sur un mot, une fonction (au-dessus des flèches) "
                              "ou un groupe (sous les mots) pour voir la notion et les sections des livres qui en traitent.</p>")
         self.p_rtabs = QTabWidget()
-        self.p_rtabs.addTab(self.p_answer, "OpenAI"); self.p_rtabs.addTab(self.p_panel, "Notion")
+        self.p_rtabs.addTab(self.p_answer, "OpenAI"); self.p_rtabs.addTab(self.p_panel, ui("Notion"))
         split.addWidget(left); split.addWidget(self.p_rtabs); split.setSizes([900, 560])
         self.phrase, self.p_sel = None, None
         return split
@@ -984,7 +984,7 @@ class App(QMainWindow):
         toks = a["tokens"]
         col = lambda tree: TREE_COLORS.get(tree, ("#667085",))[0]
         self.p_sentence.setHtml(" ".join(f"<a href='pconcept:{n['id']}' style='color:{col(n['tree'])}' title='{esc(n['why'])}'>{esc(n['name'])}</a> ·"
-                                         for n in a["sentence"]) + f" <span class='muted'>analyse automatique ({esc(a['model'])}), à vérifier</span>")
+                                         for n in a["sentence"]) + ui(" <span class='muted'>analyse automatique ({}), à vérifier</span>").format(esc(a['model'])))
         sc = self.p_view.scene(); sc.clear()
         f_tok, f_small, f_tiny = QFont(), QFont(), QFont()
         f_tok.setPointSize(16); f_small.setPointSize(10); f_tiny.setPointSize(9)

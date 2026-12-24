@@ -1,4 +1,5 @@
 """Nuances browser and dictionary panel."""
+from interface_language import english_checkbox, ui
 from collections import defaultdict
 from contextlib import closing
 from dataclasses import dataclass, field
@@ -8,12 +9,17 @@ from urllib.parse import quote
 
 from PyQt5.QtCore import Qt, QUrl, QSaveFile, QIODevice
 from PyQt5.QtGui import QImage, QTextDocument
-from PyQt5.QtWidgets import (QMenu, QPushButton, QWidget, QVBoxLayout, QHBoxLayout, QSplitter, QLabel, QLineEdit,
+from PyQt5.QtWidgets import (QComboBox, QShortcut, QMenu, QPushButton, QWidget, QVBoxLayout, QHBoxLayout, QSplitter, QLabel, QLineEdit,
                              QCheckBox, QFileDialog, QMessageBox, QHeaderView, QTreeWidget, QTreeWidgetItem, QTextBrowser, QTabWidget)
 
+import study_collections as study
+from nuance_tags import TagPicker
+from nuance_levels import LEVELS, VARIABLE, DIFFERENT, LevelDialog, group_tags, word_levels
 from cards import button
+from booklet_dialog import BookletDialog, selection, save_selection
 from media_generation import GenerationDialog
 from library_db import consolidated, store_file
+from nuance_format import lemma, summary_runs
 from nuances import DB, ROOT, key, personal
 from reference import PageView
 from sense_view import table
@@ -22,8 +28,36 @@ PDF = ROOT / 'sources/Nuances.pdf'
 PICTURES = ROOT / 'exports/nuances'
 
 
-def lemma(label):
-    return label.partition(' (')[0]
+def summary_html(text, terms, english=False, compact=False):
+    color = '#386fa2' if english else '#20334a'
+    emphasis = '#315f8b' if english else '#14675f'
+    result = []
+    in_list = False
+    for bullet, runs in summary_runs(text, terms, english):
+        chunks = []
+        for kind, word in runs:
+            if kind == 'quote':
+                style = 'font-style:italic;color:' + ('#315f8b' if english else '#465e72')
+                example = escape(word).replace('« ', '«&nbsp;').replace(' »', '&nbsp;»')
+                chunks.append(f'<span style="{style}">{example}</span>')
+            elif kind == 'term':
+                chunks.append(f'<b style="color:{emphasis}">{escape(word)}</b>')
+            else:
+                chunks.append(escape(word))
+        body = ''.join(chunks)
+        if english:
+            body = f'<i>{body}</i>'
+        top = 5 if compact else 8
+        if english and not result:
+            top = 21
+        if bullet != in_list:
+            result.append('<ul style="margin:0">' if bullet else '</ul>')
+            in_list = bullet
+        tag = 'li' if bullet else 'p'
+        result.append(f'<{tag} style="margin:{top}px 0 0 0;line-height:130%;color:{color}">{body}</{tag}>')
+    if in_list:
+        result.append('</ul>')
+    return ''.join(result)
 
 
 @dataclass
@@ -35,6 +69,8 @@ class Group:
     words: list = field(default_factory=list)
     pages: set = field(default_factory=set)
     contrasts: dict = field(default_factory=dict)
+    english: str = ""
+    cecr: dict = field(default_factory=dict)
 
     @property
     def picture(self):
@@ -57,31 +93,39 @@ class Group:
             return ''
         rows = []
         for word in self.terms():
-            nuance, example = self.contrasts.get(word, ('En attente', '—'))
+            nuance, example = self.contrasts.get(word, (ui('En attente'), '—'))
             link = (f'<a href="word:{quote(lemma(word), safe="")}" style="color:#14675f">'
                     f'<b>{escape(word)}</b></a>')
+            if word in self.cecr:
+                levels = ' · '.join(self.cecr[word]) or '—'
+                link += f'<br><small style="color:#53697a">{levels}</small>'
             rows.append((link, escape(nuance), escape(example)))
-        return table(('Mot', 'Nuance', 'Exemple en contexte'), (20, 38, 42), rows)
+        return table((ui('Mot'), 'Nuance', ui('Exemple en contexte')), (20, 38, 42), rows)
 
     def terms(self):
         return list(dict.fromkeys([self.title, *self.words]))
 
-    def html(self, compact=False, picture=""):
+    def html(self, compact=False, picture="", show_english=True):
         links = ' &nbsp;·&nbsp; '.join(
             f'<a style="color:#14675f" href="word:{quote(lemma(w), safe="")}">{escape(w)}</a>'
             for w in self.terms())
-        text = escape(self.explanation or ('' if self.contrasts else 'Explication en attente.')).replace('\n', '<br>')
+        text = summary_html(self.explanation, self.terms(), compact=compact)
+        if show_english:
+            text += summary_html(self.english, self.terms(), english=True, compact=compact)
+        if not text and not self.contrasts:
+            text = ui('<p>Explication en attente.</p>')
         if compact:
-            source = f'<a href="nuance:{self.id}">Ouvrir dans Nuances ↗</a>'
+            source = f'<a href="nuance:{self.id}">' + ui('Ouvrir dans Nuances ↗') + '</a>'
         else:
             source = ' &nbsp; '.join(f'<a href="scan:{n}">PDF {n} ↗</a>' for n in sorted(self.pages))
-        credit = f'Explication · {escape(self.model)}' if self.model else ''
+        credit = ui('Explication · {}').format(escape(self.model)) if self.model else ''
         comparison = '' if compact else self.comparison()
         body = comparison or f'<p style="font-weight:bold">{links}</p>'
-        if comparison and self.explanation:
-            body += '<h4 style="color:#14675f">À retenir</h4>'
+        body += picture
+        if comparison and text:
+            body += '<h4 style="color:#14675f">' + ui('À retenir') + '</h4>'
         return (f'<h2 style="color:#20334a">{escape(self.title)}</h2>'
-                f'{picture}{body}<p>{text}</p>'
+                f'{body}{text}'
                 f'<p style="font-size:13px;color:#53697a">{credit} &nbsp; {source}</p>')
 
 
@@ -111,6 +155,10 @@ class Catalogue:
                     groups[gid].words.append(word)
                     if page:
                         groups[gid].pages.add(page)
+                if db.execute("SELECT 1 FROM sqlite_master WHERE name='explications_en'").fetchone():
+                    for gid, english in db.execute('SELECT groupe_id,texte FROM explications_en'):
+                        if gid in groups:
+                            groups[gid].english = english
                 for gid, pages in personal(db).items():
                     if gid in groups:
                         groups[gid].pages.update(pages)
@@ -121,7 +169,7 @@ class Catalogue:
                         if gid in groups:
                             groups[gid].contrasts[word] = (nuance, example)
         except (OSError, sqlite3.Error) as exc:
-            self.error = f'Index des nuances indisponible · {exc}'
+            self.error = ui('Index des nuances indisponible · {}').format(exc)
             return
         self.groups, self.stamp, self.error = groups, stamp, ''
         self.by_word.clear()
@@ -129,9 +177,9 @@ class Catalogue:
             for name in {key(lemma(w)) for w in group.terms()}:
                 self.by_word[name].append(group)
 
-    def panel(self, *words):
+    def panel(self, *words, show_english=True):
         found = {g.id: g for word in words for g in self.by_word.get(key(word), ())}
-        return '<hr>'.join(g.html(True) for g in found.values())
+        return '<hr>'.join(g.html(True, show_english=show_english) for g in found.values())
 
 
 class ComparisonView(QTextBrowser):
@@ -141,6 +189,7 @@ class ComparisonView(QTextBrowser):
         super().__init__()
         self.group = None
         self.picture = QImage()
+        self.show_english = True
 
     def show_group(self, group):
         self.group = group
@@ -157,7 +206,7 @@ class ComparisonView(QTextBrowser):
             self.document().addResource(QTextDocument.ImageResource, QUrl('nuance:picture'), self.picture)
             picture = (f'<p align="center"><img src="nuance:picture" width="{width}" '
                        f'height="{height}"></p>')
-        self.setHtml(self.group.html(picture=picture))
+        self.setHtml(self.group.html(picture=picture, show_english=self.show_english))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -182,78 +231,206 @@ class Nuances(QWidget):
         self.last_group = (self.settings.value('nuances/lastGroup', 0, type=int)
                            if self.settings is not None else None)
         self.group = None
-        self.setWindowTitle('Nuances · Dictionnaire')
-        self.resize(1000, 680)
+        self.last_word = (self.settings.value('nuances/lastWord', '', type=str)
+                          if self.settings is not None else '')
+        self.setWindowTitle(ui('Nuances · Dictionnaire'))
+        self.resize(1190, 680)
         layout = QVBoxLayout(self)
         top = QHBoxLayout()
-        self.search = QLineEdit(placeholderText='Rechercher un mot, un exemple ou une nuance…')
+        self.search = QLineEdit(placeholderText=ui('Rechercher un mot, un exemple ou une nuance…'))
         self.search.setClearButtonEnabled(True)
         top.addWidget(self.search, 1)
-        self.all_words = QCheckBox('Tous les mots')
-        self.all_words.setToolTip('Une ligne par mot et par groupe')
+        self.all_words = QCheckBox(ui('Tous les mots'))
+        self.all_words.setToolTip(ui('Une ligne par mot et par groupe'))
         top.addWidget(self.all_words)
         self.count = QLabel()
         top.addWidget(self.count)
-        top.addWidget(button('Actualiser', lambda: self.refresh()))
+        top.addWidget(button(ui('Actualiser'), lambda: self.refresh()))
         self.attach = QPushButton('Image…')
         menu = QMenu(self.attach)
-        menu.addAction('Fichier…', self.attach_picture)
-        self.generate_action = menu.addAction('Illustrer avec OpenAI…', self.generate_picture)
+        menu.addAction(ui('Fichier…'), self.attach_picture)
+        self.generate_action = menu.addAction(ui('Illustrer avec OpenAI…'), self.generate_picture)
         self.attach.setMenu(menu)
         top.addWidget(self.attach)
-        self.card = button('Créer une carte', self.make_card)
+        self.card = button(ui('Créer une carte'), self.make_card)
         top.addWidget(self.card)
         layout.addLayout(top)
         tools = QHBoxLayout()
-        tools.addWidget(button('Nouveau groupe…', lambda: self.edit_group(None)))
-        self.edit = button('Modifier…', lambda: self.edit_group(self.group))
+        tools.addWidget(button(ui('Nouveau groupe…'), lambda: self.edit_group(None)))
+        self.edit = button(ui('Modifier…'), lambda: self.edit_group(self.group))
         tools.addWidget(self.edit)
         tools.addStretch()
+        self.organization = study.Organization()
+        self.tag_filter = QComboBox()
+        self.tag_filter.setMinimumWidth(180)
+        self.tag_filter.setMaximumWidth(270)
+        self.tag_filter.currentIndexChanged.connect(lambda: self.filter())
+        tools.addWidget(self.tag_filter)
+        self.sync_tags()
+        self.level_filter = QComboBox()
+        self.level_filter.addItem(ui('Tous niveaux'))
+        for level in (*LEVELS, VARIABLE, DIFFERENT, 'Sans niveau'):
+            self.level_filter.addItem(ui(level), level)
+        self.level_filter.currentIndexChanged.connect(lambda: self.filter())
+        self.level_filter.setToolTip(ui('Niveaux des mots du groupe ou du mot affiché en mode Tous les mots'))
+        tools.addWidget(self.level_filter)
+        tools.addWidget(button(ui('CECR…'), self.tag_levels))
+        tools.addStretch()
+        self.marked = set()
+        self.include = QCheckBox(ui('Livret'))
+        self.include.setToolTip(ui('Inclure ce groupe dans le prochain livret PDF'))
+        self.include.clicked.connect(self.toggle_mark)
+        tools.addWidget(self.include)
+        self.print_button = button(ui('Exporter en PDF…'), self.booklet)
+        tools.addWidget(self.print_button)
         layout.addLayout(tools)
         panes = QSplitter()
         self.index = QTreeWidget()
-        self.index.setHeaderLabels(['Mot', 'Nuance', 'Nombre'])
-        self.index.headerItem().setToolTip(2, 'Nombre de termes dans le groupe')
+        self.index.setHeaderLabels([ui('Mot'), 'Nuance', ui('Autres mots'), ui('Étiquettes'), ui('CECR')])
+        self.index.headerItem().setToolTip(2, ui('Autres membres du groupe'))
         self.index.setRootIsDecorated(False)
         self.index.setUniformRowHeights(True)
         self.index.setAlternatingRowColors(True)
         self.index.setStyleSheet('QTreeWidget::item {padding:5px 2px}')
         header = self.index.header()
         header.setStretchLastSection(False)
-        header.setSectionResizeMode(0, QHeaderView.Stretch)
-        header.setSectionResizeMode(1, QHeaderView.Stretch)
-        header.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(QHeaderView.Interactive)
+        header.setMinimumSectionSize(45)
+        self.index.setHorizontalScrollMode(QTreeWidget.ScrollPerPixel)
+        for col, width in enumerate((97, 102, 163, 101, 85)):
+            if self.settings is not None:
+                width = self.settings.value(f'nuances/columnWidth/{col}', width, type=int)
+            header.resizeSection(col, width)
+        if self.settings is not None:
+            header.sectionResized.connect(self.save_column_width)
+        self.secondary_font = self.index.font()
+        self.secondary_font.setPixelSize(13)
+        header.setStyleSheet('QHeaderView::section {font-size:13px}')
+        header.moveSection(4, 2)
+        self.index.headerItem().setToolTip(4, ui('Niveaux du mot affiché, tous sens confondus'))
+        self.index.itemClicked.connect(self.edit_tags)
+        shortcut = QShortcut(Qt.Key_Return, self.index)
+        shortcut.setContext(Qt.WidgetShortcut)
+        shortcut.activated.connect(lambda: self.edit_tags(self.index.currentItem(), self.index.currentColumn()))
         self.index.setColumnHidden(0, True)
         self.index.setSortingEnabled(True)
         self.index.sortItems(1, Qt.AscendingOrder)
         panes.addWidget(self.index)
         self.tabs = QTabWidget()
         self.text = ComparisonView()
+        self.english = QCheckBox(ui("Afficher l’anglais"))
+        english_checkbox(self.english, self.settings, 'nuances')
+        self.text.show_english = self.english.isChecked()
+        self.english.toggled.connect(self.change_english)
+        self.tabs.setCornerWidget(self.english)
         self.text.setOpenLinks(False)
         self.text.document().setDocumentMargin(20)
         self.text.setContextMenuPolicy(Qt.CustomContextMenu)
         self.text.customContextMenuRequested.connect(lambda pos: app.menu(self.text, pos))
         self.text.anchorClicked.connect(self.link)
         self.viewer = PageView()
-        self.tabs.addTab(self.text, 'Explication')
-        self.tabs.addTab(self.viewer, 'Index original')
+        self.tabs.addTab(self.text, ui('Explication'))
+        self.tabs.addTab(self.viewer, ui('Index original'))
         self.tabs.currentChanged.connect(self.show_scan)
         panes.addWidget(self.tabs)
-        panes.setSizes([380, 620])
+        panes.setSizes([590, 600])
         layout.addWidget(panes, 1)
         self.search.textChanged.connect(lambda: self.filter())
         self.all_words.toggled.connect(self.change_mode)
         self.index.currentItemChanged.connect(self.select)
+        if self.settings is not None and self.settings.value('nuances/allWords', False, type=bool):
+            self.all_words.setChecked(True)
+
+    def panel(self, *words):
+        return self.catalogue.panel(*words, show_english=self.english.isChecked())
+
+    def change_english(self, enabled):
+        self.text.show_english = enabled
+        if self.text.group:
+            self.text.render_group()
+
+    def save_column_width(self, column, old, width):
+        # Hiding the word column also emits sectionResized with zero width.
+        if width > 0:
+            self.settings.setValue(f'nuances/columnWidth/{column}', width)
 
     def change_mode(self, enabled):
-        self.search.setPlaceholderText('Rechercher un mot…' if enabled else
-                                       'Rechercher un mot, un exemple ou une nuance…')
+        if self.settings is not None:
+            self.settings.setValue('nuances/allWords', enabled)
+        self.search.setPlaceholderText(ui('Rechercher un mot…') if enabled else
+                                       ui('Rechercher un mot, un exemple ou une nuance…'))
         self.index.setColumnHidden(0, not enabled)
         self.index.sortItems(0 if enabled else 1, Qt.AscendingOrder)
         self.filter(self.group.id if self.group else None)
 
+    def sync_tags(self, reset=False):
+        selected = None if reset else self.tag_filter.currentData()
+        self.tag_filter.blockSignals(True)
+        self.tag_filter.clear()
+        for name, cid in self.organization.filters():
+            self.tag_filter.addItem(name, cid)
+        self.tag_filter.setCurrentIndex(max(0, self.tag_filter.findData(selected)))
+        self.tag_filter.blockSignals(False)
+
+    def tag_levels(self):
+        dialog = LevelDialog(self)
+        if dialog.exec_():
+            self.organization = study.Organization.load(self.catalogue.path)
+            self.sync_tags()
+            self.filter(self.group.id if self.group else None)
+        dialog.deleteLater()
+
+    def edit_tags(self, item, column):
+        if item is None or column != 3:
+            return
+        gid = item.data(0, Qt.UserRole)
+        dialog = TagPicker(self, self.catalogue.groups[gid])
+        before = self.organization
+        dialog.exec_()
+        dialog.deleteLater()
+        if self.organization != before:
+            self.sync_tags()
+            self.filter(gid)
+
+    def booklet(self):
+        dialog = BookletDialog(self)
+        dialog.exec_()
+        dialog.deleteLater()
+
+    def show_marks(self):
+        self.include.setEnabled(bool(self.group))
+        self.include.setChecked(bool(self.group and self.group.id in self.marked))
+        self.print_button.setText(ui('Exporter en PDF…') + f' ({len(self.marked)})')
+
+    def set_marks(self, ids):
+        try:
+            save_selection(self.catalogue.path, ids - self.marked, self.marked - ids)
+        except sqlite3.Error as exc:
+            self.show_marks()
+            QMessageBox.warning(self, ui('Livret'), str(exc))
+            return False
+        self.marked = ids
+        self.show_marks()
+        return True
+
+    def toggle_mark(self, checked):
+        if self.group:
+            gid = {self.group.id}
+            self.set_marks(self.marked | gid if checked else self.marked - gid)
+
     def refresh(self, gid=None):
         self.catalogue.reload()
+        try:
+            word_levels(self.app.db, self.catalogue.groups.values())
+            self.organization = study.Organization.load(self.catalogue.path)
+            self.marked = selection(self.catalogue.path) & self.catalogue.groups.keys()
+        except sqlite3.Error as exc:
+            QMessageBox.warning(self, ui('Livret'), str(exc))
+        self.sync_tags(reset=gid is not None)
+        if gid is not None:
+            self.level_filter.blockSignals(True)
+            self.level_filter.setCurrentIndex(0)
+            self.level_filter.blockSignals(False)
         if gid is None and not self.group:
             gid = self.last_group
         if gid is not None:
@@ -269,36 +446,65 @@ class Nuances(QWidget):
     def filter(self, gid=None):
         term = self.app.fold(self.search.text().strip())
         expanded = self.all_words.isChecked()
+        if gid is None and not term:
+            gid = self.last_group
         self.index.blockSignals(True)
         self.index.setSortingEnabled(False)
         self.index.clear()
         selected = None
         best = 4
+        cid = self.tag_filter.currentData()
+        level = self.level_filter.currentData()
         for group in self.catalogue.groups.values():
+            if not self.organization.matches(group.id, cid):
+                continue
+            profile = group_tags(group, True)
+            tags = self.organization.labels(group.id)
             terms = group.terms()
             title = self.app.fold(group.title)
             names = [self.app.fold(w) for w in terms]
             for word in terms if expanded else [group.title]:
+                levels = group.cecr.get(word, ())
+                if level:
+                    criteria = profile
+                    if expanded and level != DIFFERENT:
+                        criteria = set(levels)
+                        if len(levels) > 1:
+                            criteria.add(VARIABLE)
+                    matches_level = not criteria if level == 'Sans niveau' else level in criteria
+                    if not matches_level:
+                        continue
                 folded = self.app.fold(word)
                 candidates = [folded] if expanded else names
                 rank = (0 if term in candidates else 1 if any(w.startswith(term) for w in candidates)
                         else 2 if any(term in w for w in candidates) else 3)
                 if rank == 3 and (expanded or not self.match_text(group, term)):
                     continue
-                item = IndexRow(self.index, [word, group.title, str(len(terms))])
+                others = ', '.join(t for t in terms if t != word)
+                item = IndexRow(self.index, [word, group.title, others or '—'])
                 item.setData(0, Qt.UserRole, group.id)
-                for col, value in enumerate((folded, title, len(terms))):
+                for col, value in enumerate((folded, title, self.app.fold(others))):
                     item.setData(col, Qt.UserRole + 1, value)
-                    item.setToolTip(col, ' · '.join(terms))
-                item.setTextAlignment(2, Qt.AlignCenter)
-                if group.id == gid and (best != -1 or word == group.title):
+                    item.setToolTip(col, '\n'.join(f"{t} · {', '.join(group.cecr.get(t, ())) or '—'}"
+                                                   for t in terms))
+                item.setFont(2, self.secondary_font)
+                item.setFont(4, self.secondary_font)
+                item.setText(4, ' · '.join(levels) or '—')
+                item.setData(4, Qt.UserRole + 1, ','.join(levels) or 'Z')
+                item.setToolTip(4, word + ' · ' + (', '.join(levels) or ui('Niveau inconnu')))
+                prefix = f'▾ {len(tags)} · ' if len(tags) > 1 else '▾  '
+                item.setText(3, prefix + (', '.join(tags) or ui('Ajouter…')))
+                item.setData(3, Qt.UserRole + 1, self.app.fold(', '.join(tags)))
+                item.setToolTip(3, ' · '.join(tags) or ui('Choisir des étiquettes'))
+                preferred = self.last_word if expanded and gid == self.last_group and self.last_word in terms else group.title
+                if group.id == gid and (best != -1 or word == preferred):
                     selected, best = item, -1
                 elif term and rank < best:
                     selected, best = item, rank
         self.index.setSortingEnabled(True)
         self.index.blockSignals(False)
         count = self.index.topLevelItemCount()
-        self.count.setText(f'{count} entrées' if expanded else f'{count} groupes')
+        self.count.setText(ui('{} entrées' if expanded else '{} groupes').format(count))
         if count:
             item = selected or self.index.topLevelItem(0)
             self.index.setCurrentItem(item)
@@ -306,8 +512,13 @@ class Nuances(QWidget):
         else:
             self.select(None)
 
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self.index.currentItem():
+            self.index.scrollToItem(self.index.currentItem(), QTreeWidget.PositionAtCenter)
+
     def match_text(self, group, term):
-        return (term in self.app.fold(group.explanation or '') or
+        return (term in self.app.fold(group.explanation or '') or term in self.app.fold(group.english) or
                 any(term in self.app.fold(value) for row in group.contrasts.values() for value in row))
 
     def edit_group(self, group):
@@ -335,18 +546,18 @@ class Nuances(QWidget):
         if not self.group:
             return
         name, _ = QFileDialog.getOpenFileName(
-            self, 'Illustration du groupe', '', 'Images (*.png *.jpg *.jpeg *.webp)')
+            self, ui('Illustration du groupe'), '', 'Images (*.png *.jpg *.jpeg *.webp)')
         if not name:
             return
         self.save_picture(QImage(name))
 
     def save_picture(self, image):
         if image.isNull():
-            QMessageBox.warning(self, 'Image', 'Image illisible.')
+            QMessageBox.warning(self, 'Image', ui('Image illisible.'))
             return
         path = self.group.picture
         if path.exists() and QMessageBox.question(
-                self, 'Image', 'Remplacer l’illustration de ce groupe ?') != QMessageBox.Yes:
+                self, 'Image', ui('Remplacer l’illustration de ce groupe ?')) != QMessageBox.Yes:
             return
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -364,25 +575,29 @@ class Nuances(QWidget):
 
     def select(self, item):
         self.group = self.catalogue.groups[item.data(0, Qt.UserRole)] if item else None
-        if self.group and self.group.id != self.last_group:
+        if self.group:
             self.last_group = self.group.id
+            self.last_word = item.text(0)
             if self.settings is not None:
                 self.settings.setValue('nuances/lastGroup', self.last_group)
+                self.settings.setValue('nuances/lastWord', self.last_word)
+                self.settings.sync()
         self.tabs.setCurrentIndex(0)
         self.tabs.setTabEnabled(1, bool(self.group and self.group.pages and PDF.is_file()))
-        self.card.setEnabled(bool(self.group and (self.group.explanation or self.group.contrasts)))
+        self.card.setEnabled(bool(self.group and (self.group.explanation or self.group.english or self.group.contrasts)))
+        self.show_marks()
         self.edit.setEnabled(bool(self.group))
         self.attach.setEnabled(bool(self.group))
-        self.generate_action.setText('Régénérer avec OpenAI…' if self.group and self.group.picture.is_file()
-                                     else 'Illustrer avec OpenAI…')
+        self.generate_action.setText(ui('Régénérer avec OpenAI…') if self.group and self.group.picture.is_file()
+                                     else ui('Illustrer avec OpenAI…'))
         self.text.show_group(self.group)
         if not self.group:
-            self.text.setPlainText(self.catalogue.error or 'Aucun groupe trouvé.')
+            self.text.setPlainText(self.catalogue.error or ui('Aucun groupe trouvé.'))
 
     def link(self, url):
         if url.scheme() == 'scan':
             if not PDF.is_file():
-                self.count.setText('Nuances.pdf introuvable')
+                self.count.setText(ui('Nuances.pdf introuvable'))
                 return
             self.tabs.blockSignals(True)
             self.tabs.setCurrentIndex(1)
@@ -402,9 +617,9 @@ class Nuances(QWidget):
         return [('nuance', str(self.group.id), 'Nuances · ' + self.group.title)] if self.group else []
 
     def make_card(self):
-        if self.group and (self.group.explanation or self.group.contrasts):
+        if self.group and (self.group.explanation or self.group.english or self.group.contrasts):
             self.app.edit_card(dict(kind='Vocabulaire', context='Nuances',
                 front='Quelle différence ?\n' + ' · '.join(self.group.terms()),
-                back=self.group.explanation or '\n'.join(
+                back='\n\n'.join(filter(None, (self.group.explanation, self.group.english))) or '\n'.join(
                     ' · '.join(filter(None, (term, *self.group.contrasts[term]))) for term in self.group.terms()),
                 source='Nuances · ' + self.group.title), self.links())

@@ -1,5 +1,6 @@
 """Shared page viewer and cross-book search for the difficulties collection."""
 
+from interface_language import ui
 from pathlib import Path
 from contextlib import closing
 import shutil
@@ -64,7 +65,7 @@ class PageView(QWidget):
             self.next,
             self.print_label,
             button("−", lambda: self.scale(self.zoom / 1.25)),
-            button("Page entière", lambda: self.scale(1)),
+            button(ui("Page entière"), lambda: self.scale(1)),
             button("+", lambda: self.scale(self.zoom * 1.25)),
         ):
             bar.addWidget(w)
@@ -90,7 +91,7 @@ class PageView(QWidget):
             doc = pdf.open(copy if copy.exists() and copy.stat().st_mtime >= path.stat().st_mtime else path)
             if not len(doc) or doc.needs_pass:
                 doc.close()
-                raise ValueError("PDF vide ou protégé.")
+                raise ValueError(ui("PDF vide ou protégé."))
             if self.doc:
                 self.doc.close()
             self.path, self.doc = path, doc
@@ -108,7 +109,7 @@ class PageView(QWidget):
             printed = layout_index.printed(
                 layout_index.edition(self.path, len(self.doc)), self.number.value()
             )
-            self.print_label.setText(f"Imprimé · {printed}" if printed else "")
+            self.print_label.setText(ui('Imprimé · {}').format(printed) if printed else "")
             self.prev.setEnabled(self.number.value() > 1)
             self.next.setEnabled(self.number.value() < len(self.doc))
             self.scroll.verticalScrollBar().setValue(0)
@@ -192,10 +193,10 @@ class Difficulties(QWidget):
         super().__init__(app, Qt.Window)
         self.app, self.directory, self.index = app, directory, index
         self.resize(1150, 820)
-        self.setWindowTitle("Difficultés du français")
+        self.setWindowTitle(ui("Difficultés du français"))
         layout = QVBoxLayout(self)
         bar = QHBoxLayout()
-        self.search = QLineEdit(placeholderText="Chercher dans tous les ouvrages…")
+        self.search = QLineEdit(placeholderText=ui("Chercher dans tous les ouvrages…"))
         self.search.setClearButtonEnabled(True)
         toggle = button("Index", lambda: self.tree.setVisible(not self.tree.isVisible()))
         self.scope = QComboBox()
@@ -203,28 +204,28 @@ class Difficulties(QWidget):
         bar.addWidget(toggle)
         bar.addWidget(self.scope)
         bar.addWidget(self.search, 1)
-        bar.addWidget(button("Ajouter des PDF", self.add))
-        bar.addWidget(button("Actualiser", self.reload))
+        bar.addWidget(button(ui("Ajouter des PDF"), self.add))
+        bar.addWidget(button(ui("Actualiser"), self.reload))
         layout.addLayout(bar)
         split = QSplitter()
         layout.addWidget(split, 1)
         self.tree = QTreeWidget()
-        self.tree.setHeaderLabels(["Rubrique", "Livre", "Impr.", "PDF"])
+        self.tree.setHeaderLabels([ui("Rubrique"), ui("Livre"), ui("Impr."), "PDF"])
         self.tree.header().setStretchLastSection(False)
         self.tree.header().setSectionResizeMode(0, QHeaderView.Stretch)
         for col in range(1, 4):
             self.tree.header().setSectionResizeMode(col, QHeaderView.ResizeToContents)
         self.tree.setWordWrap(True)
-        self.tree.headerItem().setToolTip(2, "Numéro imprimé dans le livre")
-        self.tree.headerItem().setToolTip(3, "Page du fichier PDF")
+        self.tree.headerItem().setToolTip(2, ui("Numéro imprimé dans le livre"))
+        self.tree.headerItem().setToolTip(3, ui("Page du fichier PDF"))
         self.viewer = PageView()
         self.viewer.changed = self.display_text
         self.text = QTextBrowser()
         self.text.setContextMenuPolicy(Qt.CustomContextMenu)
         self.text.customContextMenuRequested.connect(lambda pos: app.menu(self.text, pos))
         self.tabs = QTabWidget()
-        self.tabs.addTab(self.viewer, "Page du PDF")
-        self.tabs.addTab(self.text, "Texte sélectionnable")
+        self.tabs.addTab(self.viewer, ui("Page du PDF"))
+        self.tabs.addTab(self.text, ui("Texte sélectionnable"))
         split.addWidget(self.tree)
         split.addWidget(self.tabs)
         split.setSizes([475, 675])
@@ -245,7 +246,7 @@ class Difficulties(QWidget):
         self.queue = []
 
     def add(self):
-        paths, _ = QFileDialog.getOpenFileNames(self, "Ouvrages de difficultés", "", "PDF (*.pdf *.PDF)")
+        paths, _ = QFileDialog.getOpenFileNames(self, ui("Ouvrages de difficultés"), "", "PDF (*.pdf *.PDF)")
         self.directory.mkdir(parents=True, exist_ok=True)
         for name in paths:
             dest = self.directory / Path(name).name
@@ -253,14 +254,14 @@ class Difficulties(QWidget):
                 shutil.copy2(name, dest)
             elif Path(name).resolve() != dest.resolve():
                 QMessageBox.warning(
-                    self, "Fichier existant", f"{dest.name} existe déjà. Choisissez un autre nom."
+                    self, ui("Fichier existant"), ui('{} existe déjà. Choisissez un autre nom.').format(dest.name)
                 )
         self.reload()
 
     def open_indexed(self, item, page):
         path = difficulty_entries.source(self.directory, item.book)
         if not path.is_file():
-            self.info.setText(f"PDF introuvable · {item.book}")
+            self.info.setText(ui('PDF introuvable · {}').format(item.book))
             return
         if path not in self.books:
             self.reload(indexed_only=True)
@@ -311,7 +312,7 @@ class Difficulties(QWidget):
             indexed = {row[0] for row in db.execute(f'SELECT DISTINCT book FROM {difficulty_entries.page_table(db)}')}
         self.scope.blockSignals(True)
         self.scope.clear()
-        self.scope.addItem("Tous les ouvrages", None)
+        self.scope.addItem(ui("Tous les ouvrages"), None)
         paths = list(self.directory.glob("*.[pP][dD][fF]"))
         if self.directory == BOOKS:
             paths.extend(p for p in BOOKS.parent.glob("*.pdf") if "difficulte" in self.app.fold(p.stem))
@@ -319,7 +320,7 @@ class Difficulties(QWidget):
             try:
                 with pdf.open(path) as doc:
                     if not len(doc) or doc.needs_pass:
-                        raise ValueError("PDF vide ou protégé.")
+                        raise ValueError(ui("PDF vide ou protégé."))
                     self.books[path] = (len(doc), doc.get_toc())
             except (RuntimeError, ValueError, OSError) as exc:
                 QMessageBox.warning(self, "PDF", str(exc))
@@ -378,13 +379,13 @@ class Difficulties(QWidget):
     def progress(self):
         page = bytes(self.worker.readAllStandardOutput()).decode().strip().splitlines()
         if page:
-            self.info.setText(f"Indexation · {self.active.name} · p. {page[-1]}")
+            self.info.setText(ui('Indexation · {} · p. {}').format(self.active.name, page[-1]))
 
     def completed(self, code, status):
         if code or status != QProcess.NormalExit:
             QMessageBox.warning(
                 self,
-                "Indexation",
+                ui("Indexation"),
                 bytes(self.worker.readAllStandardError()).decode(errors="replace")[-500:],
             )
         else:
@@ -487,9 +488,9 @@ class Difficulties(QWidget):
         else:
             self.select(None)
         self.info.setText(
-            f"{count} résultats · {len(paths)} ouvrage(s)"
+            ui('{} résultats · {} ouvrage(s)').format(count, len(paths))
             if self.books
-            else "Ajoutez vos PDF ou placez-les dans sources/difficultes/."
+            else ui("Ajoutez vos PDF ou placez-les dans sources/difficultes/.")
         )
 
     def return_to_entry(self, node, column):
@@ -507,7 +508,7 @@ class Difficulties(QWidget):
 
     def display_text(self, path, page):
         self.source = f"{path.stem} · PDF {page}"
-        self.text.setPlainText(self.pages.get((path, page), ("Indexation en attente…",))[0])
+        self.text.setPlainText(self.pages.get((path, page), (ui("Indexation en attente…"),))[0])
         if self.search.text():
             self.text.find(self.search.text())
 

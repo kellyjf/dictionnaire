@@ -38,6 +38,17 @@ Run offline tests with `PYTHONPATH=src python -m unittest discover -s src/tests`
 ## Desktop dictionary
 
 Run `python src/gui.py` in the activated environment. Browsing is offline.
+
+Choose **Paramètres → Langue de l’interface** or **Settings → Interface
+language**, select **Français** or **English**, save and restart. French
+is the initial default. Use `python src/gui.py --language en` or
+`--language fr` to override it for one launch. The preference is local to
+this computer. French study material and your own content stay unchanged.
+
+English summaries, English in the PDF booklet and English names in the
+grammar hierarchy each default to on in English and off in French. The
+app remembers manual choices separately for each language.
+
 Search by spelling, lemma or recorded inflection. Accents are optional.
 Press Return or click a suggestion. **Mots récents** lists the ten most recent
 distinct words on this machine. The dictionary reopens the last one at startup.
@@ -61,6 +72,32 @@ Use **Essayer la voix** to preview a voice and **Enregistrer** to keep it.
 For part of a definition or example, highlight text in the details pane
 and right-click **Écouter la sélection**. **Écouter** reads the headword.
 Press Escape to stop playback. Use Command-F to focus search.
+
+### Open a specific item at startup
+
+Use one destination per launch. With no arguments the dictionary restores
+your last word. Each command below can also be used in a desktop shortcut
+with absolute paths to the virtual environment’s Python and `src/gui.py`.
+
+```sh
+python src/gui.py --definition faire --sense 2
+python src/gui.py --nuance négliger
+python src/gui.py --nuance 1
+python src/gui.py --difficulty "après que"
+python src/gui.py --collocation accord
+python src/gui.py --grammar "accord du participe passé"
+python src/gui.py --diagram "Elle y pense souvent."
+python src/gui.py --questions "subjonctif"
+python src/gui.py --tab review
+```
+
+`--word` is an alias for `--definition`. The optional `--sense` is the
+displayed sense number. For exact database references use `--sense-id`,
+`--lexeme-id` or `--article-id` (Robert). A numeric `--nuance` selects
+a group ID. Text searches group titles and members. Omit the search
+argument on any reference window to open the window itself. Tab choices
+are `cards`, `learn`, `review`, `stats` and `settings`. See `--help` for
+all options. Startup does not submit paid lookups or questions.
 
 ## Verb patterns, pronunciation and word families
 

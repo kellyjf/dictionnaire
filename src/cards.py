@@ -1,4 +1,5 @@
 """Card creation and grammar browsing. Sources are optional, cards are self-contained."""
+from interface_language import ui
 from html import escape
 import sqlite3
 from PyQt5.QtCore import Qt, QTimer
@@ -55,7 +56,7 @@ class Editor(QDialog):
     def __init__(self, app, data, links=(), cid=None):
         super().__init__(app)
         self.app, self.cid = app, cid
-        self.setWindowTitle('Modifier la carte' if cid else 'Créer une carte')
+        self.setWindowTitle(ui('Modifier la carte') if cid else ui('Créer une carte'))
         self.resize(760, 690)
         layout = QVBoxLayout(self)
         scroll = QScrollArea()
@@ -66,23 +67,24 @@ class Editor(QDialog):
         form = QFormLayout(content)
         self.finished.connect(app.silence)
         self.kind = QComboBox()
-        self.kind.addItems(TYPES)
-        self.kind.setCurrentText(data.get('kind', 'Dialogue'))
+        for kind in TYPES:
+            self.kind.addItem(ui(kind), kind)
+        self.kind.setCurrentIndex(max(0, self.kind.findData(data.get('kind', 'Dialogue'))))
         form.addRow('Format', self.kind)
-        listening_hint = QLabel('Une réponse par ligne. Un mot sera tiré au hasard à chaque révision. '
-                                'Pour utiliser un enregistrement, gardez une seule réponse.')
+        listening_hint = QLabel(ui('Une réponse par ligne. Un mot sera tiré au hasard à chaque révision. '
+                                'Pour utiliser un enregistrement, gardez une seule réponse.'))
         listening_hint.setWordWrap(True)
-        listening_hint.setVisible(self.kind.currentText() == LISTENING)
-        self.kind.currentTextChanged.connect(lambda kind: listening_hint.setVisible(kind == LISTENING))
+        listening_hint.setVisible(self.kind.currentData() == LISTENING)
+        self.kind.currentIndexChanged.connect(lambda: listening_hint.setVisible(self.kind.currentData() == LISTENING))
         form.addRow(listening_hint)
         self.fields = {}
         for key, label, hint, height in [
-            ('context', 'Situation', 'Ex. Au téléphone · reporter un rendez-vous', 0),
-            ('sentence', 'Texte complet', 'Collez une phrase ou un dialogue puis sélectionnez la cible.', 100),
-            ('front', 'Question', 'Situation, réplique ou phrase à trous', 84),
-            ('back', 'Réponse', 'Réponse attendue', 76),
-            ('notes', 'Notes', 'Construction, nuance ou explication personnelle', 66),
-            ('source', 'Source', 'Livre, page, conversation…', 0)]:
+            ('context', 'Situation', ui('Ex. Au téléphone · reporter un rendez-vous'), 0),
+            ('sentence', ui('Texte complet'), ui('Collez une phrase ou un dialogue puis sélectionnez la cible.'), 100),
+            ('front', 'Question', ui('Situation, réplique ou phrase à trous'), 84),
+            ('back', ui('Réponse'), ui('Réponse attendue'), 76),
+            ('notes', 'Notes', ui('Construction, nuance ou explication personnelle'), 66),
+            ('source', 'Source', ui('Livre, page, conversation…'), 0)]:
             field = QPlainTextEdit() if height else QLineEdit()
             if height:
                 field.setFixedHeight(height)
@@ -99,22 +101,22 @@ class Editor(QDialog):
             self.fields[key] = field
             form.addRow(label, field)
             if key == 'sentence':
-                form.addRow('', button('Masquer la sélection → question et réponse', self.mask))
+                form.addRow('', button(ui('Masquer la sélection → question et réponse'), self.mask))
         self.files = app.study.media(cid)
         for slot, label in SLOTS.items():
-            form.addRow(label, Attachment(self, slot))
+            form.addRow(ui(label), Attachment(self, slot))
         self.links = QListWidget()
         self.links.setMaximumHeight(86)
         for link in links:
             self.add_link(tuple(link))
-        form.addRow('Liens', self.links)
+        form.addRow(ui('Liens'), self.links)
         row = QHBoxLayout()
         self.choices = QComboBox()
         self.choices.setEditable(True)
         self.choices.setInsertPolicy(QComboBox.NoInsert)
         self.choices.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.choices.setMinimumContentsLength(12)
-        self.choices.addItem('Chercher une notion ou un sens…', None)
+        self.choices.addItem(ui('Chercher une notion ou un sens…'), None)
         for concept, name in app.concepts.items():
             self.choices.addItem(name, ('concept', str(concept), name))
         for sid, lemma, cat, gloss in app.db.execute('''SELECT s.id,l.lemme,l.categorie,s.definition
@@ -123,12 +125,12 @@ class Editor(QDialog):
             self.choices.addItem(label, ('sens', str(sid), label))
         self.choices.completer().setFilterMode(Qt.MatchContains)
         row.addWidget(self.choices, 1)
-        row.addWidget(button('Ajouter', self.link_choice))
-        row.addWidget(button('Retirer', lambda: self.links.takeItem(self.links.currentRow())))
+        row.addWidget(button(ui('Ajouter'), self.link_choice))
+        row.addWidget(button(ui('Retirer'), lambda: self.links.takeItem(self.links.currentRow())))
         form.addRow('', row)
         controls = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
-        controls.button(QDialogButtonBox.Save).setText('Enregistrer')
-        controls.button(QDialogButtonBox.Cancel).setText('Annuler')
+        controls.button(QDialogButtonBox.Save).setText(ui('Enregistrer'))
+        controls.button(QDialogButtonBox.Cancel).setText(ui('Annuler'))
         controls.accepted.connect(self.commit)
         controls.rejected.connect(self.reject)
         layout.addWidget(controls)
@@ -137,12 +139,12 @@ class Editor(QDialog):
         text = self.fields['sentence']
         cur = text.textCursor()
         if not cur.selectedText().strip():
-            QMessageBox.information(self, 'Texte à trous', 'Sélectionnez la réponse dans le texte complet.')
+            QMessageBox.information(self, ui('Texte à trous'), ui('Sélectionnez la réponse dans le texte complet.'))
             return
         question, answer = cut(text.toPlainText(), cur.selectionStart(), cur.selectionEnd())
         self.fields['front'].setPlainText(question)
         self.fields['back'].setPlainText(answer)
-        self.kind.setCurrentText(TYPES[0])
+        self.kind.setCurrentIndex(0)
 
     def link_choice(self):
         link = self.choices.currentData()
@@ -156,16 +158,16 @@ class Editor(QDialog):
     def commit(self):
         data = {k: w.toPlainText() if isinstance(w, QPlainTextEdit) else w.text()
                 for k, w in self.fields.items()}
-        data['kind'] = self.kind.currentText()
+        data['kind'] = self.kind.currentData()
         if data['kind'] == LISTENING and ('front' in self.files or 'back' in self.files):
             if len(data['back'].strip().splitlines()) != 1:
-                QMessageBox.warning(self, 'Écoute', 'Avec un enregistrement, indiquez un seul mot en réponse.')
+                QMessageBox.warning(self, ui('Écoute'), ui('Avec un enregistrement, indiquez un seul mot en réponse.'))
                 return
         links = [self.links.item(i).data(Qt.UserRole) for i in range(self.links.count())]
         try:
             self.cid = self.app.study.save(data, links, self.cid, self.files)
         except (ValueError, sqlite3.Error) as error:
-            QMessageBox.warning(self, 'Carte', str(error))
+            QMessageBox.warning(self, ui('Carte'), str(error))
             return
         self.accept()
 
@@ -176,18 +178,18 @@ class Grammar(QWidget):
         self.app, self.db = app, app.grammar
         layout = QVBoxLayout(self)
         if not self.db:
-            layout.addWidget(QLabel('Placez grammar.db dans sources/ puis relancez le dictionnaire.'))
+            layout.addWidget(QLabel(ui('Placez grammar.db dans sources/ puis relancez le dictionnaire.')))
             return
         bar = QHBoxLayout()
         layout.addLayout(bar)
         self.concept = QComboBox()
         self.concept.setMaximumWidth(310)
-        self.concept.addItem('Toutes les notions', None)
+        self.concept.addItem(ui('Toutes les notions'), None)
         for cid, name in app.concepts.items():
             self.concept.addItem(name, cid)
         self.mode = QComboBox()
-        self.mode.addItems(['Exemples', 'Règles · brouillons', 'Notions'])
-        self.search = QLineEdit(placeholderText='Rechercher dans la grammaire…')
+        self.mode.addItems([ui('Exemples'), ui('Règles · brouillons'), ui('Notions')])
+        self.search = QLineEdit(placeholderText=ui('Rechercher dans la grammaire…'))
         self.search.setClearButtonEnabled(True)
         bar.addWidget(self.mode)
         bar.addWidget(self.concept)
@@ -205,8 +207,8 @@ class Grammar(QWidget):
         row = QHBoxLayout()
         self.info = QLabel()
         row.addWidget(self.info, 1)
-        self.create = button('Créer une carte', self.suggest)
-        self.flag = button('☆ Marquer comme carte', lambda: self.suggest(flag=True))
+        self.create = button(ui('Créer une carte'), self.suggest)
+        self.flag = button(ui('☆ Marquer comme carte'), lambda: self.suggest(flag=True))
         row.addWidget(self.flag)
         row.addWidget(self.create)
         layout.addLayout(row)
@@ -242,11 +244,11 @@ class Grammar(QWidget):
             item(self.results, value[:90], rid)
         self.flag.setVisible(bool(rows) and self.mode.currentIndex()==0)
         self.create.setEnabled(bool(rows))
-        self.info.setText(f'{len(rows)} résultats · Sélectionnez un passage pour le masquer.')
+        self.info.setText(ui('{} résultats · Sélectionnez un passage pour le masquer.').format(len(rows)))
         if rows:
             self.results.setCurrentRow(0)
         else:
-            self.text.setPlainText('Aucun résultat pour ces critères.')
+            self.text.setPlainText(ui('Aucun résultat pour ces critères.'))
 
     def display(self, current):
         if not current:
@@ -291,7 +293,7 @@ class Grammar(QWidget):
 
     def marked(self, saved):
         self.flag.setEnabled(not saved)
-        self.flag.setText('★ Dans mes cartes' if saved else '☆ Marquer comme carte')
+        self.flag.setText(ui('★ Dans mes cartes') if saved else ui('☆ Marquer comme carte'))
 
     def suggest(self, checked=False, flag=False):
         if self.text.textCursor().hasSelection():
@@ -315,19 +317,19 @@ class Suggestions(QDialog):
         super().__init__(app)
         self.app = app
         self.resize(860, 570)
-        self.setWindowTitle('Expressions et constructions')
+        self.setWindowTitle(ui('Expressions et constructions'))
         layout = QVBoxLayout(self)
         bar = QHBoxLayout()
         self.category = QComboBox()
-        self.category.addItems(['Expressions', 'Constructions', 'Vocabulaire en contexte'])
-        self.search = QLineEdit(placeholderText='Lemme, expression ou exemple…')
+        self.category.addItems(['Expressions', 'Constructions', ui('Vocabulaire en contexte')])
+        self.search = QLineEdit(placeholderText=ui('Lemme, expression ou exemple…'))
         self.search.setClearButtonEnabled(True)
         bar.addWidget(self.category)
         bar.addWidget(self.search, 1)
         layout.addLayout(bar)
         self.results = QListWidget()
         layout.addWidget(self.results, 1)
-        self.pick = button('Préparer une carte', self.prepare)
+        self.pick = button(ui('Préparer une carte'), self.prepare)
         layout.addWidget(self.pick)
         self.timer = QTimer(self, interval=150, singleShot=True)
         self.timer.timeout.connect(self.refresh)

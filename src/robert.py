@@ -1,4 +1,5 @@
 """Browse OCR readings independently of generated dictionary senses."""
+from interface_language import ui
 from html import escape
 import hashlib
 from collections import defaultdict
@@ -27,14 +28,14 @@ class Combinations(QWidget):
         super().__init__(parent, Qt.Window)
         self.app = parent
         self.db, self.fold = parent.db, fold
-        self.setWindowTitle('Le Robert · Dictionnaire des combinaisons de mots')
+        self.setWindowTitle(ui('Le Robert · Dictionnaire des combinaisons de mots'))
         self.resize(1340, 800)
         layout = QVBoxLayout(self)
         bar = QHBoxLayout()
-        self.search = QLineEdit(placeholderText='Rechercher un nom ou un mot associé…')
+        self.search = QLineEdit(placeholderText=ui('Rechercher un nom ou un mot associé…'))
         self.search.setClearButtonEnabled(True)
         bar.addWidget(self.search)
-        self.open_button = QPushButton('Voir dans le dictionnaire')
+        self.open_button = QPushButton(ui('Voir dans le dictionnaire'))
         self.open_button.clicked.connect(self.open_word)
         bar.addWidget(self.open_button)
         layout.addLayout(bar)
@@ -42,8 +43,8 @@ class Combinations(QWidget):
         layout.addWidget(self.info)
         split = QSplitter()
         self.items = QTableWidget(0, 2)
-        self.items.setHorizontalHeaderLabels(['Mot', 'Fréq.'])
-        self.items.horizontalHeaderItem(1).setToolTip('Fréquence par million · livres et films')
+        self.items.setHorizontalHeaderLabels([ui('Mot'), ui('Fréq.')])
+        self.items.horizontalHeaderItem(1).setToolTip(ui('Fréquence par million · livres et films'))
         self.items.setColumnWidth(1, 73)
         self.items.setStyleSheet('QTableWidget::item {padding:2px 4px}')
         rows = self.items.verticalHeader()
@@ -62,14 +63,14 @@ class Combinations(QWidget):
         pane = QSplitter(Qt.Vertical)
         self.variants = QComboBox()
         self.variants.setMaximumWidth(380)
-        self.variants.setToolTip('Articles pour ce mot')
+        self.variants.setToolTip(ui('Articles pour ce mot'))
         self.variants.currentIndexChanged.connect(self.show_article)
         bar.insertWidget(1, self.variants)
         self.variants.hide()
         self.table = QTableWidget(0, 5)
-        self.table.setHorizontalHeaderLabels(['Associé', 'Fréq.', 'Forme', 'Exemple', 'PDF'])
+        self.table.setHorizontalHeaderLabels([ui('Associé'), ui('Fréq.'), ui('Forme'), ui('Exemple'), 'PDF'])
         self.table.horizontalHeaderItem(1).setToolTip(
-            'Fréquence du mot associé seul, moyenne des livres et des films par million de mots.')
+            ui('Fréquence du mot associé seul, moyenne des livres et des films par million de mots.'))
         self.table.verticalHeader().hide()
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
@@ -108,7 +109,7 @@ class Combinations(QWidget):
         split.addWidget(pane)
         self.pdf = PageView()
         split.addWidget(self.pdf)
-        close = QPushButton('Fermer le PDF')
+        close = QPushButton(ui('Fermer le PDF'))
         close.clicked.connect(self.pdf.hide)
         self.pdf.layout().addWidget(close)
         split.setSizes([244, 616, 480])
@@ -116,7 +117,7 @@ class Combinations(QWidget):
         split.setStretchFactor(2, 1)
         self.pdf.hide()
         layout.addWidget(split, 1)
-        layout.addWidget(QLabel('OCR non vérifié · Par million : fréquence du mot associé seul (livres et films) · — : fréquence inconnue'))
+        layout.addWidget(QLabel(ui('OCR non vérifié · Par million : fréquence du mot associé seul (livres et films) · — : fréquence inconnue')))
         self.articles = [(i, name, fold(name), page, freq) for i, name, page, freq in self.db.execute(
             'SELECT a.id,a.lemme,a.page_pdf,f.frequency FROM articles_robert a '
             'LEFT JOIN frequencies f ON f.word=a.lemme ORDER BY a.id')]
@@ -161,7 +162,7 @@ class Combinations(QWidget):
             if i == selected or (selected is None and order < candidates[focus][0]):
                 focus = r
             item = QTableWidgetItem(name)
-            item.setToolTip(f'Dictionnaire · PDF {page}')
+            item.setToolTip(ui('Dictionnaire · PDF {}').format(page))
             item.setForeground(QColor('#14675f'))
             font = item.font()
             font.setUnderline(True)
@@ -171,14 +172,14 @@ class Combinations(QWidget):
             freq = QTableWidgetItem('—' if missing else f'{-neg:.0f}')
             freq.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             self.items.setItem(r, 1, freq)
-        self.info.setText(f'{len(candidates)} mots · Mot pour ouvrir le dictionnaire · Fréquence pour lire l’article · Page pour voir le PDF')
+        self.info.setText(ui('{} mots · Mot pour ouvrir le dictionnaire · Fréquence pour lire l’article · Page pour voir le PDF').format(len(candidates)))
         self.open_button.setEnabled(bool(candidates))
         if candidates:
             self.items.setCurrentCell(focus, 1)
         elif not self.articles:
-            self.text.setPlainText('Pour importer le dictionnaire, exécutez python src/ocr.py.')
+            self.text.setPlainText(ui('Pour importer le dictionnaire, exécutez python src/ocr.py.'))
         else:
-            self.text.setPlainText('Aucun résultat. Essayez une autre forme du mot.')
+            self.text.setPlainText(ui('Aucun résultat. Essayez une autre forme du mot.'))
 
     def display(self, row, col, previous, old_col):
         if row < 0 or row == previous:
@@ -289,8 +290,8 @@ class Combinations(QWidget):
             digest = self.db.execute('SELECT sha256_pdf FROM pages_robert WHERE page_pdf=?',
                                      (number,)).fetchone()[0]
             if self.pdf.path != PDF and hashlib.sha256(PDF.read_bytes()).hexdigest() != digest:
-                raise ValueError('Le PDF ne correspond pas à la source importée.')
+                raise ValueError(ui('Le PDF ne correspond pas à la source importée.'))
             self.pdf.show()
             self.pdf.open(PDF, number)
         except (OSError, ValueError, RuntimeError) as exc:
-            QMessageBox.warning(self, 'Source PDF', str(exc))
+            QMessageBox.warning(self, ui('Source PDF'), str(exc))

@@ -1,5 +1,6 @@
 """Permanent local history of questions asked from the grammar window."""
 
+from interface_language import ui
 import hashlib
 from html import escape
 import re
@@ -79,15 +80,15 @@ class Questions(QWidget):
         super().__init__(app, Qt.Window)
         self.app = app
         self.resize(1050, 690)
-        self.setWindowTitle("Questions et réponses")
+        self.setWindowTitle(ui("Questions et réponses"))
         layout = QVBoxLayout(self)
-        self.search = QLineEdit(placeholderText="Rechercher une phrase, une question ou une réponse…")
+        self.search = QLineEdit(placeholderText=ui("Rechercher une phrase, une question ou une réponse…"))
         self.search.textChanged.connect(lambda: self.refresh())
         layout.addWidget(self.search)
         split = QSplitter(Qt.Vertical)
         layout.addWidget(split)
         self.table = QTableWidget(0, 5)
-        self.table.setHorizontalHeaderLabels(["Date", "Phrase", "Question", "Réponse", "Modèle"])
+        self.table.setHorizontalHeaderLabels(["Date", ui("Phrase"), "Question", ui("Réponse"), ui("Modèle")])
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
@@ -100,10 +101,10 @@ class Questions(QWidget):
         self.text.setOpenLinks(False)
         self.text.anchorClicked.connect(lambda url: open_term(app, url))
         split.addWidget(self.text)
-        self.resume = button("Reprendre dans le diagrammeur", self.reopen)
+        self.resume = button(ui("Reprendre dans le diagrammeur"), self.reopen)
         layout.addWidget(self.resume)
         self.table.cellDoubleClicked.connect(lambda: self.reopen())
-        self.create = button("Créer une carte · sélection pour un texte à trous", self.card)
+        self.create = button(ui("Créer une carte · sélection pour un texte à trous"), self.card)
         layout.addWidget(self.create)
 
     def refresh(self, ref=None):

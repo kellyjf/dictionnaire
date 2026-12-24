@@ -1,6 +1,6 @@
 # Dictionnaire project context
 
-Last updated 2026-12-23. Read this first when resuming work. See [AGENTS.md](AGENTS.md)
+Last updated 2026-12-24. Read this first when resuming work. See [AGENTS.md](AGENTS.md)
 for the standing instruction to update this file with every GitHub push.
 
 ## Purpose
@@ -11,7 +11,43 @@ wanted a smaller alternative to FLDB, built around the structured response of
 support the same activity. A learner encounters an expression in context,
 checks its meaning and construction, then makes a card about the part worth
 remembering. For example, hiding *y* in *J’y pense* practices the complement
-of *penser à*. Keep the French interface and direct links between these tools.
+of *penser à*. Keep direct links between these tools.
+
+## Standing preferences and design decisions
+
+Record new user preferences here as they come up. Revise the relevant
+entry when a preference changes. Keep the current decision easy to find
+and leave implementation history below. Update this handoff with each commit
+and include it in every push.
+
+- Use PyQt5 on macOS and Ubuntu. Prefer one SQLite library and relative
+  paths for large external media. Keep local settings, recent searches
+  and credentials out of Git. Preserve the last dictionary word and nuance
+  selection. Allow direct launches to a specific entry or window.
+- Offer French and English interfaces. French is the initial default.
+  Keep study content, stored keys and user tags independent of translated
+  labels. English checkboxes default on in English and off in French.
+  Remember explicit overrides by language. Interface changes take effect
+  on restart. See `src/interface_language.py` and the README.
+- Use tables for comparisons and linked entries. Display IPA, valence,
+  register and CECR where available. Use blue italics for English.
+  Right-click speech targets one cell or just the selected text.
+- Keep Nuances ordered as definitions and examples, illustration, then
+  **À retenir**. Bullet member explanations, italicize examples and put
+  English last. Show each word’s recorded CECR levels across senses,
+  including variation. Keep unknown levels distinct from untagged groups.
+- Keep the Nuances index resizable and remember local column widths.
+  Show the other group members in place of the count. Use smaller type
+  for member lists and CECR levels, with full details available on hover.
+- Prefer editable tags over priority stars. Support multiple tags per group,
+  an untagged filter, bulk CECR tagging with a preview, and separate Livret
+  checkmarks for quick selection. Let the image queue prioritize checkmarks.
+- Keep booklet pages visually consistent with the browser. Offer a linked
+  reader PDF and 2-up and 4-up cut-and-stack layouts. Filter by tags and
+  illustration availability. Offer to open the PDF or reveal it in Finder.
+- For new filename sequences use four digits. Keep existing image IDs and
+  filenames stable. Sync changed media independently of database updates.
+
 
 ## Operating constraints
 
@@ -121,6 +157,24 @@ keyring with an environment fallback. Secrets stay out of library copies.
 A temporary macOS Keychain entry was tested and removed. Denver drive
 detection was checked without writing to USB. See [backup](docs/library.md).
 
+## December 24 follow-up
+
+- French and English UI labels are in `src/interface_language.py`. The
+  interface setting lives in local QSettings. Use `--language en` or
+  `--language fr` to test without changing it. Existing shared English
+  display settings have been superseded by per-language defaults and
+  overrides for Nuances, the booklet and grammar names.
+- All 502 groups now have verified PNGs. Five initially blocked groups
+  succeeded using explicit teaching scenes with `--retry-prompts`. Use
+  concrete examples or figurative meanings for sensitive vocabulary.
+  The local ledger retains the earlier reservations. The campaign ended
+  within budget. No automatic retries or new budget are implied.
+- The Mac offline suite passed 107 tests, including language persistence,
+  overrides, English checkboxes and preserving stored card types. Verify
+  on Ubuntu after deployment. See the README for startup destinations,
+  docs/reference.md for tags and booklets, and docs/ubuntu.md for the
+  incremental sync and `--skip-db` mode.
+
 ## Restart and verification
 
 Use [README](README.md) and [reference setup](docs/reference.md). Install
@@ -137,8 +191,10 @@ QT_QPA_PLATFORM=offscreen GRAMMAIRE_CONFIG_DIR=$(mktemp -d) PYTHONPATH=src \
   .venv/bin/python -m unittest discover -s src/tests
 ```
 
-On 2026-12-23 all 75 offline tests passed locally. Read-only SQLite
-integrity and foreign key checks passed for Nuances. All 1,340 examples
-were distinct across 502 groups. Denver’s earlier 43-test run predates
-these changes. Both machines previously rendered all four grammar books
-offscreen. Restart the GUI after updating and rerun the suite on Denver.
+On 2026-12-24 all 107 offline tests passed locally. This release adds
+bilingual study tools, a resizable Nuances index with related words and CECR
+levels, tags for selecting groups, and reader and cut-and-stack booklets.
+All 502 illustrations are external to Git. Use src/sync_denver.py to
+transfer them with the library. Denver's preflight found 13 missing images
+and a changed database. ReportLab 4.5.1 was installed in Denver's venv.
+After syncing, verify the remote tests and restart the GUI.

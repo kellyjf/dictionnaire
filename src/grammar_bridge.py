@@ -1,5 +1,6 @@
 """Dictionary integration for the grammar browser and local sentence parser."""
 
+from interface_language import ui
 import json
 from pathlib import Path
 import subprocess
@@ -70,7 +71,7 @@ def ask(sentence, question, analysis, history):
             max_output_tokens=3000,
         )
     if not result.output_text:
-        raise ValueError("Réponse vide")
+        raise ValueError(ui("Réponse vide"))
     return dict(answer=result.output_text, model=result.model, status=result.status)
 
 
@@ -87,12 +88,12 @@ class Request(QThread):
                 self.phrase = analyze(self.text, self.database)
             except Exception:
                 self.phrase = None
-                self.error = "Analyse indisponible. Vérifiez spaCy et fr_core_news_lg."
+                self.error = ui("Analyse indisponible. Vérifiez spaCy et fr_core_news_lg.")
         if self.question:
             try:
                 self.result = ask(self.text, self.question, self.phrase, self.history)
             except Exception as exc:
-                self.error = f"OpenAI · {type(exc).__name__} · Vérifiez la clé dans Paramètres et la connexion."
+                self.error = ui('OpenAI · {} · Vérifiez la clé dans Paramètres et la connexion.').format(type(exc).__name__)
 
 
 def browser(app):
@@ -129,16 +130,16 @@ def browser(app):
                 self.page_scroll, lambda: self.zoom, self.set_zoom, lambda: self.cur_page
             )
             self.fit_box.setCurrentIndex(0)
-            self.p_ask.setText("Demander à OpenAI")
+            self.p_ask.setText(ui("Demander à OpenAI"))
             self.p_ask.setToolTip(
-                "Envoyer la phrase, son analyse et les six derniers échanges sur cette phrase"
+                ui("Envoyer la phrase, son analyse et les six derniers échanges sur cette phrase")
             )
-            self.p_recent.setToolTip("Phrases récentes")
-            self.p_status.setText(f"Analyse locale · Questions payantes via OpenAI ({DEFAULT_MODEL})")
+            self.p_recent.setToolTip(ui("Phrases récentes"))
+            self.p_status.setText(ui('Analyse locale · Questions payantes via OpenAI ({})').format(DEFAULT_MODEL))
             self.p_rtabs.setTabText(self.p_rtabs.indexOf(self.p_answer), "OpenAI")
-            self.p_answer.setPlainText("Posez une question sur cette phrase.")
+            self.p_answer.setPlainText(ui("Posez une question sur cette phrase."))
             toolbar = self.findChild(QToolBar, "tools")
-            toolbar.addAction("Exemples et règles", lambda: app.present(app.grammar_page))
+            toolbar.addAction(ui("Exemples et règles"), lambda: app.present(app.grammar_page))
             toolbar.addAction("Questions", app.show_questions)
             self.d_phrase.setParent(None, Qt.Window)
             theme = (
@@ -160,14 +161,14 @@ def browser(app):
             self.p_q.setStyleSheet("")
             self.p_ask.setStyleSheet("")
             self.page_scroll.setStyleSheet("QScrollArea { background:#e0e7e7; }")
-            self.d_phrase.setWindowTitle("Diagrammeur · Questions et réponses")
+            self.d_phrase.setWindowTitle(ui("Diagrammeur · Questions et réponses"))
             self.d_phrase.placed = True
             self.d_phrase.resize(1180, 800)
             self.diagram_tabs = QTabWidget()
             body = self.d_phrase.layout().takeAt(0).widget()
-            self.diagram_tabs.addTab(body, "Phrase et questions")
+            self.diagram_tabs.addTab(body, ui("Phrase et questions"))
             self.archive = Questions(app)
-            self.diagram_tabs.addTab(self.archive, "Toutes mes questions")
+            self.diagram_tabs.addTab(self.archive, ui("Toutes mes questions"))
             self.diagram_tabs.currentChanged.connect(lambda i: self.archive.refresh() if i else None)
             self.d_phrase.layout().addWidget(self.diagram_tabs)
             self.p_answer.anchorClicked.disconnect()
@@ -237,7 +238,7 @@ def browser(app):
             self.p_text.setReadOnly(True)
             self.p_q.setReadOnly(True)
             self.p_rtabs.setCurrentWidget(self.p_answer)
-            self.p_answer.setPlainText("Question en cours…" if question else "Analyse en cours…")
+            self.p_answer.setPlainText(ui("Question en cours…") if question else ui("Analyse en cours…"))
             job.finished.connect(self.complete)
             job.start()
 
@@ -276,6 +277,6 @@ def browser(app):
             ]
             if job.error:
                 messages.insert(0, job.error)
-            self.p_answer.setHtml("<hr>".join(messages) or "Posez une question sur cette phrase.")
+            self.p_answer.setHtml("<hr>".join(messages) or ui("Posez une question sur cette phrase."))
 
     return Books()

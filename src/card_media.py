@@ -1,5 +1,6 @@
 """Optional local image and audio attachments for study cards."""
 
+from interface_language import ui
 from pathlib import Path
 from urllib.parse import urlencode
 import shutil
@@ -36,18 +37,18 @@ class Attachment(QWidget):
         row.addWidget(self.name, 1)
         self.play = QPushButton("▶")
         self.play.clicked.connect(self.preview)
-        choose = QPushButton("Choisir…")
+        choose = QPushButton(ui("Choisir…"))
         menu = QMenu(choose)
         choose.setMenu(menu)
-        menu.addAction("Fichier…", self.choose)
+        menu.addAction(ui("Fichier…"), self.choose)
         if slot == "picture":
             menu.addAction("Google Images…", self.google)
-            menu.addAction("Coller l’image", self.paste)
-            menu.addAction("Indice visuel avec OpenAI…", self.generate)
+            menu.addAction(ui("Coller l’image"), self.paste)
+            menu.addAction(ui("Indice visuel avec OpenAI…"), self.generate)
         else:
-            menu.addAction("Voix du système", lambda: self.update_file(None))
-            menu.addAction("Voix OpenAI…", self.generate)
-        self.clear = QPushButton("Retirer")
+            menu.addAction(ui("Voix du système"), lambda: self.update_file(None))
+            menu.addAction(ui("Voix OpenAI…"), self.generate)
+        self.clear = QPushButton(ui("Retirer"))
         self.clear.clicked.connect(lambda: self.update_file(None))
         for b in (self.play, choose, self.clear):
             b.setAutoDefault(False)
@@ -60,7 +61,7 @@ class Attachment(QWidget):
     def preview(self):
         if self.slot == "picture":
             view = QMessageBox(self)
-            view.setWindowTitle("Indice visuel")
+            view.setWindowTitle(ui("Indice visuel"))
             image = QImage.fromData(self.editor.files["picture"][1])
             view.setIconPixmap(
                 QPixmap.fromImage(image.scaled(560, 420, Qt.KeepAspectRatio, Qt.SmoothTransformation))
@@ -75,7 +76,7 @@ class Attachment(QWidget):
                 self.editor.app.speak(text)
 
     def spoken_text(self):
-        if self.editor.kind.currentText() == LISTENING:
+        if self.editor.kind.currentData() == LISTENING:
             return self.text("back").split("\n")[0]
         if self.slot == "front":
             return self.text("front").replace("____", " … ")
@@ -85,20 +86,20 @@ class Attachment(QWidget):
         query, ok = QInputDialog.getText(
             self,
             "Google Images",
-            "Copiez ensuite l’image dans le navigateur puis choisissez « Coller l’image ».",
+            ui("Copiez ensuite l’image dans le navigateur puis choisissez « Coller l’image »."),
             text=self.text("back") or self.text("front"),
         )
         if ok and query.strip():
             url = "https://www.google.com/search?" + urlencode({"tbm": "isch", "q": query.strip()})
             if not QDesktopServices.openUrl(QUrl(url)):
-                QMessageBox.warning(self, "Google Images", "Impossible d’ouvrir le navigateur.")
+                QMessageBox.warning(self, "Google Images", ui("Impossible d’ouvrir le navigateur."))
 
     def paste(self):
         image = QApplication.clipboard().image()
         buf = QBuffer()
         buf.open(QIODevice.WriteOnly)
         if image.isNull() or not image.save(buf, "PNG"):
-            QMessageBox.information(self, "Image", "Utilisez « Copier l’image » dans votre navigateur.")
+            QMessageBox.information(self, "Image", ui("Utilisez « Copier l’image » dans votre navigateur."))
             return
         self.update_file(("Presse-papiers.png", bytes(buf.data())))
 
@@ -124,7 +125,7 @@ class Attachment(QWidget):
             if self.slot == "picture"
             else ("Audio (" + " ".join("*." + ext for ext in AUDIO) + ")")
         )
-        name, _ = QFileDialog.getOpenFileName(self, SLOTS[self.slot], "", pattern)
+        name, _ = QFileDialog.getOpenFileName(self, ui(SLOTS[self.slot]), "", pattern)
         if name:
             path = Path(name)
             try:
@@ -133,16 +134,16 @@ class Attachment(QWidget):
                     raise ValueError("Fichier vide ou image illisible.")
                 self.update_file((path.name, content))
             except (OSError, ValueError) as exc:
-                QMessageBox.warning(self, "Média", str(exc))
+                QMessageBox.warning(self, ui("Média"), str(exc))
 
     def update_file(self, file):
         if self.slot == "picture":
-            self.play.setText("Aperçu")
+            self.play.setText(ui("Aperçu"))
             self.play.setVisible(bool(file))
         self.clear.setEnabled(bool(file))
         if not file:
             self.editor.files.pop(self.slot, None)
-            self.name.setText("Aucune image" if self.slot == "picture" else "Voix du système")
+            self.name.setText(ui("Aucune image") if self.slot == "picture" else ui("Voix du système"))
             self.name.setToolTip("")
             return
         self.editor.files[self.slot] = file
