@@ -192,9 +192,10 @@ purple and retain their own source label.
 ## Visual dictionary and pronunciation practice
 
 Use **Visual** beside a matching word or open the visual dictionary from
-Tools. The [illustrated guides](docs/reference.md#everyday-visual-guides)
-include IPA and linked French and English indexes. The full reader PDF
-is a separate local file.
+Tools. In the [visual editor](docs/reference.md#everyday-visual-guides),
+select topics, edit vocabulary, choose pictures and preview labeled scenes.
+Export a linked bilingual reader or a 2-up or 4-up cut-and-stack booklet.
+The original reader remains available from the book icon.
 
 Start [Voyelles](docs/vowel_lab.md) with `.venv/bin/python src/vowel_lab.py`
 to use the dictionary voice preference. For an independent profile, install

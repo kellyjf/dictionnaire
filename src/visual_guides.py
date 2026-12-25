@@ -127,6 +127,15 @@ def illustration(sheet, item, cx, cy, width, height):
     if sheet == 39:
         v.six_cell('0039', item, cx, cy, width, height, [0,79,162,240], [0,81,160])
         return
+    a,u,b,w = cell_box(sheet, item)
+    scale = min(width/(b-a), height/(w-u))
+    x, y = cx-(a+b)*scale/2, cy-(u+w)*scale/2
+    v.picture(f'{sheet:04}', x, y, 240*scale, 360*scale,
+              (x+a*scale, y+u*scale, x+b*scale, y+w*scale))
+
+
+def cell_box(sheet, item):
+    """Bounds in the original 240 × 360 artwork coordinates."""
     row, col = divmod(item, 3)
     xs, *ys = CUTS[sheet]
     if sheet == 45 and row == 5:
@@ -155,10 +164,7 @@ def illustration(sheet, item, cx, cy, width, height):
         xs = [80, 156]
     a, b = [0, *xs, 240][col:col+2]
     u, w = [0, *ys[col % len(ys)], 360][row:row+2]
-    scale = min(width/(b-a), height/(w-u))
-    x, y = cx-(a+b)*scale/2, cy-(u+w)*scale/2
-    v.picture(f'{sheet:04}', x, y, 240*scale, 360*scale,
-              (x+a*scale, y+u*scale, x+b*scale, y+w*scale))
+    return a,u,b,w
 
 
 def header(n, total, title, section, level=0, *, outline=True, contents=0, bookmark=None):

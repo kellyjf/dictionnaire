@@ -22,7 +22,7 @@ from PyQt5.QtWidgets import (
 )
 
 from questions import Questions, import_history
-from reference import Difficulties, PageView
+from reference import Difficulties
 import visual_catalog
 import difficulty_entries
 from nuance_view import Nuances
@@ -851,18 +851,10 @@ class Dictionary(QMainWindow):
             self.open_visual(page,word)
 
     def open_visual(self, page, word=''):
+        from visual_browser import VisualBrowser
         if self.visual_view is None:
-            self.visual_view = PageView(compact=True)
-            self.visual_view.setParent(self, Qt.Window)
-            self.visual_view.setStyleSheet(THEME)
-            self.visual_view.layout().setContentsMargins(10, 10, 10, 10)
-            self.visual_view.setWindowTitle(ui('Dictionnaire visuel'))
-            self.visual_view.resize(1120,850)
-        try:
-            self.visual_view.open(visual_catalog.PDF, page, word)
-        except (OSError, ValueError, RuntimeError) as error:
-            QMessageBox.warning(self,ui('Dictionnaire visuel'),str(error))
-            return
+            self.visual_view = VisualBrowser(self)
+        self.visual_view.locate(page,word)
         self.present(self.visual_view)
 
     def follow(self, term):
@@ -1150,7 +1142,7 @@ class Dictionary(QMainWindow):
         dialog.deleteLater()
 
     def closeEvent(self, event):
-        if self.difficulties.worker.state() or (self.books and self.books.p_worker):
+        if (self.visual_view and self.visual_view.job) or self.difficulties.worker.state() or (self.books and self.books.p_worker):
             event.ignore()
             self.statusBar().showMessage(ui('Analyse ou indexation en cours…'))
             return
@@ -1162,7 +1154,7 @@ class Dictionary(QMainWindow):
         if self.books:
             self.books.d_phrase.close()
             self.books.d_search.close()
-        for window in (self.books,self.grammar_page,self.robert,self.difficulties,self.nuances,self.questions):
+        for window in (self.visual_view,self.books,self.grammar_page,self.robert,self.difficulties,self.nuances,self.questions):
             if window:
                 window.close()
         self.review.timer.stop()

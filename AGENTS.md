@@ -46,6 +46,9 @@ examples separately. Respect the pause recorded in PROJECT_CONTEXT.md.
 Keep the visual reader and its catalog in sync. Use a full-page illustrated
 cover, linked bilingual chapter dividers, IPA, and one bookmark for each
 language index. Preserve both full and compact readers.
+Group body vocabulary around the diagrams. Repeat a visual entry when it
+adds vocabulary or a distinct context, as in the shops section. Set text-only
+words in compact lists.
 
 Consult docs/VOYELLES_HANDOFF.md for the trainer. Keep the sidebar and
 recording controls in place during the user's trial. Show calibration timing

@@ -1,0 +1,31 @@
+# category | scene | left and right labels in original 1024 × 1536 sheet coordinates
+1|Le corps · homme|tête:165,25;épaule:126,103;bras:110,146;main:87,250;genou:139,324;pied:118,450|nuque:356,73;haut du dos:351,119;coude:415,174;bas du dos:351,197;mollet:386,366;tendon d’Achille:393,439
+1|Le corps · femme|visage:678,66;clavicule:663,104;avant-bras:625,198;hanche:638,220;cuisse:648,291;tibia:647,378|chignon:852,36;omoplate:881,128;dos:861,147;taille:881,184;jambe:882,356
+1|La main|index:181,565;pouce:88,753;dos de la main:207,828;poignet:240,953|majeur:270,558;annulaire:341,574;auriculaire:413,653;jointure:270,733
+2|Saluer|faire un signe de la main:657,587;lever la main:662,626;s'asseoir:704,817|paume:671,612;coude:814,727;être assis:795,779
+3|Au lavabo|brosse à dents:66,1119;dentifrice:134,1162;éponge de bain:124,1457|flacon-pompe:414,1120;savon liquide:425,1242;brosse à cheveux:368,1461
+4|La trousse|trousse de secours:687,1099;ciseaux à pansements:649,1173;thermomètre:692,1350;sparadrap:640,1439|gants d'examen:859,1176;bande de gaze:749,1284;compresse:739,1412;pansement adhésif:890,1447
+5|La tenue de ville|blazer:214,117;chemise:240,167;chino:221,301|cravate:256,129;ceinture:277,205;chaussures de ville:273,480
+6|La tenue de ville|chemisier:749,122;sac à main:695,334;jupe plissée:758,371|lunettes de soleil:783,43;ceinture:778,178;escarpins:829,481
+7|La coiffeuse|miroir de maquillage:246,695;palette de fards à paupières:136,919;pinceau à poudre:181,976|parfum:383,846;rouge à lèvres:273,819;poudre compacte:404,954
+8|La rue commerçante|boulangerie:586,819|pharmacie:760,720;fleuriste:881,842
+9|Autour du lit|lampe de chevet:46,1283;oreiller:126,1311;table de chevet:61,1418|armoire:459,1235;couette:305,1376;lit double:331,1444;descente de lit:342,1493
+10|Les appareils|réfrigérateur:595,1220;congélateur:599,1420;four:757,1412|four à micro-ondes:870,1189;bouilloire:847,1298;plan de travail:833,1334
+11|Le poste de travail|webcam:216,66;écran:161,167;clavier:173,343;smartphone:123,414|unité centrale:426,207;souris:426,358;tablette:311,422
+12|À l’atelier|marteau:613,116;scie:694,162;mètre ruban:730,251|clé à molette:762,113;tournevis:815,151;perceuse:931,138
+13|Les fruits et légumes|carotte:124,809;étal:97,861;panier:161,940|balance:277,730;laitue:404,764;pomme:276,807;raisin:408,857
+14|Le couvert|verre à pied:745,647;serviette de table:608,777;fourchette:689,796|carafe d’eau:826,631;expresso:912,686;assiette:789,772;couteau de table:902,796
+15|Les rayons|étagère:154,1193;livre relié:112,1361;table de présentation:238,1411|caisse:437,1245;sac en papier:435,1413
+16|La scène|projecteur:632,1108;enceinte:581,1194;batterie:687,1309|micro:774,1185;guitare électrique:853,1299;scène:868,1364;fauteuil:915,1467
+17|Les bagages|valise à roulettes:146,223;passeport:180,437|étiquette à bagage:224,181;sac à dos:359,213;coussin de voyage:389,363;carte d’embarquement:292,458
+18|Sur le quai|locomotive:651,263;rails:572,399;quai:710,442|tableau des départs:905,138;voiture:773,271;valise:872,406
+19|Le véhicule|porte-vélo de toit:200,704;pare-brise:219,759;phare:221,850|rétroviseur:354,793;portière:391,857;roue:462,911
+20|À la réception|réception:609,928;carte magnétique:733,850|lampe:810,667;chariot à bagages:954,863
+21|Sur le sentier|sommet:239,1052;poteau indicateur:79,1210;sentier:247,1462|lac:316,1283;cairn:258,1343;tente:440,1341
+22|Le bassin|bassin:624,1255;échelle de piscine:599,1302|chaise de surveillance:862,1104;bouée de sauvetage:951,1143;ligne d’eau:861,1295;plot de départ:882,1341
+23|Au bord de la mer|parasol:166,107;transat:150,296;drap de plage:178,454|vague:426,260;ballon de plage:394,346;seau:442,425;chapeau de soleil:326,432
+24|Noël|sapin de Noël:643,236;boule de Noël:720,281;cadeau:632,407|étoile:723,55;couronne de Noël:966,102;guirlande lumineuse:782,208;chaussette de Noël:953,270
+25|Le vélo de route|selle:156,610;tige de selle:174,651;hauban:147,751;roue arrière:63,895|cintre:430,648;tube supérieur:319,672;fourche:389,750;roue avant:474,881
+10|Sur le feu|manche:560,644;casserole:678,681;poêle:697,797;table de cuisson:584,843|couvercle:864,588;marmite:853,664;spatule ajourée:988,770;louche:898,859
+1|Le visage|cheveux:151,1102;sourcil:207,1209;œil:201,1243;joue:167,1306;bouche:236,1365|front:306,1165;oreille:403,1265;nez:270,1300;menton:271,1424;cou:310,1491
+1|Le pied|cheville:631,1193;talon:565,1311;plante du pied:697,1420;petit orteil:837,1469|cou-de-pied:810,1333;gros orteil:969,1442;orteil:907,1467

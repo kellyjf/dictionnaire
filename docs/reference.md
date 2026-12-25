@@ -555,6 +555,45 @@ guarantee that a phrase is suitable for example generation.
 
 ## Everyday visual guides
 
+Open **Tools → Visual dictionary** or use **Visual** beside a dictionary entry.
+The left checkboxes select whole topics for export. Click a topic name to
+browse it, even when its box is clear. Use **None** then check one topic
+for a short booklet. Search filters the current table. **Check results**
+and **Uncheck results** change the matching rows. Export uses the checked
+rows across all checked topics, including rows hidden by the search.
+
+- Double-click French, English, IPA or example text to edit it. Use **+**
+  to add a word. Clear **PDF** to omit a word from the pages and indexes.
+- Clear **Image** to keep the text without its picture or callout. A diamond
+  marks a scene label. The shared scene itself stays intact. Disable
+  **Labeled scenes** to omit a topic’s diagrams. The image tool attaches
+  a local picture in place of the original illustration or callout.
+  The circular arrow restores the original. Checking a word with no artwork
+  opens the file chooser.
+- Select a row to preview its page. Use the arrows to browse, double-click
+  to enlarge, or use the book icon to open the source PDF.
+- Choose Letter or A4, pages per sheet and image quality. For a consecutive
+  reader leave **Cut and stack** clear. For cut-and-stack, print single-sided
+  at actual size, cut on the marks and stack piles left to right, top row
+  first, preserving sheet order. The export dialog reports file size.
+
+With labeled scenes enabled, the body diagrams include related vocabulary
+and examples beside each label. Select *aisselle* to see it beside *épaule*.
+Shops have both a street view and individual cards with extra vocabulary.
+Cycling parts share labeled bike diagrams. Words without pictures appear
+in a compact glossary. Switching off a topic’s scenes restores its separate
+picture cards and keeps selected words in the edition.
+
+Changes save automatically to `editions_visuelles` in the dictionary.
+The original catalog still supplies dictionary lookups. Custom art is copied
+to `exports/visuals/custom/`. Keep that directory and `exports/visuals/scenes/`
+with the other local artwork. Scene labels use the original keys and points
+in `src/visual_scenes.txt`. Renaming a label preserves its position.
+Added words can have their own pictures. Adding a new line to a shared
+scene requires editing its coordinates in that file.
+
+### Rebuilding the original catalog
+
 Run `.venv/bin/python src/visual_guides.py` to rebuild the individual guides and
 the combined *La vie quotidienne* reader. Edit the French labels, English
 glosses and French usage examples in src/visuals.txt. Each standard topic has three, four, six, nine or twelve

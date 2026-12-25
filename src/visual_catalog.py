@@ -68,6 +68,15 @@ def _legacy_pages(path, modified):
             (page for level, _, page in doc.get_toc() if level == 3), 2)}
 
 
+def page_mapping(first_page):
+    if first_page == 2:
+        try:
+            return _legacy_pages(PDF, PDF.stat().st_mtime_ns)
+        except (OSError, RuntimeError, ValueError):
+            pass
+    return {}
+
+
 def matches(db, *terms):
     keys = {key(t) for t in terms if t}
     for term in list(keys):
@@ -96,12 +105,8 @@ def matches(db, *terms):
         if page not in pages and keys.intersection(key(category).split()):
             if not any(r[1]==category for r in hits) and any(len(k)>3 for k in keys.intersection(key(category).split())):
                 hits.add((page,category,category,category))
-    if hits and min((page for _, page in categories), default=None) == 2:
-        try:
-            mapping = _legacy_pages(PDF, PDF.stat().st_mtime_ns)
-        except (OSError, RuntimeError, ValueError):
-            # The viewer reports a missing or unreadable PDF when opened.
-            mapping = {}
+    if hits:
+        mapping = page_mapping(min((page for _, page in categories), default=None))
         hits = {(mapping.get(page, page), *rest) for page, *rest in hits}
     return sorted(hits)
 

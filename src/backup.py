@@ -97,7 +97,7 @@ def remember(drive):
 
 QT_APPS = {
     'dictionary': ('Dictionnaire', 'Dictionnaire', ('recentWords', 'interfaceLanguage',
-                                                   'nuances/', 'englishDisplay/', 'backup/')),
+                                                   'visual/', 'nuances/', 'englishDisplay/', 'backup/')),
     'grammar': ('french-grammar-db', 'desktop', ('geometry3', 'win/')),
 }
 

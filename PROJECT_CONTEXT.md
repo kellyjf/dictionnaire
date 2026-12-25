@@ -63,6 +63,20 @@ of *penser à*. Keep direct links between these tools.
   budget before starting a paid run.
   [Generation and recovery](docs/reference.md#missing-robert-examples)
   explains the separate table, interruption handling and source checks.
+- **Visual editor** (2026-12-24) opens from Tools and dictionary hits.
+  `visual_browser.py` previews `visual_pdf.py` layouts. `visual_book.py` adds
+  ten labels and saves an SQLite overlay per category on first edit.
+  Keep stable image/position IDs and the five local sheets in
+  `exports/visuals/scenes/` for the 30 diagrams. Preserve custom images
+  alongside them. See [editor controls](docs/reference.md#everyday-visual-guides).
+  Standard and subcompact editions have 247 pages and 3,076 entries.
+  Checked all 216 body entries appear once across 11 pages, corrected
+  callouts, and grouped bike parts and text-only vocabulary. Verified 269
+  tests, offscreen edits and A4 2/4-up readers and cut stacks.
+  The December 24 release includes pale yellow vocabulary boxes. Both
+  editions passed checks on 1,305 box positions and 7,917 links each.
+  Sync the generated PDFs and five scene sheets with the source revision.
+  Physical printing and Ubuntu desktop review remain untested.
 - **Visual guides** share a bilingual reader, IPA and French and English
   indexes. The catalog has 3,066 entries across 25 topics, including 186
   cycling entries alongside 2,880 everyday entries. Keep the full PDF
@@ -104,6 +118,11 @@ and include it in every push.
 Use a light, full-page original scene for both unified visual reader covers.
 Keep chapter lists and sample plates off the cover. Link the whole cover to
 the contents. Keep one bilingual divider per major category with topic links.
+Group body vocabulary and examples around the diagrams. Repeat a visual
+entry when it teaches extra vocabulary or a different context, as in the
+shops section. Use compact lists for words without their own pictures.
+In visual previews and PDFs, group each word, IPA, translation, example
+and related vocabulary in a pale yellow box with a fine rounded border.
 
 - Use PyQt5 on macOS and Ubuntu. Prefer one SQLite library and relative
   paths for large external media. Keep local settings, recent searches

@@ -289,6 +289,12 @@ VARIANTS = [
      'How far can this bike go on a single charge?')]
 
 
+# Follow white space between the handlebars and the adjacent tires.
+VARIANT_EDGES = [[(0,0),(600,0)], [(0,322),(335,322),(349,312),(397,312),(415,322),(600,322)],
+             [(0,626),(290,626),(322,596),(410,596),(430,627),(600,627)],
+             [(0,900),(600,900)]]
+
+
 def variant(i,ipa=None):
     if ipa is None:
         start(8+i)
@@ -296,10 +302,7 @@ def variant(i,ipa=None):
     scale = 1.24
     x = 188
     y = 153 - [0,314,599][i]*scale
-    # Follow white space between the handlebars and the adjacent tires.
-    edges = [[(0,0),(600,0)], [(0,322),(335,322),(349,312),(397,312),(415,322),(600,322)],
-             [(0,626),(290,626),(322,596),(410,596),(430,627),(600,627)],
-             [(0,900),(600,900)]]
+    edges = VARIANT_EDGES
     c.saveState()
     path = c.beginPath()
     for k,(a,b) in enumerate(edges[i]+edges[i+1][::-1]):

@@ -30,6 +30,25 @@ class Browser(unittest.TestCase):
         self.w.show()
         self.app.processEvents()
 
+    def test_visual_filter_targets_visible_word(self):
+        db = self.w.db
+        db.execute("INSERT INTO categories_visuelles VALUES(1,'Corps','Body')")
+        db.execute("INSERT INTO images_visuelles VALUES(10,1,'test.pdf',0,'',9,'','pus')")
+        db.execute("INSERT INTO mots_visuels VALUES(10,0,'pouce','thumb','pouce')")
+        db.execute("INSERT INTO mots_visuels VALUES(10,1,'ongle','nail','ongle')")
+        self.w.open_visual(9,'pouce')
+        view = self.w.visual_view
+        view.search.setText('ongle')
+        self.assertEqual(view.current().fr,'ongle')
+        view.exclude()
+        self.assertTrue(view.topic.terms[0].included)
+        self.assertFalse(view.topic.terms[1].included)
+        self.w.open_visual(1)
+        self.assertEqual(view.search.text(),'ongle')
+        view.search.setText('ʁ')
+        self.assertEqual(view.count.text(),'0 / 2')
+        self.assertIsNone(view.current())
+
     def test_speak_clicked_html_cell_and_selection(self):
         from PyQt5.QtWidgets import QMenu
         from sense_view import table
