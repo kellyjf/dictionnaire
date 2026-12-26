@@ -4,6 +4,8 @@ Build a French dictionary in SQLite, one spelling at a time.
 
 [Project history, architecture and session handoff](PROJECT_CONTEXT.md)
 
+[Missions design and implementation handoff](docs/missions/README.md) · Proposed conversation lessons and connector workshop
+
 [Ubuntu setup, voice selection and transfers](docs/ubuntu.md) · [Sync the Mac library to Denver](docs/ubuntu.md#send-the-mac-library-to-denver)
 
 ```sh

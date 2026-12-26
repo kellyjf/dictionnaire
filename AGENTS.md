@@ -29,6 +29,7 @@ and any remaining setup, migration or follow-up. Keep the current instructions
 accurate and the history concise. Do not include credentials or private study data.
 If the push is retried unchanged, reuse the same update.
 
+Keep English support independent of sheet layout and print order.
 Keep pages per sheet independent of cut-and-stack ordering. Support
 consecutive 1-up, 2-up and 4-up readers with clickable headers and no cut marks.
 Reader covers fill the entire first sheet. Start contents, each chapter
@@ -66,3 +67,8 @@ Keep dictionary combinations tied to their sense or lexeme. Show Robert
 articles separately in the same tab and label Luna examples in purple.
 Denver sync includes reference artwork, manuals and the exercise pack
 even with --skip-db. Leave personal practice profiles and preferences local.
+
+For Missions, read docs/missions/README.md before starting a milestone.
+Preserve the distinction between grammatical fit and communicative intent.
+Keep unavailable connectors inspectable and explain which change would
+make them usable. Preserve the original clauses during transformations.

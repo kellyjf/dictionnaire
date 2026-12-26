@@ -1,6 +1,6 @@
 # Dictionnaire project context
 
-Last updated 2026-12-24. Read this first when resuming work. See [AGENTS.md](AGENTS.md)
+Last updated 2026-12-26. Read this first when resuming work. See [AGENTS.md](AGENTS.md)
 for the standing instruction to update this file with every GitHub push.
 
 ## Purpose
@@ -13,7 +13,17 @@ checks its meaning and construction, then makes a card about the part worth
 remembering. For example, hiding *y* in *J’y pense* practices the complement
 of *penser à*. Keep direct links between these tools.
 
-## Current handoff · 2026-12-24
+## Current handoff · 2026-12-26
+
+- **Missions** is a design proposal. Start at [the session briefing](docs/missions/README.md)
+  for the lesson, screens, connector workshop, data design and acceptance tests.
+  No application or schema changes. The first proposed task is a read-only Atlas
+  import into a disposable target, once requested. Atlas is on the Mac.
+  The illustrated review PDFs and archives stay in `exports/`. Copy them
+  separately to Denver because the normal media manifest excludes them.
+  Checked the Markdown links, coverage of handbook pp. 4–66, PDF destinations,
+  both ZIPs, all eight sync tests and the Denver sync preview.
+
 
 - **Desktop layout** gives definitions more room. The dictionary moves
   section names into a menu in narrow windows and wraps long headwords
@@ -24,17 +34,12 @@ of *penser à*. Keep direct links between these tools.
   library. All 260 offline tests passed on the isolated layout changes.
   Check the layouts on Ubuntu, including the 800 × 560 window.
 
-- **Dictionary examples on Mac** started 2026-12-24 under one cumulative
-  $10 authorization for 173,716 phrases, including a 100-row pilot.
-  Check `exports/dictionary-examples-20261224-154131.log` and
-  `tmux -L dictionnaire-luna ls` before considering any restart. Use
+- **Dictionary examples** finished on the Mac. Of 173,716 rows, 172,818
+  have text, 688 were declined and 210 remain pending. Confirmed cost was
+  $4.867155 including the pilot. No retry started. See
   [dictionary mode](docs/reference.md#examples-for-dictionary-collocations).
-  Do not overwrite the Mac library. It now includes Denver's Robert
-  examples and the new dictionary examples. Combinations shows both
-  sources with separate scopes. All 263 offline tests passed on macOS.
-  The December 24 Denver deployment uses an online snapshot while Luna
-  runs. Check for newer Denver edits before syncing again after completion.
-  The 96 previously missing supporting files passed checksum verification.
+  Before the December 26 sync, all completed Denver examples matched the Mac.
+  Denver’s previous snapshot still had four unconfirmed batches.
 - **USB backups** now collect local databases, PDF references, study media,
   preferences, grammar history and Voyelles performance. Use one ZIP or
   separate numbered database and supporting file ZIPs. See [recovery](docs/library.md#usb-backups).
@@ -155,6 +160,11 @@ and related vocabulary in a pale yellow box with a fine rounded border.
 - Prefer editable tags over priority stars. Support multiple tags per group,
   an untagged filter, bulk CECR tagging with a preview, and separate Livret
   checkmarks for quick selection. Let the image queue prioritize checkmarks.
+- For Missions, keep blocked choices inspectable and distinguish grammar
+  from communicative intent. Explain how to make a connector fit and let
+  the learner try before revealing a conversion.
+- Let bilingual printouts toggle English independently of 1/2/4-up layout
+  and cut-and-stack order.
 - Keep booklet pages visually consistent with the browser. Offer a linked
   reader PDF and 2-up and 4-up cut-and-stack layouts. Filter by tags and
   illustration availability. Copy browser filters into PDF export. Default

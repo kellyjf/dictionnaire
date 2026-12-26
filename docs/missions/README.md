@@ -1,0 +1,77 @@
+# Missions • Start here
+
+Design handoff, 26 December 2026. Baseline Dictionnaire 99d3f71. The review edition predates
+implementation. This document records context. Follow the user's current instruction about when to
+begin and which milestone to tackle.
+
+## Open the right workspace
+
+Open ~/src/dictionnaire in Codex. Read AGENTS.md and PROJECT_CONTEXT.md first. Check git status and
+the current revision. The repository and live source schemas take precedence over assumptions about
+existing code in the design. Keep the main library safe. Check the actual status of background jobs
+before considering a live migration. No live migration, paid batch, participant deployment, commit,
+push or Denver sync is implied by the design materials.
+
+This folder is the versioned specification. The companion PDFs are in `exports/` on the Mac and
+Denver. On a new machine, copy `exports/Missions - session handoff.zip` and extract the three PDFs
+to `exports/` for the illustrated edition. The design package excludes databases, histories,
+credentials and repositories.
+
+For the future import, check for `~/src/openai/atlas_codex` on the Mac. Denver did not have that
+Atlas database at handoff. Use a local fixture for development there. The finished application
+should have no runtime dependency on the Atlas checkout.
+
+## Reading order
+
+1. [Teaching model and worked lesson](teaching.md) · handbook pp. 4–20.
+2. [Desktop and participant screens](screens.md) · pp. 21–39 and 65–66. For the workshop see plates 17, 20 and 21 of `Missions - proposed screens.pdf`.
+3. [Connector design](connectors.md) · refinements after the handbook, including `Missions - connector design study.pdf`. Use these refinements where the earlier plates differ.
+4. [Data model and behavioral contracts](specification.md) · pp. 40–57. Validate proposed fields against the real schema before migrating.
+5. [Milestones, tests and review decisions](implementation.md) · pp. 58–64. The handoff assumes the teaching plan is under review. Follow the user's latest scope.
+
+The page references use the December 2026 edition of `Missions - planning handbook.pdf`. The screen
+counts and people in the mockups are illustrative.
+
+## What changed after the handbook
+
+The aim is spontaneous production. Start with what someone wants to say. A student supplies one
+meaningful word, builds short propositions and practises connecting them. Later remove support and
+try the same skill in a new situation. Keep the speaker's original ideas available while exploring
+alternatives.
+
+- Keep semantic role, grammatical fit and conversational intent separate. Use color plus words for role, a labeled shape for the requested form, an arrow for the logical direction, and reading order for the actual utterance. Use size for readability. Do not rely on color alone.
+- Keep blocked choices visible and inspectable by pointer, focus and touch. Answer “Why can’t I use this here?” and “What would I have to change?” Distinguish ready, convertible, incompatible with this frame, and unknown. Show preferences as advice. A well-formed sentence may still miss the mission.
+- A drag preview should show the joint that fails. Offer to change the verb, let the learner conjugate, explain or cancel. Hide the answer on an unaided attempt. Preserve the original and support undo. A keyboard path must reach the same choices. Match reviewed examples before attempting general inflection.
+- In “Si je peux partir, je réserverai”, moving the condition leaves peux unchanged. Choosing à condition que introduces puisse. In the shared-subject example à condition de pouvoir partir is another choice. Include subject, tense, complement and order constraints. Never infer compatibility solely from a matching mood.
+- Compare near alternatives. Given “Il pleut” and “On prend la voiture”, donc draws a conclusion, alors presents a reaction, si bien que reports an outcome, and c’est pour ça que points back to an explanation. With a broken convertible roof, pourtant can make sense. Ask what the speaker assumes, emphasizes or intends. Explain other natural choices. Allow several good answers.
+- Do not collapse fixed si bien que into productive si + adjective/adverb + que. Compare “Il pleuvait, si bien qu’on a fait demi-tour” with “Il pleuvait si fort qu’on a fait demi-tour”. Distributed constructions need an attachment point inside a proposition. Treat these as transformations when they change the original words.
+- Keep logical contrasts explicit. “Si A, B” is sufficient in the exercise. “B seulement si A” makes A necessary. “B sauf si A” introduces an exception. Natural-language context can add implications. Avoid teaching every relation as logical entailment.
+- Proposed activity, Deux propositions, trente histoires. Partners receive the same facts and different private intentions. Each makes a sentence. Listeners infer the intention, then roles rotate. Fade support from labels and shapes to plain text to speech. Score task completion separately from target production. Treat this as a proposed extension.
+
+## Recommended first assignment when authorized
+
+Start with Phase 1 only, task 01 on page 59. Use the project virtual environment and a disposable
+SQLite target. Read Atlas output/atlas.sqlite3 in read-only mode and inspect the data/handouts and
+data/conversation formats. Inspect actual keys and status values before writing migrations. Prefix
+new learning tables with lm_ to avoid collisions with existing learners and attempts. Separate
+teacher overrides and review status from imported records.
+
+Use the two missions 15.1 and 15.4 and conditional uses use-0088 and use-0090 as traceable examples.
+Preserve connector use IDs, order variants, slot restrictions, review status and independent example
+approvals. Observed baseline was 241 uses, 46 approved uses, 195 pending uses and 246 pending
+examples. Recount at import. Never publish pending content on the strength of a parent approval.
+
+Demonstrate a no-write dry run, explicit application to a disposable target, exact replay with zero
+changes, rollback of invalid required references, preservation of local edits, foreign key integrity
+and unchanged legacy data. Use small test fixtures under src/tests/. Report counts, checks and
+unresolved source mappings. Defer the GUI, hosted service and live data changes to subsequent work.
+
+If the user explicitly wants to try the workshop first, use a separate fixture-only prototype for
+the two conditional uses and the three-page design study. Keep it independent of the full importer
+and any production library.
+
+## Copyable kickoff when ready
+
+Open the Dictionnaire repository. Read AGENTS.md, PROJECT_CONTEXT.md and docs/missions/README.md.
+Implement only Phase 1, task 01 of the Missions handbook. Work with a disposable database and read-only Atlas inputs. Run the acceptance tests and show me the import results. Leave the live library
+untouched and stop before Phase 2.
