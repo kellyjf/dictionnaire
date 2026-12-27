@@ -13,6 +13,23 @@ For each of `pbu.pdf`, `precis.pdf`, `etudiant.pdf` and `enseignant.pdf`,
 it checks `exports/`, then `sources/`, then the original book filename.
 Keep the PDF editions matched to the database.
 
+Open a section and choose **PDF page** (**Page du PDF**). On a Mac,
+hold **Control** and click the page or its gray margin to see the page
+commands and shortcuts. A right-click works on both Mac and Ubuntu.
+
+The page arrows move within the selected section. If a section fits on
+one page, both arrows are gray. To browse beyond the section, choose
+**Go to PDF page…** (Command+G on Mac, Ctrl+G on Ubuntu), enter a different
+PDF page number and press Return. The arrows now move through the book.
+Select a section in the outline to return to section navigation.
+
+| Full grammar browser | Mac | Ubuntu |
+| --- | --- | --- |
+| Previous or next page | Option+Page Up or Page Down | Alt+Page Up or Page Down |
+| Zoom in or out | Command+Plus or Minus | Ctrl+Plus or Minus |
+| Fit width | Command+0 | Ctrl+0 |
+| Fit page | Command+Shift+0 | Ctrl+Shift+0 |
+
 Install the French model once in the dictionary environment after installing
 the top-level requirements. The model is large and stays outside Git.
 
@@ -109,12 +126,61 @@ Responses are committed by batch. **Actualiser** refreshes the view.
 
 ## Difficultés
 
-The dictionary shows a **Difficultés** tab for matching indexed headings.
-It matches the lemma, preserves accents and ignores OCR spacing differences.
-Use the book links at the top to jump between matches, then **Ouvrir dans
-Difficultés** to see the source page. The tab uses the existing index and
-reads the PDF text layer in column order. When searchable PDFs are missing,
-the indexed page text can include adjacent entries. Verify OCR against the scan.
+Choose **Usage** or **Difficultés** in the detail tabs or the menu above
+the detail pane. Matching headings preserve accents and ignore OCR spacing
+differences. Each book lists links to its indexed PDF pages and numbered
+sections. The Usage badge beside the word opens the source directly or
+offers a choice of matches. The PDF viewer highlights the indexed line.
+
+For example, look up *malgré*. Under Larousse, choose **Compare with a
+rule** beside **§ 1 · PDF 89**. The left pane fits the marked column.
+In **Rules**, enter **1253** to see the highlighted paragraph in *Grevisse
+de l’enseignant* on printed page 308 (PDF 310). You can also start a
+comparison from **Word** (Alt+R, Option+R on Mac) or from the bottom of
+the Usage reader when an indexed heading or section is selected.
+
+In the right pane, search by rule number or wording. For a broader search,
+choose **Passages** and type a phrase such as *malgré que*. This searches the
+indexed text of all four grammar books. Use ↑ and ↓ in the search box or
+open the results menu to change the highlighted passage. OCR errors can affect
+search results. The reading pane shows the original PDF.
+
+Drag the divider to resize the panes. Use the arrows to turn pages, or enter
+a PDF page number. In *Grevisse de l’étudiant*, the arrows visit each half
+of a spread in reading order. Zoom with the wheel or pinch, drag to pan and
+use **Fit width** to reset the grammar view. The curved arrow **Return to
+match** restores the grammar passage. **Return to passage** restores the
+Usage entry on the left. Control-click on a Mac or right-click the grammar
+page on the right to see its commands and shortcuts. This also works over
+a linked contents entry and leaves the current page in place.
+
+### Browse a grammar book
+
+In **Compare with a rule**, open the **Rules** menu and choose **Contents**
+(**Sommaire**). The shortcut is Ctrl+T, or Command+T on Mac. The outline
+uses the space on the right while the Usage entry remains visible. When a
+search result is selected, its book and section are already selected in
+the outline. You can also browse without a search match.
+
+- Pick a book, expand the triangles or filter by title. Click a heading
+  or press Enter to open the PDF. Most headings have an exact position.
+  When the index supplies only a page, the reader starts at the top.
+- **Printed contents** opens the book’s own contents pages. Use the arrows
+  to leaf through them. In *Petit bon usage* click a linked title. In the
+  *Précis* click a linked page number. The two scanned Grevisse books use
+  the outline for navigation because OCR can misidentify printed links.
+- Click the underlined **p.** number in the toolbar or press Ctrl+G
+  (Command+G on Mac) to jump by printed page, including the correct half of
+  a spread. *Petit bon usage* uses PDF numbers only.
+- **← Contents** returns to the outline. Choose **Rules** or **Passages**
+  to return to your search. Ctrl+T or Command+T opens the outline from a
+  page and returns to your last search from the outline.
+
+Comparison works in the regular dictionary. To approve or remove a link
+use a [migrated Missions copy](missions/relationships.md). Approval requires
+a uniquely identified Usage passage, a numbered rule and explicit review.
+Changing the result, opening the outline or leaving either source page
+clears confirmation. Full-text matches and book browsing are for reading only.
 
 Use **Ajouter des PDF** or copy books to `sources/difficultes/` and click
 the circular arrows (**Actualiser**). The app also detects filenames containing “difficultés”

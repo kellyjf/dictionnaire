@@ -1,5 +1,11 @@
 # Missions • Start here
 
+**26 December 2026** · [Phase 1 inventory and recovery](import.md),
+[Phase 2 dictionary relationships](relationships.md) and
+[Phases 3–5 planning, handouts and follow-up](lesson.md) passed their
+automated checks on disposable copies. The live library remains unmigrated.
+The next review is an independent paper lesson with a facilitator.
+
 Design handoff, 26 December 2026. Baseline Dictionnaire 99d3f71. The review edition predates
 implementation. This document records context. Follow the user's current instruction about when to
 begin and which milestone to tackle.
@@ -17,7 +23,7 @@ Denver. On a new machine, copy `exports/Missions - session handoff.zip` and extr
 to `exports/` for the illustrated edition. The design package excludes databases, histories,
 credentials and repositories.
 
-For the future import, check for `~/src/openai/atlas_codex` on the Mac. Denver did not have that
+For the offline import, check for `~/src/openai/atlas_codex` on the Mac. Denver did not have that
 Atlas database at handoff. Use a local fixture for development there. The finished application
 should have no runtime dependency on the Atlas checkout.
 
@@ -48,7 +54,7 @@ alternatives.
 - Keep logical contrasts explicit. “Si A, B” is sufficient in the exercise. “B seulement si A” makes A necessary. “B sauf si A” introduces an exception. Natural-language context can add implications. Avoid teaching every relation as logical entailment.
 - Proposed activity, Deux propositions, trente histoires. Partners receive the same facts and different private intentions. Each makes a sentence. Listeners infer the intention, then roles rotate. Fade support from labels and shapes to plain text to speech. Score task completion separately from target production. Treat this as a proposed extension.
 
-## Recommended first assignment when authorized
+## Original Phase 1 acceptance brief
 
 Start with Phase 1 only, task 01 on page 59. Use the project virtual environment and a disposable
 SQLite target. Read Atlas output/atlas.sqlite3 in read-only mode and inspect the data/handouts and
@@ -70,8 +76,39 @@ If the user explicitly wants to try the workshop first, use a separate fixture-o
 the two conditional uses and the three-page design study. Keep it independent of the full importer
 and any production library.
 
-## Copyable kickoff when ready
+## Phase 1 verification
 
-Open the Dictionnaire repository. Read AGENTS.md, PROJECT_CONTEXT.md and docs/missions/README.md.
-Implement only Phase 1, task 01 of the Missions handbook. Work with a disposable database and read-only Atlas inputs. Run the acceptance tests and show me the import results. Leave the live library
-untouched and stop before Phase 2.
+On the Mac, the 14 fixture tests and the full offline suite passed. The
+disposable trial imported 241 connector uses, 246 examples and 57 missions.
+All 93 pattern row references resolved. The English label lookup omits
+62 distinct French context labels. All 180 pattern sentences have both
+languages. No resource was cleared for distribution. See the
+[test and recovery instructions](import.md) to repeat the trial.
+
+## Phase 2 verification
+
+All 294 offline tests passed on macOS, including 10 dictionary relationship
+tests and 15 importer tests. On a disposable copy, upgrading to migration
+0002 and repeating the import left all 4,365 imported rows unchanged.
+The schema and contents of 109 existing storage tables matched the original
+backup. Both SQLite checks passed.
+
+The French and English desktop trials covered standard and 800 × 560 windows,
+two links for *assister* across a restart, and navigation from rule 1253
+back to Larousse §1 for *malgré*. All test links were removed. The local
+`exports/missions-phase-2-*` package contains the migration log, comparison
+and eight screenshots. Ubuntu still needs a desktop check.
+
+## Phases 3–5 verification
+
+All 307 offline tests passed, including 13 for the new workflow. The Mac
+desktop trial used both languages at 1120 × 740 and 800 × 560. It moved
+five minutes between activities, published the 90-minute agenda locally
+and reopened a closed meeting. A new lesson received only the rewritten
+follow-up. Test approvals were simulated on private copies.
+
+The local `exports/missions-phase-5-*` package contains sample packets,
+screenshots and a verification report. All 30 role, layout and language
+combinations passed text, navigation and ordering checks on the sample.
+Ubuntu and the independent facilitator exercise remain open. Task 06
+has not started.

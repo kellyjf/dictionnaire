@@ -4,7 +4,7 @@ Build a French dictionary in SQLite, one spelling at a time.
 
 [Project history, architecture and session handoff](PROJECT_CONTEXT.md)
 
-[Missions design and implementation handoff](docs/missions/README.md) · Proposed conversation lessons and connector workshop
+[Missions design and handoff](docs/missions/README.md) · [Offline import](docs/missions/import.md) · [Dictionary links](docs/missions/relationships.md) · [Plan and print a Missions lesson on a copy](docs/missions/lesson.md)
 
 [Ubuntu setup, voice selection and transfers](docs/ubuntu.md) · [Sync the Mac library to Denver](docs/ubuntu.md#send-the-mac-library-to-denver)
 
@@ -81,7 +81,14 @@ use **Relations**, **Combinaisons**, **Expressions** or **Grammaire** to view
 one section at a time. When space is tight, pick a section from the
 menu above the details. Empty tabs are disabled. The first three tabs show
 tables with selectable text. **Difficultés** appears for matching book entries.
-Click a related term to follow it.
+Above the definitions, synonyms appear in teal and antonyms in rust.
+Bold labels with a dot apply to the selected sense. Click a word to follow
+it and use Back to return. In [Usage / Difficultés](docs/reference.md#difficultés)
+choose a PDF link or **Compare with a rule** (Alt+R). The comparison
+window shows both marked PDFs side by side. Search **Rules** by number
+or text, or switch to **Passages** to search all four grammar books.
+Choose **Contents** (Ctrl+T, Command+T on Mac) for a book’s outline or
+its printed table of contents. The Usage page stays visible on the left.
 Drag the divider to give the definitions or details more room.
 The circular arrows beside search refresh the dictionary after command-line
 loads. Use **Mot** / **Word** for the selected word’s actions. The **+ Carte**

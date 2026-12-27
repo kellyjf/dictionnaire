@@ -193,9 +193,11 @@ class Browser(unittest.TestCase):
         self.assertTrue(nav.isTabVisible(4))
         nav.setCurrentIndex(4)
         body = w.detail.toPlainText()
-        self.assertIn('Faire un dessin.', body)
-        self.assertIn('Suite de la notice.', body)
+        self.assertIn('FAI RE', body)
+        self.assertNotIn('Faire un dessin.', body)
+        self.assertNotIn('Suite de la notice.', body)
         self.assertNotIn('autre notice', body)
+        self.assertEqual(w.detail.document().find('PDF 1').charFormat().anchorHref(), 'passage:0')
         self.assertEqual(w.detail.document().find('PDF 2').charFormat().anchorHref(), 'difficulty:0/2')
         w.detail.anchorClicked.emit(QUrl('difficulty:0/2'))
         self.assertEqual(books.viewer.number.value(), 2)
@@ -250,8 +252,10 @@ class Browser(unittest.TestCase):
         pane.nav.setCurrentIndex(0)
         self.assertNotIn('faire 19', w.detail.toPlainText())
         self.assertEqual(w.detail.verticalScrollBar().value(), 0)
-        w.follow('créer')
-        self.assertTrue(pane.nav.isHidden())
+        # A local reference book may contain créer even when the dictionary does not.
+        with patch('difficulty_entries.matches', return_value=()):
+            w.follow('créer')
+            self.assertTrue(pane.nav.isHidden())
         w.previous()
         self.assertTrue(pane.nav.isVisible())
 

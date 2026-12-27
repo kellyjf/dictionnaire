@@ -15,15 +15,43 @@ of *penser à*. Keep direct links between these tools.
 
 ## Current handoff · 2026-12-26
 
-- **Missions** is a design proposal. Start at [the session briefing](docs/missions/README.md)
-  for the lesson, screens, connector workshop, data design and acceptance tests.
-  No application or schema changes. The first proposed task is a read-only Atlas
-  import into a disposable target, once requested. Atlas is on the Mac.
-  The illustrated review PDFs and archives stay in `exports/`. Copy them
-  separately to Denver because the normal media manifest excludes them.
-  Checked the Markdown links, coverage of handbook pp. 4–66, PDF destinations,
-  both ZIPs, all eight sync tests and the Denver sync preview.
+- **Precommit checks** · All 320 offline tests passed together on macOS
+  with a temporary profile. Restart Dictionnaire for the dictionary and
+  grammar changes. Normal use needs no database update. The Missions
+  migrations were verified on disposable copies.
 
+- **Dictionary and Usage** · The dictionary shows teal synonyms and rust
+  antonyms and offers [side-by-side PDF comparison](docs/reference.md#difficultés).
+  In Usage, Compare with a rule opens the indexed column beside the grammar
+  scan. The Rules view follows the source passage, including the side of a
+  spread. Passages searches all four books. [Contents](docs/reference.md#browse-a-grammar-book)
+  opens the outline or the printed contents in the same pane. Click the
+  printed page number to jump. Only saving links needs a migrated copy.
+  Checked bounds for 1,417 rules and 1,104 section destinations, including
+  35 with page numbers only. Verified 612 original contents links in
+  Petit bon usage and Précis. Skip inferred OCR links in the scans.
+  [Control-click or right-click](docs/reference.md#grammaire) the PDF or
+  margin for page commands in both grammar readers. The full browser
+  previously lacked a menu. Command+G selects the PDF page field there
+  and opens a printed-page jump in comparison where available.
+  All 24 focused checks at 2× scale passed on macOS.
+  Checked both languages on disposable copies and native Mac mouse
+  events in an isolated window. No links saved or live changes.
+  Ubuntu is unverified.
+
+- **Missions Phases 1–5** · See [design](docs/missions/README.md),
+  [import and recovery](docs/missions/import.md), [dictionary links](docs/missions/relationships.md)
+  and [offline lesson](docs/missions/lesson.md). Use `--missions-copy` on a
+  migrated consolidated trial, then Library → Missions. Startup never migrates.
+  Scripts 0003–0004 add Explorer relationships, versioned drafts, frozen
+  editions, meetings and private follow-up. The PDF builder reads frozen
+  editions and separates roles. No real approvals, live migration or Denver run.
+  Verified both languages offscreen on macOS down to
+  800 × 560 and all 30 packet combinations. The 4,365 imported rows and 109
+  legacy storage tables matched. Both originals stayed unchanged. See
+  `exports/missions-phase-5-*` for sample proofs and verification. Atlas on
+  the Mac lacks English labels for 62 pattern contexts. Check Ubuntu and run
+  the independent paper lesson for Gate A. Task 06 remains pending.
 
 - **Desktop layout** gives definitions more room. The dictionary moves
   section names into a menu in narrow windows and wraps long headwords
@@ -149,6 +177,14 @@ and related vocabulary in a pale yellow box with a fine rounded border.
 - Use tables for comparisons and linked entries. Display IPA, valence,
   register and CECR where available. Use blue italics for English.
   Right-click speech targets one cell or just the selected text.
+- Keep synonyms and antonyms together in distinct colors above the senses.
+  Mark the active sense and keep the word order stable. Use direct PDF and
+  rule comparison links in Usage. Keep OCR body text out of that section.
+  Use grammar OCR for searching and show the original PDF at the marked
+  passage in the comparison pane. Keep both books independently navigable.
+  Share the space on the right between the book outline and the PDF so
+  the Usage entry stays visible while browsing or leafing through a book.
+  Support Mac Control-click and secondary click on both grammar PDFs.
 - Keep Nuances ordered as definitions and examples, illustration, then
   **À retenir**. Bullet member explanations, italicize examples and put
   English last. Show each word’s recorded CECR levels across senses,

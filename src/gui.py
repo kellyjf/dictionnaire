@@ -1,11 +1,15 @@
 """French dictionary browser. Run with python src/gui.py."""
 from interface_language import configure, ui
 import argparse
+from html import escape
 import os
+from urllib.parse import quote
 from card_media import start_clip
 from desktop_style import THEME, TOOLBAR, WordDelegate, caption, decorate, icon, tool
 from speech import VOICE_KEY, command
-from sense_view import GlossDelegate, SensePane, render, valence
+from sense_view import GlossDelegate, SensePane, RelationStrip, render, valence
+from dictionary_links import Passage, Relationships, ReviewRequired, key as link_key
+from relationship_dialogs import RuleDialog, SenseDialog, review_message, warn
 import families
 import phonetics
 import sqlite3
@@ -37,13 +41,15 @@ from load import DB, DEFAULT_MODEL, ROOT, initialize_schema
 
 
 def fold(text):
-    return ''.join(c for c in unicodedata.normalize('NFD', text.casefold())
+    return ''.join(c for c in unicodedata.normalize('NFD', text.casefold().replace('’', "'"))
                    if not unicodedata.combining(c))
 
 
 def startup_options(argv):
     parser = argparse.ArgumentParser(description='Open Dictionnaire at a word, reference or study view.')
     parser.add_argument('--language', choices=['fr', 'en'], help='Override the interface language for this launch')
+    parser.add_argument('--missions-copy', type=Path, metavar='PATH',
+                        help='Try dictionary links on a migrated disposable library copy')
     target = parser.add_mutually_exclusive_group()
     target.add_argument('--definition', '--word', metavar='WORD', help='Look up a dictionary word')
     parser.add_argument('--sense', type=int, metavar='N', help='Select sense number N of --definition')
@@ -105,6 +111,9 @@ class Dictionary(QMainWindow):
     def __init__(self, db, study_path=":memory:", grammar_path=None, settings=None, language=None):
         super().__init__()
         self.db = db
+        self.relationships = Relationships(db)
+        self.trial = self.relationships.enabled and self.relationships.path != DB
+        self.missions = None
         self.study = Study(study_path)
         self.fold = fold
         self.grammar = None
@@ -123,7 +132,7 @@ class Dictionary(QMainWindow):
         self.refreshing = False
         self.current = None
         self.loading = None
-        self.setWindowTitle(ui('Dictionnaire'))
+        self.setWindowTitle(ui('Dictionnaire') + (ui(' · Copie de travail') if self.trial else ''))
         self.resize(1160, 800)
         self.setMinimumSize(800, 560)
         self.setStyleSheet("""
@@ -240,6 +249,25 @@ class Dictionary(QMainWindow):
         main.addWidget(WordHeader(self.back, self.title, self.ipa, actions))
         self.offer.setProperty('primary', True)
         main.addWidget(self.offer)
+        self.related = QWidget()
+        related = QHBoxLayout(self.related)
+        related.setContentsMargins(0, 0, 0, 0)
+        related.setSpacing(5)
+        self.synonym_title = caption()
+        self.synonym_title.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        related.addWidget(self.synonym_title, 1)
+        self.difficulty_badge = QPushButton()
+        self.nuance_badge = QPushButton()
+        self.link_button = decorate(QPushButton(ui('Lier les sens')), 'pairs', shortcut='Ctrl+Shift+L')
+        for badge in (self.difficulty_badge, self.nuance_badge, self.link_button):
+            related.addWidget(badge)
+        self.related.setStyleSheet('QPushButton {font-size:13px; padding:3px 8px}')
+        self.difficulty_badge.clicked.connect(self.open_difficulty_match)
+        self.nuance_badge.clicked.connect(self.open_nuance_match)
+        self.link_button.clicked.connect(self.choose_member)
+        main.addWidget(self.related)
+        self.synonyms = RelationStrip(self.follow_related)
+        main.addWidget(self.synonyms)
         panes = QSplitter(Qt.Vertical)
         main.addWidget(panes)
         self.table = QTableWidget(0, 4)
@@ -288,7 +316,10 @@ class Dictionary(QMainWindow):
         self.grammar_page.setWindowTitle(ui('Grammaire · Exemples et règles'))
         self.grammar_page.resize(1080,720)
         self.books = None
-        self.difficulties = Difficulties(self)
+        self.rule_book = self.relationships if 'rules' in self.relationships.tables else (
+            Relationships(self.grammar) if self.grammar else None)
+        self.difficulties = (Difficulties(self, index=self.relationships.path)
+                             if 'outline' in self.relationships.tables and self.relationships.path else Difficulties(self))
         self.nuances = Nuances(self)
         self.nuances.english.toggled.connect(self.refresh_nuance_panel)
         self.questions = Questions(self)
@@ -332,6 +363,13 @@ class Dictionary(QMainWindow):
         self.tools.addSeparator()
         navigate = self.menuBar().addMenu(ui('Navigation'))
         library = self.menuBar().addMenu(ui('Bibliothèque'))
+        if self.trial and 'lm_revision' in self.relationships.tables:
+            from mission_window import open_missions
+            from mission_views import guarded
+            action = library.addAction(icon('learn'), 'Missions', guarded(self, lambda: open_missions(self)))
+            action.setShortcut('Ctrl+Shift+M')
+            action.setToolTip('Missions  ·  '+action.shortcut().toString(QKeySequence.NativeText))
+            self.tools.addAction(action)
         for i, name in enumerate(('search', 'cards', 'learn', 'history', 'stats', 'settings')):
             self.tabs.setTabIcon(i, icon(name))
             action = navigate.addAction(icon(name), self.tabs.tabText(i),
@@ -350,6 +388,19 @@ class Dictionary(QMainWindow):
                 self.back_action = action
                 action.setEnabled(False)
         self.word_menu = self.menuBar().addMenu(ui('Mot'))
+        self.compare_action = self.word_menu.addAction(
+            icon('grammar'), ui('Comparer avec une règle')+'…', lambda: self.open_difficulty_match(compare=True))
+        self.compare_action.setShortcut('Alt+R')
+        self.compare_action.setVisible(False)
+        self.badge_actions = {}
+        for badge, name, label, shortcut in (
+                (self.difficulty_badge, 'usage', ui('Difficultés'), 'Alt+D'),
+                (self.nuance_badge, 'nuances', 'Nuances', 'Alt+N'),
+                (self.link_button, 'pairs', ui('Lier les sens'), 'Ctrl+Shift+L')):
+            action = self.word_menu.addAction(icon(name), label, badge.click)
+            action.setShortcut(shortcut)
+            self.badge_actions[badge] = action
+        self.word_menu.addSeparator()
         for name, control in (('sound', self.listen), ('pairs', self.combinations),
                               ('image', self.visual_button), ('plus', self.suggestion)):
             action = self.word_menu.addAction(icon(name), control.accessibleName(), control.click)
@@ -452,7 +503,7 @@ class Dictionary(QMainWindow):
             query = options.difficulty.strip()
             books = self.difficulties
             matches = difficulty_entries.matches(books.index, query) if query else []
-            if matches:
+            if len(matches) == 1:
                 self.present(books)
                 books.open_indexed(matches[0], matches[0].page)
             else:
@@ -522,6 +573,256 @@ class Dictionary(QMainWindow):
             self.questions.search.clear()
         self.questions.refresh(ref)
         self.present(self.questions)
+
+    def update_relationships(self, word, term, lid=None):
+        links = self.relationships
+        self.difficulty_matches = difficulty_entries.matches(self.difficulties.index, word) if word else ()
+        self.compare_action.setVisible(bool(self.difficulty_matches and self.rule_book))
+        catalogue = self.nuances.catalogue
+        self.nuance_matches = catalogue.matching(word, term)
+        terms = links.synonyms(lid) if lid is not None else []
+        opposites = links.antonyms(lid) if lid is not None else []
+        self.synonyms.load(terms, self.senses if lid is not None else (), opposites)
+        counts = [f'<b style="color:{color}">{label} · {len(group)}</b>' for label,group,color in (
+            (ui('Synonymes'),terms,'#14675f'), (ui('Antonymes'),opposites,'#93401f')) if group]
+        self.synonym_title.setText(' &nbsp; '.join(counts))
+        self.synonym_title.setToolTip(ui('Le point indique les mots du sens sélectionné.'))
+        self.related.setVisible(bool(counts or self.difficulty_matches or self.nuance_matches))
+        for badge, count in ((self.difficulty_badge, len(self.difficulty_matches)),
+                             (self.nuance_badge, len(self.nuance_matches)),
+                             (self.link_button, links.enabled and self.nuance_matches)):
+            action = self.badge_actions[badge]
+            action.setVisible(bool(count))
+            badge.setVisible(bool(count))
+            if badge is not self.link_button:
+                badge.setText(f'{action.text()}  {count}' if count else '')
+                badge.setToolTip(action.text() + '  ·  ' + action.shortcut().toString(QKeySequence.NativeText))
+
+    def follow_related(self, term):
+        ids = self.synonym_targets.get(link_key(term), ())
+        if not ids:
+            self.reopen(term)
+            return
+        self.search.setText(term)
+        self.filter()
+        if len(ids) == 1:
+            self.open_entry(next(iter(ids)), term=term)
+        else:
+            self.synonyms.highlight(self.senses[self.table.currentRow()][0])
+            self.statusBar().showMessage(ui('Plusieurs entrées. Choisissez le sens dans la liste.'))
+            self.list.setFocus()
+
+    def open_nuance_match(self, checked=False, *, edit=False):
+        groups = self.nuance_matches
+        if not groups:
+            return
+        if len(groups) == 1:
+            gid = groups[0].id
+        else:
+            button = self.link_button if edit else self.nuance_badge
+            menu = QMenu(self)
+            for group in groups:
+                menu.addAction(' · '.join(group.terms()).replace('&', '&&')).setData(group.id)
+            action = menu.exec_(button.mapToGlobal(button.rect().bottomLeft()))
+            menu.deleteLater()
+            if not action:
+                return
+            gid = action.data()
+        if edit:
+            self.edit_sense_links(gid)
+        else:
+            self.show_nuances(gid)
+
+    def choose_member(self):
+        self.open_nuance_match(edit=True)
+
+    def edit_sense_links(self, gid, parent=None):
+        group = self.nuances.catalogue.groups.get(gid)
+        if not group or not self.relationships.enabled:
+            return
+        dialog = SenseDialog(parent or self, self.relationships, gid, group.title, self.title.text())
+        if dialog.exec_():
+            self.refresh_nuance_panel()
+            if self.nuances.group and self.nuances.group.id == gid:
+                self.nuances.select(self.nuances.index.currentItem())
+        dialog.deleteLater()
+
+    def member_links(self, gid):
+        if not self.relationships.enabled:
+            return ''
+        links = [f'<a href="linkgroup:{gid}">{ui("Lier les sens")}</a>']
+        for row in self.relationships.group_senses(gid):
+            if row.verified:
+                href = f'linked:{gid}/{row.sense_id}/{quote(row.member_key, safe="")}'
+                label = f'{escape(row.member)} · {ui("Sens")} {row.number}'
+                if self.current in self.entries and self.table.currentRow() >= 0 and (
+                        self.senses[self.table.currentRow()][0] == row.sense_id):
+                    label = f'<b>• {label}</b>'
+                links.append(f'<a href="{href}" title="{escape(row.definition)}">{label}</a>')
+            else:
+                links.append(f'{escape(row.member)} · {ui("À vérifier")}')
+        return '<p>' + ' &nbsp; | &nbsp; '.join(links) + '</p>'
+
+    def follow_member(self, url, parent=None):
+        if url.scheme() == 'linkgroup':
+            self.edit_sense_links(int(url.path()), parent)
+            return
+        gid, sid, member = url.path().split('/', 2)
+        try:
+            row = self.relationships.verified_sense(int(gid), member, int(sid))
+        except ReviewRequired as error:
+            warn(parent or self, error)
+            return
+        if self.current in self.entries and any(row[0] == int(sid) for row in self.senses):
+            if self.table.currentRow() >= 0 and self.senses[self.table.currentRow()][0] != int(sid):
+                self.save_location()
+        self.search.setText(row.member.partition(' (')[0])
+        self.filter()
+        self.jump(QUrl('sens/' + sid))
+        self.present(self)
+
+    def open_difficulty_match(self, checked=False, *, compare=False):
+        choices = [item for heading in self.difficulty_matches
+                   for item in difficulty_entries.sections(self.difficulties.index, heading)]
+        self.choose_passage(choices, self.difficulty_badge, compare)
+
+    def choose_passage(self, choices, anchor, compare):
+        if not choices:
+            self.statusBar().showMessage(review_message())
+            return
+        item = choices[0]
+        if len(choices)>1:
+            menu = QMenu(anchor)
+            for i,item in enumerate(choices):
+                book = difficulty_entries.book_name(item.book)
+                label = f'§ {item.section}  {item.preview}' if item.section else item.title
+                menu.addAction(f'{book} · {label}  ·  PDF {item.page}'.replace('&', '&&')).setData(i)
+            action = menu.exec_(anchor.mapToGlobal(anchor.rect().bottomLeft()))
+            menu.deleteLater()
+            if not action:
+                return
+            item = choices[action.data()]
+        if compare:
+            self.compare_passage(item, anchor.window())
+        else:
+            self.open_passage(item)
+
+    def open_passage(self, item, page=None):
+        books = self.difficulties
+        if item not in difficulty_entries.sections(books.index,item):
+            warn(self,ReviewRequired())
+            return
+        books.open_indexed(item, page or item.page)
+        self.present(books)
+
+    def difficulty_panel(self):
+        self.passages = []
+        self.rule_refs = []
+        parts = []
+        for heading in self.difficulty_matches:
+            book = escape(difficulty_entries.book_name(heading.book))
+            parts.append(f'<p style="margin:6px 0"><b>{book}</b> · {escape(heading.title)}</p>')
+            parts.append(self.passage_links(heading))
+        return ''.join(parts)
+
+    def passage_links(self, heading):
+        parts = []
+        repo = self.relationships
+        for item in difficulty_entries.sections(self.difficulties.index,heading):
+            number = len(self.passages)
+            self.passages.append(item)
+            label = f'§ {item.section} · ' if item.section else ''
+            parts.append(f'<p style="margin:5px 0"><a href="passage:{number}" title="{escape(item.preview)}">'
+                         f'{label}PDF {item.page} ↗</a>')
+            if item.end and item.end[0]>item.page:
+                parts.append(f' – <a href="difficulty:{number}/{item.end[0]}">PDF {item.end[0]} ↗</a>')
+            if self.rule_book:
+                parts.append(f' &nbsp; <a href="compare:{number}" style="color:#30578c">'
+                             f'{ui("Comparer avec une règle")}…</a>')
+            for link in repo.rule_links(item) if repo.enabled else ():
+                index = len(self.rule_refs)
+                self.rule_refs.append(link)
+                try:
+                    repo.resolve_rule(link, self.difficulties.directory)
+                    parts.append(f' &nbsp; <a href="linkedrule:{index}">{ui("Règle")} {link.rule_id} ↗</a> ')
+                except ReviewRequired:
+                    parts.append(f' &nbsp; {ui("Règle")} {link.rule_id} · {ui("À vérifier")} ')
+                parts.append(f'<a href="reviewrule:{index}">{ui("Vérifier le lien")}…</a>')
+            parts.append('</p>')
+        return ''.join(parts)
+
+    def compare_passage(self, item, parent, link=None):
+        if not self.rule_book:
+            return
+        books = self.difficulties
+        if item not in difficulty_entries.sections(books.index,item):
+            warn(parent,ReviewRequired())
+            return
+        # The scan can still be compared when OCR is unusable or the library has no link tables.
+        passage = Passage(item,'','')
+        if self.relationships.enabled:
+            try:
+                current = self.relationships.passage(item.book,item.title,item.section,books.directory)
+                if current.item == item:
+                    passage = current
+            except ReviewRequired:
+                pass
+        if not passage.digest and not difficulty_entries.source(books.directory,item.book).is_file():
+            QMessageBox.warning(parent,'PDF',ui('PDF introuvable · {}').format(item.book))
+            return
+        dialog = RuleDialog(parent,self.rule_book,passage,books.directory,link)
+        if dialog.exec_():
+            pane = self.sense_pane
+            if pane.sections and pane.sections[4]:
+                pane.sections[4] = self.difficulty_panel
+                if pane.nav.currentIndex()==4:
+                    pane.display(4)
+            if self.grammar and self.grammar_page.mode.currentIndex()==1:
+                self.grammar_page.display(self.grammar_page.results.currentItem())
+        dialog.deleteLater()
+
+    def rule_action(self, url):
+        number = int(url.path())
+        try:
+            if url.scheme() in ('linkedrule','reviewrule'):
+                link = self.rule_refs[number]
+                if url.scheme()=='linkedrule':
+                    _,rule = self.relationships.resolve_rule(link,self.difficulties.directory)
+                    self.jump(QUrl(f'rule/{rule.id}'))
+                else:
+                    passage = self.relationships.passage(link.book,link.heading,link.section,
+                                                         self.difficulties.directory)
+                    self.compare_passage(passage.item,self,link)
+            elif url.scheme()=='passage':
+                self.open_passage(self.passages[number])
+            else:
+                self.compare_passage(self.passages[number],self)
+        except ReviewRequired as error:
+            warn(self,error)
+
+    def rule_sources(self, rid):
+        if not self.relationships.enabled:
+            return ''
+        self.grammar_refs = self.relationships.rule_links(rule_id=rid)
+        html = []
+        for i, link in enumerate(self.grammar_refs):
+            try:
+                passage, _ = self.relationships.resolve_rule(link, self.difficulties.directory)
+                label = escape(passage.item.title) + (f' § {link.section}' if link.section else '')
+                book = escape(link.book.split(' - ')[0])
+                html.append(f'<p><a href="source:{i}">{book} · {label} ↗</a></p>')
+            except ReviewRequired:
+                html.append(f'<p>{escape(link.heading)} · {review_message()}</p>')
+        return ''.join(html)
+
+    def follow_rule_source(self, url):
+        if url.scheme() == 'source':
+            link = self.grammar_refs[int(url.path())]
+            try:
+                passage, _ = self.relationships.resolve_rule(link, self.difficulties.directory)
+                self.open_passage(passage.item)
+            except ReviewRequired as error:
+                warn(self.grammar_page, error)
 
     def refresh_nuance_panel(self):
         pane = self.sense_pane
@@ -689,7 +990,12 @@ class Dictionary(QMainWindow):
         self.edit_card(data, links)
 
     def resize_rows(self):
-        QTimer.singleShot(0, self.table.resizeRowsToContents)
+        QTimer.singleShot(0, self.fit_senses)
+
+    def fit_senses(self):
+        self.table.resizeRowsToContents()
+        if self.table.currentItem():
+            self.table.scrollToItem(self.table.currentItem())
 
     def focus_search(self):
         page = self.tabs.currentWidget()
@@ -712,6 +1018,10 @@ class Dictionary(QMainWindow):
             self.aliases.setdefault(form.casefold(), set()).add(lid)
         for query, lid in self.db.execute('SELECT requete,lexeme_id FROM variantes_requetes'):
             self.aliases.setdefault(query.casefold(), set()).add(lid)
+        self.synonym_targets = {}
+        for alias, ids in self.aliases.items():
+            name = link_key(alias)
+            self.synonym_targets[name] = ids if name not in self.synonym_targets else self.synonym_targets[name] | ids
         self.done = {r[0].casefold() for r in self.db.execute('SELECT word FROM entries')}
         self.known = {r[0].casefold(): r[0] for r in self.db.execute(
             'SELECT word FROM frequencies ORDER BY rank')}
@@ -782,7 +1092,8 @@ class Dictionary(QMainWindow):
         key = term.casefold()
         if key in self.aliases or key in self.known or key in self.done:
             self.follow(self.known.get(key, term))
-        elif visual_catalog.matches(self.db,term) or self.nuances.panel(term):
+        elif (visual_catalog.matches(self.db,term) or self.nuances.panel(term)
+              or difficulty_entries.matches(self.difficulties.index, term)):
             self.follow(term)
         elif self.list.count():
             self.choose(self.list.item(0))
@@ -816,7 +1127,7 @@ class Dictionary(QMainWindow):
                 self.recent_settings.setValue('recentWords', self.recent)
                 self.recent_settings.sync()
         if self.current is not None and self.current != target:
-            self.history.append((self.current, self.table.currentRow()))
+            self.save_location()
         self.current = target
         self.back.setEnabled(bool(self.history))
         self.back_action.setEnabled(bool(self.history) and self.tabs.currentIndex() == 0)
@@ -824,14 +1135,29 @@ class Dictionary(QMainWindow):
         if not self.loading:
             self.statusBar().clearMessage()
 
+    def save_location(self):
+        row = self.table.currentRow()
+        sid = self.senses[row][0] if self.current in self.entries and row >= 0 else None
+        lookup = self.lookup_term if self.current in self.entries else self.current
+        self.history.append((self.current, sid, lookup, self.sense_pane.nav.currentIndex(),
+                             self.detail.verticalScrollBar().value()))
+
     def previous(self):
-        target, row = self.history.pop()
+        target, sid, lookup, section, scroll = self.history.pop()
         self.current = None
-        self.search.clear()
-        if isinstance(target, int):
-            self.open_entry(target, row)
+        self.search.setText(lookup)
+        self.filter()
+        if target in self.entries:
+            self.open_entry(target, term=lookup)
+            for row, sense in enumerate(self.senses):
+                if sense[0] == sid:
+                    self.table.setCurrentCell(row, 1)
+                    break
         else:
-            self.follow(target)
+            self.follow(lookup)
+        if section >= 0 and self.sense_pane.has_navigation() and self.sense_pane.nav.isTabEnabled(section):
+            self.sense_pane.nav.setCurrentIndex(section)
+            self.detail.verticalScrollBar().setValue(scroll)
 
     def update_visual(self, *terms):
         self.visual_hits = visual_catalog.matches(self.db, *terms)
@@ -870,16 +1196,22 @@ class Dictionary(QMainWindow):
         self.remember(term)
         self.title.setText(term)
         self.update_visual(term)
+        self.update_relationships(term, term)
         self.ipa.clear()
         self.table.setRowCount(0)
         self.table.hide()
         self.suggestion.hide()
         self.card_action.setEnabled(False)
-        self.offer.setVisible(bool(term) and key not in self.done)
+        self.offer.setVisible(bool(term) and key not in self.done and not self.trial)
         self.offer.setText(ui('Charger « {} » avec {}…').format(term, DEFAULT_MODEL))
         panel = self.nuances.panel(term)
-        if panel:
-            self.sense_pane.show_sections([''] * (self.sense_pane.nav.count()-1) + [panel], True)
+        if panel or self.difficulty_matches:
+            sections = [''] * self.sense_pane.nav.count()
+            sections[-1] = panel
+            if self.difficulty_matches:
+                sections[4] = self.difficulty_panel
+            # Preserve the Nuances landing page for reference-only matches.
+            self.sense_pane.show_sections(sections, True, preferred=len(sections)-1)
             return
         self.sense_pane.hide_navigation()
         self.detail.setPlainText(ui('Aucun lexème trouvé lors de la recherche précédente.')
@@ -903,6 +1235,7 @@ class Dictionary(QMainWindow):
             FROM sens s LEFT JOIN details_sens d ON d.sens_id=s.id
             WHERE s.lexeme_id=? ORDER BY s.numero,s.id""", (lid,)).fetchall()
         self.senses = [row[:5] for row in rows]
+        self.update_relationships(lemma, self.lookup_term, lid)
         self.table.setRowCount(len(self.senses))
         self.suggestion.setVisible(bool(self.senses))
         self.card_action.setEnabled(bool(self.senses))
@@ -934,11 +1267,9 @@ class Dictionary(QMainWindow):
             return
         row = self.table.currentRow()
         sense = self.senses[row] if 0 <= row < len(self.senses) else None
+        self.synonyms.highlight(sense[0] if sense else None)
         sections, self.targets = render(self.db, self.entries[lid], sense, self.aliases, self.done)
-        books = self.difficulties
-        self.difficulty_matches = difficulty_entries.matches(books.index, self.entries[lid][1])
-        sections.append((lambda: difficulty_entries.render(
-            books.index, books.directory, self.difficulty_matches)) if self.difficulty_matches else '')
+        sections.append(self.difficulty_panel if self.difficulty_matches else '')
         _, lemma, category, _, _ = self.entries[lid]
         sections[1] = dictionary_combinations(self.db, lemma, sections[1])
         sections.append((lambda: valence(self.db, lid, sense[0] if sense else None))
@@ -982,6 +1313,13 @@ class Dictionary(QMainWindow):
             self.jump(QUrl('robert/' + url.path()))
         elif url.scheme() == 'nuance':
             self.show_nuances(int(url.path()))
+        elif url.scheme() in ('linkgroup', 'linked'):
+            self.follow_member(url)
+        elif url.scheme() in ('compare', 'linkedrule', 'reviewrule', 'passage'):
+            self.rule_action(url)
+        elif url.scheme()=='difficulty':
+            number,page = map(int,url.path().split('/'))
+            self.open_passage(self.passages[number],page)
         elif url.scheme() == 'lexeme':
             self.open_entry(int(url.path()))
         elif url.scheme() == 'word':
@@ -996,12 +1334,6 @@ class Dictionary(QMainWindow):
                     break
         elif url.scheme() in ('first', 'second', 'listen', 'quiz', 'soundcard'):
             self.sound_action(url.scheme(), int(url.path()))
-        elif url.scheme() == 'entry':
-            self.detail.scrollToAnchor('entry' + url.path())
-        elif url.scheme() == 'difficulty':
-            number, page = map(int, url.path().split('/'))
-            self.difficulties.open_indexed(self.difficulty_matches[number], page)
-            self.present(self.difficulties)
         elif not url.scheme() and url.path().isdigit():
             self.follow(self.targets[int(url.path())])
 
@@ -1103,7 +1435,7 @@ class Dictionary(QMainWindow):
 
     def request(self):
         term = self.current
-        if self.loading or not isinstance(term, str):
+        if self.trial or self.loading or not isinstance(term, str):
             return
         budget, ok = QInputDialog.getDouble(self, ui('Chargement payant'),
             ui('Charger « {} » via OpenAI ({}) ?\nBudget maximal estimé en USD').format(term, DEFAULT_MODEL),
@@ -1154,7 +1486,7 @@ class Dictionary(QMainWindow):
         if self.books:
             self.books.d_phrase.close()
             self.books.d_search.close()
-        for window in (self.visual_view,self.books,self.grammar_page,self.robert,self.difficulties,self.nuances,self.questions):
+        for window in (self.missions,self.visual_view,self.books,self.grammar_page,self.robert,self.difficulties,self.nuances,self.questions):
             if window:
                 window.close()
         self.review.timer.stop()
@@ -1174,20 +1506,39 @@ def restart_on_language_change(window):
         QApplication.exit(42)
 
 
+def open_trial(path, language):
+    from library_db import consolidated
+    path = path.expanduser().resolve()
+    if not path.is_file() or (DB.exists() and path.samefile(DB)) or not consolidated(path):
+        raise ValueError('Choose a disposable consolidated library copy.')
+    db = sqlite3.connect(path.as_uri() + '?mode=rw', uri=True)
+    db.execute('PRAGMA foreign_keys=ON')
+    if not Relationships(db).enabled:
+        db.close()
+        raise ValueError('Apply Missions migration 0002 to the copy first.')
+    return db, Dictionary(db, grammar_path=path, language=language)
+
+
 if __name__ == '__main__':
     configure_platform(sys.platform, os.environ)
     app = QApplication(sys.argv)
     options = startup_options(app.arguments()[1:])
-    if not DB.exists():
+    if options.missions_copy:
+        try:
+            db, window = open_trial(options.missions_copy, options.language)
+        except (ValueError, sqlite3.Error) as error:
+            sys.exit(str(error))
+    elif not DB.exists():
         QMessageBox.warning(None, ui('Dictionnaire'), ui('Initialisez la base avec python src/load.py --budget 0'))
         sys.exit(1)
-    from library_db import consolidated, restore_files, component
-    if consolidated():
-        restore_files()
-    db = sqlite3.connect(DB)
-    initialize_schema(db)
-    window = Dictionary(db, component('apprentissage.db'), Path(reference_db()), language=options.language)
-    window.settings.language_changed.connect(lambda: restart_on_language_change(window))
+    else:
+        from library_db import consolidated, restore_files, component
+        if consolidated():
+            restore_files()
+        db = sqlite3.connect(DB)
+        initialize_schema(db)
+        window = Dictionary(db, component('apprentissage.db'), Path(reference_db()), language=options.language)
+        window.settings.language_changed.connect(lambda: restart_on_language_change(window))
     window.show()
     QTimer.singleShot(0, lambda: window.open_startup(options))
     result = app.exec_()

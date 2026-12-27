@@ -2,7 +2,6 @@
 from contextlib import closing
 from dataclasses import dataclass
 from functools import lru_cache
-from html import escape
 from pathlib import Path
 import re
 import sqlite3
@@ -29,6 +28,9 @@ class Heading:
     mark: tuple
     end: tuple | None
     next_title: str
+    entry: int = 0
+    section: int = 0
+    preview: str = ''
 
 
 def page_table(db):
@@ -46,14 +48,14 @@ def headings(index, stamp):
     result = {}
     with closing(connect(index)) as db:
         rows = db.execute(
-            'SELECT book,title,page,x,y,w,h FROM outline WHERE section=0 ORDER BY book,entry'
+            'SELECT book,title,page,x,y,w,h,entry FROM outline WHERE section=0 ORDER BY book,entry'
         ).fetchall()
-    for i, (book, title, page, *mark) in enumerate(rows):
+    for i, (book, title, page, *mark, entry) in enumerate(rows):
         if not title or Path(book).name != book:
             continue
         following = rows[i+1] if i+1 < len(rows) and rows[i+1][0] == book else None
         item = Heading(book, title, page, tuple(mark), following[2:5] if following else None,
-                       following[1] if following else '')
+                       following[1] if following else '', entry)
         for name in set(re.split(r'\s*[,;/]\s*', title)):
             if name:
                 result.setdefault(key(name), []).append(item)
@@ -67,9 +69,53 @@ def matches(index, word):
         return ()
 
 
+def book_name(book):
+    name = Path(book).stem
+    return next((label for label in ('Hanse', 'Larousse') if label.lower() in name.lower()), name)
+
+
+def entries(db, book):
+    """Yield section starts, preserving the following boundary for reviewed links."""
+    if Path(book).name != book:
+        return
+    # Older custom indexes may contain only the heading and its coordinates.
+    fields = {row[1] for row in db.execute('PRAGMA table_info(outline)')}
+    preview = 'preview' if 'preview' in fields else "''"
+    rows = db.execute(f"""SELECT title,entry,page,x,y,w,h,section,{preview} FROM outline
+                          WHERE book=? ORDER BY entry,rowid""", (book,)).fetchall()
+    for i,(title,entry,page,x,y,w,h,section,hint) in enumerate(rows):
+        following = rows[i+1] if i+1<len(rows) else None
+        if not section and following and following[1]==entry and following[7]:
+            continue
+        yield Heading(book,title,page,(x,y,w,h),following[2:5] if following else None,
+                      (following[8] or following[0]) if following else '',entry,section,hint or '')
+
+
+@lru_cache(maxsize=6)
+def book_entries(index, stamp, book):
+    with closing(connect(index)) as db:
+        grouped = {}
+        for item in entries(db,book):
+            grouped.setdefault(item.entry,[]).append(item)
+        return grouped
+
+
+def sections(index, heading):
+    try:
+        grouped = book_entries(index,index.stat().st_mtime_ns,heading.book)
+        return [item for item in grouped.get(heading.entry,()) if item.title==heading.title]
+    except (OSError,sqlite3.Error):
+        return []
+
+
 def source(directory, book):
     path = directory / book
     return path if path.is_file() else directory.parent / book
+
+
+def column_split(edition, number, width):
+    # Larousse has mirrored inner margins on recto and verso pages.
+    return (175 if number % 2 else 163) if edition == 'Larousse' else width
 
 
 def excerpt(doc, item, edition):
@@ -79,8 +125,7 @@ def excerpt(doc, item, edition):
     stop, end_x, end_y = item.end or (min(last, len(doc)), 999, 9999)
     for number in range(item.page, min(stop, len(doc)) + 1):
         page = doc[number-1]
-        # Larousse has mirrored inner margins on recto and verso pages.
-        split = (175 if number % 2 else 163) if columns == 2 else page.rect.width
+        split = column_split(edition, number, page.rect.width)
         edges = (0, split, page.rect.width) if columns == 2 else (0, split)
         for col in range(columns):
             start_col = int(item.mark[0] >= split)
@@ -101,59 +146,16 @@ def excerpt(doc, item, edition):
                 yield number, text
 
 
-def stored_text(index, item):
-    """Use the page index when a searchable copy is unavailable."""
-    end = item.end[0] if item.end else item.page
-    with closing(connect(index)) as db:
-        for number, body in db.execute(
-                f'SELECT page,body FROM {page_table(db)} WHERE book=? AND page BETWEEN ? AND ? ORDER BY page',
-                (item.book, item.page, end)):
-            if number == item.page:
-                start = body.casefold().find(item.title.casefold())
-                if start >= 0:
-                    body = body[start:]
-            if number == end and item.next_title:
-                pos = body.casefold().find(item.next_title.casefold(), 1)
-                if pos >= 0:
-                    body = body[:pos]
-            if body.strip():
-                yield number, body
-
-
-def render(index, directory, items):
-    from interface_language import ui
-    parts = []
-    jumps = []
-    for i, item in enumerate(items):
-        path = source(directory, item.book)
-        copy = ROOT / 'exports' / (path.stem + ' - OCR.pdf')
-        edition = None
-        pages = []
-        try:
-            with pdf.open(copy if copy.is_file() else path) as doc:
-                edition = difficulty_index.edition(path, len(doc))
-                pages = list(excerpt(doc, item, edition))
-        except (OSError, RuntimeError, ValueError):
-            pass
-        if not pages:
-            try:
-                pages = list(stored_text(index, item))
-            except (OSError, sqlite3.Error):
-                pass
-        label = escape(edition or path.stem)
-        jumps.append(f'<a href="entry:{i}">{label} · p. {item.page}</a>')
-        parts.append(f'<h3><a name="entry{i}">{label}</a> · {escape(item.title)}</h3>')
-        previous = None
-        for number, text in pages or [(item.page, 'Texte indisponible.')]:
-            if number != previous:
-                previous = number
-                parts.append(f'<a href="difficulty:{i}/{number}" style="color:#14675f">'
-                             + ui('Ouvrir dans Difficultés · PDF {} ↗').format(number) + '</a>')
-            text = re.sub(r'\xad\s*', '', text)
-            text = re.sub(r'(?<=\w)-\s*\n\s*(?=[a-zà-ÿ])', '', text)
-            for paragraph in re.split(r'\n\s*(?=\d{1,2}\s*\.\s|[©@]\s)|\n\s*\n', text):
-                if paragraph.strip():
-                    parts.append('<p>' + escape(' '.join(paragraph.split())) + '</p>')
-    if len(jumps) > 1:
-        parts.insert(0, ' &nbsp;·&nbsp; '.join(jumps))
-    return ''.join(parts)
+def read_excerpt(directory, item):
+    path = source(directory, item.book)
+    copy = ROOT / 'exports' / (path.stem + ' - OCR.pdf')
+    edition = None
+    pages = []
+    try:
+        use_ocr = copy.is_file() and (not path.is_file() or copy.stat().st_mtime >= path.stat().st_mtime)
+        with pdf.open(copy if use_ocr else path) as doc:
+            edition = difficulty_index.edition(path, len(doc))
+            pages = list(excerpt(doc, item, edition))
+    except (OSError, RuntimeError, ValueError):
+        pass
+    return pages

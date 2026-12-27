@@ -204,6 +204,8 @@ class Grammar(QWidget):
         split = QSplitter()
         self.results = QListWidget()
         self.text = QTextBrowser()
+        self.text.setOpenLinks(False)
+        self.text.anchorClicked.connect(app.follow_rule_source)
         self.text.document().setDocumentMargin(22)
         self.text.setContextMenuPolicy(Qt.CustomContextMenu)
         self.text.customContextMenuRequested.connect(lambda pos: app.menu(self.text, pos))
@@ -278,9 +280,11 @@ class Grammar(QWidget):
                                           'AND role="target" ORDER BY id LIMIT 1', (rid,)).fetchone()
             ids = [r[0] for r in self.db.execute('SELECT concept_id FROM concept_examples WHERE example_id=?', (rid,))]
         elif mode == 1:
-            statement, explanation = self.db.execute('SELECT statement,explanation FROM rules WHERE id=?', (rid,)).fetchone()
+            statement, explanation, status = self.db.execute(
+                'SELECT statement,explanation,status FROM rules WHERE id=?', (rid,)).fetchone()
             self.body = explanation or statement
-            self.source += ' · brouillon'
+            state = {'draft': 'Brouillon', 'reviewed': 'Vérifiée', 'rejected': 'Rejetée'}
+            self.source = f'{ui("Grammaire")} · {ui("Règle")} {rid} · {ui(state.get(status, status))}'
             ids = [r[0] for r in self.db.execute('SELECT concept_id FROM rule_concepts WHERE rule_id=?', (rid,))]
         else:
             self.body = self.db.execute('SELECT description FROM concepts WHERE id=?', (rid,)).fetchone()[0] or ''
@@ -295,8 +299,9 @@ class Grammar(QWidget):
         if self.target:
             a, b = self.target
             body = escape(self.body[:a]) + '<span style="background:#ffe6a9">' + escape(self.body[a:b]) + '</span>' + escape(self.body[b:])
+        sources = self.app.rule_sources(rid) if mode == 1 else ''
         self.text.setHtml(f'<h3>{escape(self.heading)}</h3><p style="font-size:21px">{body.replace(chr(10),"<br>")}</p>'
-                          f'<p style="color:#586975">{escape(self.source)}</p>')
+                          f'<p style="color:#586975">{escape(self.source)}</p>' + sources)
 
         if mode == 0:
             self.marked(self.app.flagged(self.links[0]))

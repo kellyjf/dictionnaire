@@ -211,9 +211,13 @@ class Catalogue:
             for name in {key(lemma(w)) for w in group.terms()}:
                 self.by_word[name].append(group)
 
-    def panel(self, *words, show_english=True):
+    def matching(self, *words):
         found = {g.id: g for word in words for g in self.by_word.get(key(word), ())}
-        return '<hr>'.join(g.html(True, show_english=show_english) for g in found.values())
+        return list(found.values())
+
+    def panel(self, *words, show_english=True, links=None):
+        return '<hr>'.join((links(g.id) if links else '') + g.html(True, show_english=show_english)
+                           for g in self.matching(*words))
 
 
 class ComparisonView(QTextBrowser):
@@ -224,6 +228,7 @@ class ComparisonView(QTextBrowser):
         self.group = None
         self.picture = QImage()
         self.show_english = True
+        self.links_html = ''
 
     def show_group(self, group):
         self.group = group
@@ -255,8 +260,8 @@ class ComparisonView(QTextBrowser):
             picture = (f'<p align="center"><img src="nuance:picture" width="{width}" '
                        f'height="{height}"></p>')
         column, sizes = self.word_layout()
-        self.setHtml(self.group.html(picture=picture, show_english=self.show_english,
-                                     column=column, sizes=sizes))
+        self.setHtml(self.links_html + self.group.html(picture=picture, show_english=self.show_english,
+                                                       column=column, sizes=sizes))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -276,7 +281,8 @@ class Nuances(QWidget):
     def __init__(self, app):
         super().__init__(app, Qt.Window)
         self.app = app
-        self.catalogue = Catalogue()
+        repo = getattr(app, 'relationships', None)
+        self.catalogue = Catalogue(repo.path) if repo and repo.enabled and repo.path else Catalogue()
         self.settings = app.recent_settings
         self.last_group = (self.settings.value('nuances/lastGroup', 0, type=int)
                            if self.settings is not None else None)
@@ -406,7 +412,8 @@ class Nuances(QWidget):
             self.all_words.setChecked(True)
 
     def panel(self, *words):
-        return self.catalogue.panel(*words, show_english=self.english.isChecked())
+        return self.catalogue.panel(*words, show_english=self.english.isChecked(),
+                                    links=getattr(self.app, 'member_links', None))
 
     def change_english(self, enabled):
         self.text.show_english = enabled
@@ -616,6 +623,7 @@ class Nuances(QWidget):
             if dialog.pending_image is not None and self.group and self.group.id == dialog.gid:
                 self.save_picture(dialog.pending_image)
             if self.app.current in self.app.entries:
+                self.app.update_relationships(self.app.title.text(), self.app.lookup_term, self.app.current)
                 self.app.describe()
             elif self.app.title.text():
                 self.app.refresh_nuance_panel()
@@ -681,12 +689,16 @@ class Nuances(QWidget):
         self.attach.setEnabled(bool(self.group))
         self.generate_action.setText(ui('Régénérer avec OpenAI…') if self.group and self.group.picture.is_file()
                                      else ui('Illustrer avec OpenAI…'))
+        if self.group and hasattr(self.app, 'member_links'):
+            self.text.links_html = self.app.member_links(self.group.id)
         self.text.show_group(self.group)
         if not self.group:
             self.text.setPlainText(self.catalogue.error or ui('Aucun groupe trouvé.'))
 
     def link(self, url):
-        if url.scheme() == 'scan':
+        if url.scheme() in ('linkgroup', 'linked'):
+            self.app.follow_member(url, self)
+        elif url.scheme() == 'scan':
             if not PDF.is_file():
                 QMessageBox.warning(self, 'Nuances', ui('Nuances.pdf introuvable'))
                 return

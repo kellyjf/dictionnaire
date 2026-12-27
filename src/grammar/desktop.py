@@ -1,6 +1,7 @@
 """Book, hierarchy and sentence widgets for the dictionary."""
 from interface_language import english_checkbox, ui
 from desktop_style import caption, decorate, icon
+from pdf_zoom import PdfMenu, PdfZoom
 import sys, os, html, subprocess, unicodedata
 from . import server as Q, prefs as P
 C = Q.C
@@ -57,7 +58,12 @@ def render_page(code, pdf_page, half, hl=None, zoom=1.0, fit=None, mode="page"):
     if code not in _docs:
         path = C.reference_pdf(code)
         _docs[code] = pymupdf.open(path)
-    page = _docs[code][pdf_page - 1]
+    return page_pixmap(_docs[code][pdf_page - 1], half, hl, zoom, fit, mode)
+
+
+def page_pixmap(page, half, hl, zoom, fit, mode):
+    """Render the same indexed rectangle in both the full reader and the comparison pane."""
+    import pymupdf
     W, H = page.rect.width, page.rect.height
     clip = pymupdf.Rect(0, 0, W, H)
     if half == "L":
@@ -679,8 +685,22 @@ class App(QMainWindow):
         nav.addStretch(); nav.addWidget(self.b_open)
         pl.addLayout(nav)
         self.page_img = QLabel(alignment=Qt.AlignHCenter | Qt.AlignTop)
-        self.page_scroll = FitScroll(self); self.page_scroll.setWidget(self.page_img); self.page_scroll.setWidgetResizable(True)
-        self.page_scroll.setStyleSheet("QScrollArea { background: #e9e7e1; }")
+        self.page_scroll = FitScroll(self)
+        self.page_scroll.setWidget(self.page_img)
+        self.page_scroll.setAlignment(Qt.AlignHCenter | Qt.AlignTop)
+        self.zoom_input = PdfZoom(self.page_scroll, lambda: self.zoom, self.set_zoom, lambda: self.cur_page)
+        self.page_menu = PdfMenu(self.page_scroll)
+        self.page_menu.button(self.b_prev, "Alt+PgUp")
+        self.page_menu.button(self.b_next, "Alt+PgDown")
+        jump = self.page_menu.command(ui("Aller à la page du PDF…"), "Ctrl+G", self.focus_page_number)
+        self.page_spin.setToolTip(jump.text() + "  ·  " + jump.shortcut().toString(QKeySequence.NativeText))
+        self.page_menu.addSeparator()
+        self.page_menu.button(self.b_zoom_out, "Ctrl+-")
+        self.page_menu.button(self.b_zoom_in, "Ctrl++")
+        self.page_menu.command(ui("Ajuster à la largeur"), "Ctrl+0", lambda: self.fit_page("width"))
+        self.page_menu.command(ui("Page entière"), "Ctrl+Shift+0", lambda: self.fit_page("page"))
+        self.page_menu.addSeparator()
+        self.page_menu.button(self.b_open)
         pl.addWidget(self.page_scroll)
         self.ttabs.addTab(pdfw, ui("Page du PDF"))
         self.ttabs.setCurrentIndex(0 if self.cfg["app"].get("default_view") == "texte" else 1)   # PDF page by default
@@ -821,6 +841,10 @@ class App(QMainWindow):
         return h
 
     # pages: within the section (◀ ▶), or anywhere in the book (spin box)
+    def focus_page_number(self):
+        self.page_spin.setFocus(Qt.ShortcutFocusReason)
+        self.page_spin.selectAll()
+
     def step(self, d):
         if self.free is None:
             self.show_page(self.page_i + d)
@@ -855,12 +879,19 @@ class App(QMainWindow):
         self.b_prev.setEnabled(i > 0); self.b_next.setEnabled(i < len(pages) - 1)
 
     def fit_area(self):
-        vp = self.page_scroll.viewport().size()
+        vp = self.page_scroll.maximumViewportSize()
         return (vp.width() - 16, vp.height() - 4)        # leave room for a vertical scroll bar
+
+    def fit_page(self, mode):
+        if self.fit_box.currentData() == mode:
+            self.set_zoom(1.0)
+        else:
+            self.fit_box.setCurrentIndex(self.fit_box.findData(mode))
 
     def render(self, pdf_page, half, hl=None):
         self.cur_page = (self.topic["code"], pdf_page, half, hl)
         self.page_img.setPixmap(render_page(self.topic["code"], pdf_page, half, hl, self.zoom, self.fit_area(), self.fit_mode))
+        self.page_img.adjustSize()
         self.page_spin.blockSignals(True); self.page_spin.setValue(pdf_page); self.page_spin.blockSignals(False)
 
     def goto_pdf_page(self, n, half=None):
@@ -884,6 +915,7 @@ class App(QMainWindow):
         if getattr(self, "cur_page", None) and self.ttabs.currentIndex() == 1:
             code, pg, half, hl = self.cur_page
             self.page_img.setPixmap(render_page(code, pg, half, hl, self.zoom, self.fit_area(), self.fit_mode))
+            self.page_img.adjustSize()
 
     def open_current_pdf(self):
         if self.topic:

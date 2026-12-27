@@ -65,6 +65,14 @@ and generated examples when deploying code.
 
 Keep dictionary combinations tied to their sense or lexeme. Show Robert
 articles separately in the same tab and label Luna examples in purple.
+Show synonyms and antonyms together above the definitions in distinct
+colors. Keep Usage focused on PDF links and make rule comparison easy
+to find from the dictionary and the marked source page. In the comparison
+pane, use grammar OCR for search and show the marked PDF for reading.
+Keep book contents and page browsing available without crowding the
+comparison. Let the outline and the grammar PDF share the same space.
+Support Mac Control-click and secondary click on grammar PDFs in both
+the full browser and the comparison pane.
 Denver sync includes reference artwork, manuals and the exercise pack
 even with --skip-db. Leave personal practice profiles and preferences local.
 

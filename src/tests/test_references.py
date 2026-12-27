@@ -212,6 +212,75 @@ class ReferenceTests(unittest.TestCase):
         b.close()
         self.assertTrue(b.d_phrase.isVisible())
 
+    def test_grammar_pdf_menu_on_page_and_margin(self):
+        from PyQt5.QtCore import QSettings
+        from PyQt5.QtGui import QContextMenuEvent, QPixmap
+        from PyQt5.QtTest import QSignalSpy, QTest
+        from grammar import desktop
+        from grammar_bridge import browser
+
+        settings = QSettings(str(self.root / "reader.ini"), QSettings.IniFormat)
+        counts = dict(concepts=0, topics=0, passages=0, examples=0, rules=0)
+        meta = dict(sources=[], trees=[], counts=counts)
+        with (
+            patch.object(desktop.Q, "api_meta", return_value=meta),
+            patch.object(desktop.Q, "api_topics", return_value=[]),
+            patch.object(desktop.Q, "api_concepts", return_value=[]),
+            patch.object(desktop.P, "load_config", return_value=desktop.P.DEFAULTS),
+            patch.object(desktop.P, "HISTORY", self.root / "history.json"),
+            patch.object(desktop, "QSettings", return_value=settings),
+        ):
+            b = browser(self.window)
+        self.addCleanup(b.d_phrase.close)
+        self.addCleanup(b.close)
+        # A deferred resize must not render the synthetic book in the next test.
+        self.addCleanup(b.page_scroll._t.stop)
+        b.resize(800, 560)
+        b.guide.hide()
+        b.ttabs.show()
+        b.show()
+        b.topic = dict(code="test", source_id=1)
+        b.sources[1] = dict(pdf_pages=2, layout="single")
+        with patch.object(desktop, "render_page", return_value=QPixmap(900, 980)):
+            b.goto_pdf_page(1)
+            QTest.qWait(50)
+            menu = b.page_menu
+            self.addCleanup(menu.hide)
+            opened = QSignalSpy(menu.aboutToShow)
+            with patch("pdf_zoom.sys.platform", "darwin"):
+                QTest.mouseClick(b.page_img, Qt.LeftButton, Qt.ControlModifier)
+                self.assertFalse(menu.isVisible())  # Command-click
+                QTest.mouseClick(b.page_img, Qt.LeftButton, Qt.MetaModifier)
+            self.assertIs(self.app.activePopupWidget(), menu)
+            self.assertIsNone(b.zoom_input.drag)
+            pos = b.page_img.rect().center()
+            event = QContextMenuEvent(QContextMenuEvent.Mouse, pos, b.page_img.mapToGlobal(pos))
+            self.app.sendEvent(b.page_img, event)
+            self.assertEqual(len(opened), 1)
+            actions = {a.shortcut().toString(): a for a in menu.actions()}
+            self.assertFalse(actions["Alt+PgUp"].isEnabled())
+            QTest.mouseClick(menu, Qt.LeftButton, pos=menu.actionGeometry(actions["Alt+PgDown"]).center())
+            self.assertEqual(b.cur_page[1], 2)
+            self.assertFalse(actions["Alt+PgDown"].isEnabled())
+            self.assertTrue(actions["Alt+PgUp"].isEnabled())
+            QTest.mouseClick(b.page_scroll.viewport(), Qt.RightButton)
+            self.assertTrue(menu.isVisible())
+            self.assertEqual(len(opened), 2)
+            QTest.mouseClick(menu, Qt.LeftButton, pos=menu.actionGeometry(actions["Ctrl+G"]).center())
+            self.assertTrue(b.page_spin.hasFocus())
+            QTest.keyClicks(b.page_spin, "1")
+            QTest.keyClick(b.page_spin, Qt.Key_Return)
+            self.assertEqual(b.cur_page[1], 1)
+            actions["Ctrl++"].trigger()
+            self.assertGreater(b.zoom, 1)
+            QTest.keyClick(b.page_scroll, Qt.Key_0, Qt.ControlModifier)
+            self.assertEqual((b.zoom, b.fit_mode), (1, "width"))
+            actions["Ctrl++"].trigger()
+            actions["Ctrl+0"].trigger()
+            self.assertEqual(b.zoom, 1)
+            actions["Ctrl+Shift+0"].trigger()
+            self.assertEqual(b.fit_mode, "page")
+
     def test_pdf_zoom_inputs_and_pan(self):
         from PyQt5.QtCore import QPoint
         from PyQt5.QtGui import QNativeGestureEvent, QWheelEvent

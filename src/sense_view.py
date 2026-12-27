@@ -6,7 +6,80 @@ from itertools import zip_longest
 from PyQt5.QtCore import Qt, QSize
 from PyQt5.QtGui import QTextDocument
 from PyQt5.QtWidgets import QStyledItemDelegate, QStyleOptionViewItem, QStyle
-from PyQt5.QtWidgets import QTextBrowser, QWidget, QTabBar, QVBoxLayout, QComboBox
+from PyQt5.QtWidgets import (QTextBrowser, QWidget, QTabBar, QVBoxLayout, QComboBox,
+                             QPushButton, QScrollArea, QFrame)
+
+
+class RelationStrip(QScrollArea):
+    """Keep the targets in a stable order and reserve the width of the bold form."""
+    def __init__(self, follow):
+        super().__init__()
+        self.follow = follow
+        self.setFrameShape(QFrame.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setWidget(QWidget())
+        self.buttons = []
+        self.antonyms = []
+        self.setStyleSheet("""
+            QPushButton {background:#e9f3f1; color:#14675f; border:1px solid transparent;
+                         font-size:14px; border-radius:12px; padding:2px 6px; min-height:18px}
+            QPushButton:checked {font-weight:bold; background:#ccece4; color:#075c54}
+            QPushButton[opposite="true"] {background:#fbeee7; color:#93401f}
+            QPushButton[opposite="true"]:checked {font-weight:bold; background:#f8d8c8; color:#883416}
+            QPushButton:hover, QPushButton:focus {border-color:#328780}
+            QPushButton[opposite="true"]:hover, QPushButton[opposite="true"]:focus {border-color:#a34720}
+        """)
+        self.hide()
+
+    def load(self, synonyms, senses, antonyms=()):
+        for _, button in self.buttons + self.antonyms:
+            button.hide()
+            button.deleteLater()
+        self.buttons.clear()
+        self.antonyms.clear()
+        numbers = {row[0]: str(row[1]) for row in senses}
+        self.add_terms(synonyms, numbers, False)
+        self.add_terms(antonyms, numbers, True)
+        self.setVisible(bool(self.buttons or self.antonyms))
+        self.verticalScrollBar().setValue(0)
+        self.arrange()
+
+    def add_terms(self, terms, numbers, opposite):
+        group = self.antonyms if opposite else self.buttons
+        label = ui('Antonymes') if opposite else ui('Synonymes')
+        for term in terms:
+            button = QPushButton('• ' + term.label, self.widget())
+            button.setProperty('opposite', opposite)
+            button.setAccessibleName(label + ' · ' + term.label)
+            button.setCheckable(True)
+            button.setChecked(True)
+            button.setToolTip(label + ' · ' + ui('Sens') + ' ' + ', '.join(numbers[s] for s in term.senses))
+            button.clicked.connect(lambda _, word=term.label: self.follow(word))
+            button.ensurePolished()
+            button.setFixedSize(button.sizeHint().width()+6, 26)
+            button.show()
+            group.append((term, button))
+
+    def highlight(self, sid):
+        for term, button in self.buttons + self.antonyms:
+            active = sid in term.senses
+            button.setChecked(active)
+            button.setText(('• ' if active else '') + term.label)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.arrange()
+
+    def arrange(self):
+        width = max(1, self.width()-15)
+        x = y = 0
+        for _, button in self.buttons + self.antonyms:
+            if x and x + button.width() > width:
+                x, y = 0, y + 30
+            button.move(x, y)
+            x += button.width() + 5
+        self.widget().resize(width, y+26)
+        self.setFixedHeight(min(86, y+26))
 
 
 class GlossDelegate(QStyledItemDelegate):
@@ -97,7 +170,7 @@ class SensePane(QWidget):
             self.browser.setHtml(self.sections[index])
             self.browser.verticalScrollBar().setValue(0)
 
-    def show_sections(self, sections, reset=False):
+    def show_sections(self, sections, reset=False, preferred=None):
         self.sections = sections
         index = self.nav.currentIndex()
         self.nav.blockSignals(True)
@@ -105,7 +178,9 @@ class SensePane(QWidget):
             self.nav.setTabVisible(i, bool(sections[i]))
         for i, body in enumerate(sections):
             self.nav.setTabEnabled(i, bool(body))
-        if reset or index < 0 or not sections[index]:
+        if preferred is not None and sections[preferred]:
+            index = preferred
+        elif reset or index < 0 or not sections[index]:
             index = next((i for i, body in enumerate(sections) if body), 0)
         # Qt 5 can retain zero-width rectangles when a previously hidden tab returns.
         self.nav.setExpanding(True)
@@ -140,7 +215,7 @@ def table(headers, widths, rows, grouped=False):
     html = ['<table width="99%" cellspacing="1" cellpadding="7" bgcolor="#dce7e5">']
     if grouped:
         html.append('<tr><th rowspan="2" width="23%">{}</th>'
-                    '<th rowspan="2" width="23%">{}</th>'
+                    '<th rowspan="2" width="23%" style="color:#93401f">{}</th>'
                     '<th colspan="2">{}</th></tr>'.format(ui('Synonymes'), ui('Antonymes'), ui('Autres relations')))
     html.append('<tr>')
     for label, width in zip(headers, widths):
@@ -203,7 +278,8 @@ def render(db, entry, sense, aliases, done):
             if term.casefold() not in aliases:
                 state = 'non disponible' if term.casefold() in done else 'à charger'
                 marker = f' <span style="color:#657788;font-size:13px"> · {state}</span>'
-            link = (f'<a href="{len(targets)-1}" style="color:#14675f;font-weight:bold">'
+            color = '#93401f' if kind=='antonyme' else '#14675f'
+            link = (f'<a href="{len(targets)-1}" style="color:{color};font-weight:bold">'
                     f'{escape(term)}</a>{marker}')
             if nuance:
                 link += paragraph(escape(nuance), 'color:#50687a', '4px 0 0 0')

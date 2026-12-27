@@ -43,9 +43,11 @@ INDEX = component("difficultes.db")
 
 
 class PageView(QWidget):
-    def __init__(self, compact=False):
+    def __init__(self, compact=False, *, focus_entry=False):
         super().__init__()
         self.path = self.doc = None
+        self.focus_entry = focus_entry
+        self.auto_fit = False
         self.zoom = 1
         self.query = ""
         layout = QVBoxLayout(self)
@@ -105,7 +107,11 @@ class PageView(QWidget):
         self.query = query
         self.number.blockSignals(True)
         self.number.setMaximum(len(self.doc))
-        self.number.setSuffix(f" / {len(self.doc)}")
+        if self.focus_entry:
+            self.number.setToolTip(f"PDF 1 – {len(self.doc)}")
+            self.auto_fit = True
+        else:
+            self.number.setSuffix(f" / {len(self.doc)}")
         self.number.setValue(number)
         self.number.blockSignals(False)
         self.turn()
@@ -115,7 +121,8 @@ class PageView(QWidget):
             printed = layout_index.printed(
                 layout_index.edition(self.path, len(self.doc)), self.number.value()
             )
-            self.print_label.setText(ui('Imprimé · {}').format(printed) if printed else "")
+            printed_label = 'p. {}' if self.focus_entry else ui('Imprimé · {}')
+            self.print_label.setText(printed_label.format(printed) if printed else "")
             self.prev.setEnabled(self.number.value() > 1)
             self.next.setEnabled(self.number.value() < len(self.doc))
             self.scroll.verticalScrollBar().setValue(0)
@@ -124,6 +131,7 @@ class PageView(QWidget):
             self.paint_page()
 
     def scale(self, zoom):
+        self.auto_fit = False
         self.zoom = min(5, max(0.5, zoom))
         self.paint_page()
 
@@ -139,6 +147,18 @@ class PageView(QWidget):
         size = self.scroll.maximumViewportSize()
         dpr = self.devicePixelRatioF()
         scale = min((size.width() - 4) / p.rect.width, (size.height() - 4) / p.rect.height)
+        marked = self.mark and self.mark[0] == self.number.value()
+        left, right = 0, p.rect.width
+        if self.auto_fit:
+            # Fit a full column, even when the heading marker covers only one word.
+            if marked:
+                edition = layout_index.edition(self.path, len(self.doc))
+                split = difficulty_entries.column_split(edition, self.number.value(), right)
+                if self.mark[1][0] < split:
+                    right = split
+                elif split < right:
+                    left = split
+            self.zoom = max(1, (size.width() - 16) / (right - left) / max(0.05, scale))
         scale = min(5000 / max(p.rect.width, p.rect.height), max(0.05, scale * self.zoom * dpr))
         pix = p.get_pixmap(matrix=pdf.Matrix(scale, scale), colorspace=pdf.csRGB)
         img = QImage(pix.samples, pix.width, pix.height, pix.stride, QImage.Format_RGB888).copy()
@@ -148,7 +168,7 @@ class PageView(QWidget):
                 rect = (hit * p.rotation_matrix * pdf.Matrix(scale, scale)).irect
                 painter.fillRect(rect.x0, rect.y0, rect.width, rect.height, QColor(255, 193, 0, 92))
             painter.end()
-        if self.mark and self.mark[0] == self.number.value():
+        if marked:
             x, y, w, h = self.mark[1]
             painter = QPainter(img)
             painter.setPen(QColor("#e27513"))
@@ -165,6 +185,13 @@ class PageView(QWidget):
         result.setDevicePixelRatio(dpr)
         self.image.setPixmap(result)
         self.image.adjustSize()
+        if marked and (self.auto_fit or self.zoom > 1):
+            # A marked heading can be in either column, well beyond the first viewport.
+            x, y, w, h = self.mark[1]
+            viewport = self.scroll.viewport().size()
+            center = (left + right) / 2 if self.auto_fit else x + w / 2
+            self.scroll.horizontalScrollBar().setValue(int(center * scale / dpr - viewport.width() / 2))
+            self.scroll.verticalScrollBar().setValue(int(y * scale / dpr - viewport.height() / 6))
 
 
 def index_book(path, destination):
@@ -238,7 +265,15 @@ class Difficulties(QWidget):
         split.addWidget(self.tabs)
         split.setSizes([475, 675])
         self.info = caption()
-        layout.addWidget(self.info)
+        footer = QHBoxLayout()
+        footer.addWidget(self.info,1)
+        self.compare = decorate(button(ui('Comparer avec une règle')+'…',self.compare_section),
+                                'grammar',shortcut='Alt+R')
+        self.compare.setShortcut('Alt+R')
+        self.compare.setVisible(bool(getattr(app,'rule_book',None)))
+        self.compare.setEnabled(False)
+        footer.addWidget(self.compare)
+        layout.addLayout(footer)
         self.tree.currentItemChanged.connect(self.select)
         self.tree.itemClicked.connect(self.return_to_entry)
         self.timer = QTimer(self, interval=220, singleShot=True)
@@ -269,11 +304,18 @@ class Difficulties(QWidget):
     def open_indexed(self, item, page):
         path = difficulty_entries.source(self.directory, item.book)
         if not path.is_file():
+            self.tabs.hide()
+            self.compare.setEnabled(False)
             self.info.setText(ui('PDF introuvable · {}').format(item.book))
             return
         if path not in self.books:
             self.reload(indexed_only=True)
         if path not in self.books:
+            return
+        if not 1 <= page <= self.books[path][0]:
+            self.tabs.hide()
+            self.compare.setEnabled(False)
+            self.info.setText(ui('Source modifiée ou ambiguë. Vérifiez le lien.'))
             return
         self.scope.blockSignals(True)
         for i in range(self.scope.count()):
@@ -283,14 +325,15 @@ class Difficulties(QWidget):
         self.scope.blockSignals(False)
         self.search.setText(item.title)
         self.populate()
-        for i in range(self.tree.topLevelItemCount()):
-            root = self.tree.topLevelItem(i)
-            for j in range(root.childCount()):
-                node = root.child(j)
-                if node.data(0, Qt.UserRole) == (str(path), item.page, item.mark):
-                    self.tree.setCurrentItem(node)
-                    self.tree.scrollToItem(node)
-                    break
+        nodes = self.tree.findItems('', Qt.MatchContains | Qt.MatchRecursive)
+        found = [node for node in nodes
+                 if node.data(0, Qt.UserRole) == (str(path), item.page, item.mark)]
+        if len(found) == 1:
+            node = found[0]
+            if node.parent():
+                node.parent().setExpanded(True)
+            self.tree.setCurrentItem(node)
+            self.tree.scrollToItem(node)
         self.tabs.setCurrentIndex(0)
         self.tabs.show()
         mark = item.mark if page == item.page else None
@@ -434,6 +477,7 @@ class Difficulties(QWidget):
                 )
                 node.setForeground(0, QColor("#984260" if section else "#594883"))
                 node.setData(0, Qt.UserRole, (str(path), page, mark))
+                node.setData(0, Qt.UserRole+1, (title,section))
                 node.setToolTip(0, label)
                 if not section:
                     heading = node
@@ -508,13 +552,40 @@ class Difficulties(QWidget):
 
     def select(self, node):
         data = node.data(0, Qt.UserRole) if node else None
+        self.compare.setEnabled(False)
         if node and not data:
             return
         self.tabs.setVisible(bool(data))
         if data:
             self.viewer.open(Path(data[0]), data[1], self.search.text(), *data[2:])
 
+    def compare_section(self):
+        node = self.tree.currentItem()
+        if not node or not node.data(0,Qt.UserRole+1):
+            return
+        path,page,mark = node.data(0,Qt.UserRole)
+        title,section = node.data(0,Qt.UserRole+1)
+        book = Path(path).name
+        try:
+            with closing(difficulty_entries.connect(self.index)) as db:
+                found = db.execute('''SELECT entry FROM outline WHERE book=? AND page=? AND title=?
+                    AND section=? AND x=? AND y=? AND w=? AND h=?''',(book,page,title,section,*mark)).fetchall()
+        except (sqlite3.Error,OSError):
+            found = []
+        if len(found)!=1:
+            self.info.setText(ui('Source modifiée ou ambiguë. Vérifiez le lien.'))
+            return
+        heading = difficulty_entries.Heading(book,title,page,mark,None,'',found[0][0])
+        choices = difficulty_entries.sections(self.index,heading)
+        if section:
+            choices = [item for item in choices if item.section==section and item.mark==mark and item.page==page]
+        self.app.choose_passage(choices,self.compare,True)
+
     def display_text(self, path, page):
+        node = self.tree.currentItem()
+        data = node.data(0,Qt.UserRole) if node else None
+        self.compare.setEnabled(bool(data and len(data)==3 and data[:2]==(str(path),page)
+                                     and self.viewer.mark==(page,data[2])))
         self.source = f"{path.stem} · PDF {page}"
         self.text.setPlainText(self.pages.get((path, page), (ui("Indexation en attente…"),))[0])
         if self.search.text():

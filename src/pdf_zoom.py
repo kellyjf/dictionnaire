@@ -1,6 +1,62 @@
-"""Shared pointer-centred zoom and panning for PDF pages displayed in a QScrollArea."""
+"""Shared controls for PDF pages displayed in a QScrollArea."""
+
+import sys
 
 from PyQt5.QtCore import QEvent, QObject, QTimer, Qt
+from PyQt5.QtGui import QKeySequence
+from PyQt5.QtWidgets import QApplication, QMenu
+
+
+def _menu_press(event):
+    if event.button() == Qt.RightButton:
+        return True
+    if sys.platform != 'darwin' or event.button() != Qt.LeftButton:
+        return False
+    # Qt normally maps the Mac's physical Control key to Meta and Command to Control.
+    control = (Qt.ControlModifier if QApplication.testAttribute(Qt.AA_MacDontSwapCtrlAndMeta)
+               else Qt.MetaModifier)
+    return bool(event.modifiers() & control)
+
+
+class PdfMenu(QMenu):
+    """Install last so a menu click takes precedence over panning and PDF links."""
+
+    def __init__(self, scroll):
+        super().__init__(scroll)
+        self.scroll = scroll
+        self.buttons = {}
+        self.setStyleSheet('QMenu::item:disabled {color:#788990}')
+        for widget in (scroll, scroll.viewport(), scroll.widget()):
+            widget.installEventFilter(self)
+
+    def command(self, label, shortcut, slot):
+        action = self.addAction(label, slot)
+        if shortcut:
+            action.setShortcut(QKeySequence(shortcut))
+            self.scroll.addAction(action)
+        return action
+
+    def button(self, button, shortcut=None):
+        action = self.command(button.accessibleName(), shortcut, button.click)
+        action.setIcon(button.icon())
+        action.setEnabled(button.isEnabled())
+        self.buttons[button] = action
+        button.installEventFilter(self)
+        if shortcut:
+            button.setToolTip(action.text() + '  ·  ' + action.shortcut().toString(QKeySequence.NativeText))
+
+    def eventFilter(self, target, event):
+        if target in self.buttons:
+            if event.type() == QEvent.EnabledChange:
+                self.buttons[target].setEnabled(target.isEnabled())
+        elif (event.type() == QEvent.ContextMenu or
+              (event.type() == QEvent.MouseButtonPress and _menu_press(event))):
+            # Some platforms also deliver a context-menu event after the press.
+            if not self.isVisible():
+                self.popup(event.globalPos())
+            event.accept()
+            return True
+        return super().eventFilter(target, event)
 
 
 class PdfZoom(QObject):
