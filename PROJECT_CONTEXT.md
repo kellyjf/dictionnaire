@@ -15,10 +15,52 @@ of *penser à*. Keep direct links between these tools.
 
 ## Current handoff · 2026-12-26
 
-- **Precommit checks** · All 320 offline tests passed together on macOS
-  with a temporary profile. Restart Dictionnaire for the dictionary and
-  grammar changes. Normal use needs no database update. The Missions
-  migrations were verified on disposable copies.
+- **Missions Phase 8** · [Meeting console](docs/missions/console.md)
+  starts from a published edition in Meeting and journal. Use
+  Command/Ctrl+7 to reopen the selected run paused. The monotonic clock
+  checkpoints every 15 seconds and on transitions. Notes commit separately.
+  Explicit rewrites enter the queue. A separate window receives only the
+  speaker's cleared prompts. No new migration. The local Mac demo in
+  `exports/missions-phase-8-*` uses a disposable copy with simulated
+  review decisions. The live library remains unmigrated.
+- **Checks for Phases 6–8** · 376 offline tests and 69 Missions tests
+  at 2× passed. Recovered step 6 paused at 15 seconds after a forced
+  exit at 17 seconds, including the confirmed note. Native Mac checks
+  at 800 × 560 covered both languages, keyboard use, single-display
+  privacy and guided and independent responses. Tested second-screen
+  privacy with simulated placement. Verify a physical extended display,
+  Ubuntu, audio, assistive technology and the independent paper lesson.
+  Review hosting and privacy before Phase 9. No service was deployed.
+
+- **Missions Phase 7** · [Conversations](docs/missions/conversations.md)
+  opens a private rehearsal in Missions with Command/Ctrl+6. Try the
+  15.1 → 15.4 branch or negotiate a room at a full hotel. Changing
+  earlier answers preserves the previous path. Keep partner outcomes,
+  self-reports and help separate. Only explicit private saves write
+  conversation text. All four Mac launchers in `exports/missions-phase-7-*`
+  use the disposable Phase 6 database.
+
+- **Missions Phase 6** · [Workshop](docs/missions/workshop.md) rehearses
+  conditional forms without writing learner text or grades. Open the
+  Phase 5 trial with `--missions-copy`, then Library → Missions → Workshop.
+  The checker uses imported slot orders and restrictions. Only authored
+  pairs can be converted, with preview, acceptance and undo. Unknown
+  wording stays ungraded. The red X, editor and Hints menu now move with
+  the affected block. Verified 24 reversible changes and bilingual mouse
+  and keyboard trials at 800 × 560. The local Mac demo under
+  `exports/missions-phase-6-*` uses a small disposable Atlas import
+  with empty dictionary and study tables.
+
+- **Workshop speech** · Check and Show completion work immediately with
+  *à condition de*. Confirm the shared subject at acceptance. Record
+  (Option/Alt+R) opens in-memory practice using Voyelles audio devices.
+  Compare plays the take then the example. The optional macOS 26
+  [dictation helper](docs/missions/workshop.md#optional-french-transcription-on-this-mac)
+  was built in `.venv/bin`. Rebuild after recreating the environment.
+  The installed French model matched 9 of 12 synthetic conditions but
+  only 2 of 12 isolated verbs. It confused *ai* and *aie*. Verified
+  transcript editing with synthetic input in both languages. Real
+  microphone and speaker checks remain open.
 
 - **Dictionary and Usage** · The dictionary shows teal synonyms and rust
   antonyms and offers [side-by-side PDF comparison](docs/reference.md#difficultés).
@@ -51,7 +93,7 @@ of *penser à*. Keep direct links between these tools.
   legacy storage tables matched. Both originals stayed unchanged. See
   `exports/missions-phase-5-*` for sample proofs and verification. Atlas on
   the Mac lacks English labels for 62 pattern contexts. Check Ubuntu and run
-  the independent paper lesson for Gate A. Task 06 remains pending.
+  the independent paper lesson for Gate A.
 
 - **Desktop layout** gives definitions more room. The dictionary moves
   section names into a menu in narrow windows and wraps long headwords
@@ -198,7 +240,11 @@ and related vocabulary in a pale yellow box with a fine rounded border.
   checkmarks for quick selection. Let the image queue prioritize checkmarks.
 - For Missions, keep blocked choices inspectable and distinguish grammar
   from communicative intent. Explain how to make a connector fit and let
-  the learner try before revealing a conversion.
+  the learner try before revealing a conversion. Keep the controls on the
+  moving blocks. Mark a confirmed error with a red X, make the phrase
+  editable there and offer a hint or a completion on request.
+  Let learners record the entire sentence and compare their voice with
+  the example. Review any transcription before checking the wording.
 - Let bilingual printouts toggle English independently of 1/2/4-up layout
   and cut-and-stack order.
 - Keep booklet pages visually consistent with the browser. Offer a linked

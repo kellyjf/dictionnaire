@@ -1482,11 +1482,14 @@ class Dictionary(QMainWindow):
             event.ignore()
             self.statusBar().showMessage(ui('Attendez la fin du chargement avant de fermer.'))
             return
+        if self.missions and not self.missions.close():
+            event.ignore()
+            return
         self.silence()
         if self.books:
             self.books.d_phrase.close()
             self.books.d_search.close()
-        for window in (self.missions,self.visual_view,self.books,self.grammar_page,self.robert,self.difficulties,self.nuances,self.questions):
+        for window in (self.visual_view,self.books,self.grammar_page,self.robert,self.difficulties,self.nuances,self.questions):
             if window:
                 window.close()
         self.review.timer.stop()

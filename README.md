@@ -4,7 +4,7 @@ Build a French dictionary in SQLite, one spelling at a time.
 
 [Project history, architecture and session handoff](PROJECT_CONTEXT.md)
 
-[Missions design and handoff](docs/missions/README.md) · [Offline import](docs/missions/import.md) · [Dictionary links](docs/missions/relationships.md) · [Plan and print a Missions lesson on a copy](docs/missions/lesson.md)
+[Missions design and handoff](docs/missions/README.md) · [Offline import](docs/missions/import.md) · [Dictionary links](docs/missions/relationships.md) · [Plan and print a Missions lesson on a copy](docs/missions/lesson.md) · [Connector workshop](docs/missions/workshop.md) · [Conversations](docs/missions/conversations.md) · [Meeting console](docs/missions/console.md)
 
 [Ubuntu setup, voice selection and transfers](docs/ubuntu.md) · [Sync the Mac library to Denver](docs/ubuntu.md#send-the-mac-library-to-denver)
 

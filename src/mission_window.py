@@ -12,8 +12,9 @@ from PyQt5.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QFormLayout, 
 
 from desktop_style import THEME, TOOLBAR, caption, icon
 from mission_catalog import content, resolve, review_items
-from mission_lessons import Lessons, Selection, Step, move
+from mission_lessons import Lessons, Selection, Step, check_prompt, move
 from mission_pilot import install_pilot
+from mission_workshop import ConnectorWorkshop
 from mission_views import (Explorer, Proof, button, check_resource, combo, guarded, kind_name,
                            row, table, tr)
 from missions_source import digest
@@ -58,12 +59,15 @@ def short_text(value=''):
 
 
 class Missions(QMainWindow):
-    def __init__(self, db, settings=None):
+    def __init__(self, db, settings=None, speak=None, silence=None):
         super().__init__()
         self.db = db
         self.lessons = Lessons(db)
         self.ids = install_pilot(db)
         self.settings = settings
+        self.speak = speak
+        self.dialogue = None
+        self.console = None
         self.setWindowTitle(tr('Missions · Préparer un cours','Missions · Plan a course'))
         self.setStyleSheet(THEME)
         self.resize(1120,740)
@@ -76,6 +80,7 @@ class Missions(QMainWindow):
         self.lessons_box.setMinimumWidth(195)
         self.courses.currentIndexChanged.connect(self.load_plan)
         self.lessons_box.currentIndexChanged.connect(self.load_lesson)
+        self.workshop = ConnectorWorkshop(db, speak, silence)
         self.explorer = Explorer(self,self.ids)
         self.proof = Proof(self,settings)
         self.agenda = self.make_agenda()
@@ -85,7 +90,8 @@ class Missions(QMainWindow):
                 (self.explorer,'search',tr('Explorer','Explorer')),
                 (self.agenda,'cards',tr('Leçon','Lesson')),
                 (self.journal,'history',tr('Séance et journal','Meeting and journal')),
-                (self.proof,'book',tr('Fiches PDF','Handouts'))):
+                (self.proof,'book',tr('Fiches PDF','Handouts')),
+                (self.workshop,'pairs',tr('Atelier','Workshop'))):
             i = self.tabs.addTab(view,icon(name),label)
             action = menu.addAction(label,lambda checked=False,n=i:self.tabs.setCurrentIndex(n))
             action.setShortcut(f'Ctrl+{i+1}')
@@ -95,8 +101,12 @@ class Missions(QMainWindow):
         bar.addWidget(self.courses)
         bar.addWidget(self.lessons_box)
         menu.addSeparator()
+        self.console_action = menu.addAction(tr('Console de séance', 'Meeting console'),
+                                             guarded(self, self.open_console))
+        self.console_action.setShortcut('Ctrl+7')
         for name,label,callback,shortcut in (
                 ('plus',tr('Nouvelle leçon','New lesson'),self.new_lesson,'Ctrl+N'),
+                ('chat',tr('Conversations','Conversations'),self.open_dialogue,'Ctrl+6'),
                 ('back',tr('Leçon plus tôt','Move lesson earlier'),lambda:self.shift_lesson(-1),'Ctrl+Shift+Up'),
                 ('next',tr('Leçon plus tard','Move lesson later'),lambda:self.shift_lesson(1),'Ctrl+Shift+Down'),
                 ('refresh',tr('Recharger','Reload'),self.reload,'Ctrl+R'),
@@ -107,7 +117,7 @@ class Missions(QMainWindow):
             action.setShortcut(shortcut)
             action.setToolTip(label+'  ·  '+QKeySequence(shortcut).toString(QKeySequence.NativeText))
             bar.addAction(action)
-            if name=='plus':
+            if name in ('plus','chat'):
                 bar.widgetForAction(action).setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         self.statusBar().setStyleSheet('QStatusBar {background:#e7eff1; padding:4px; color:#415365}')
         self.tabs.currentChanged.connect(self.on_tab)
@@ -117,6 +127,29 @@ class Missions(QMainWindow):
     @property
     def course(self):
         return self.courses.currentData()
+
+    def open_dialogue(self, key='15.1'):
+        from mission_dialogue import Dialogue
+        from mission_scenes import conversations
+        if not self.dialogue:
+            self.dialogue = Dialogue(conversations(self.db), key, self.speak, self)
+            self.dialogue.setAttribute(Qt.WA_DeleteOnClose)
+            self.dialogue.finished.connect(self.dialogue_closed)
+            self.dialogue.open()
+
+    def dialogue_closed(self):
+        self.dialogue = None
+
+    def closeEvent(self, event):
+        if self.console and not self.console.close():
+            event.ignore()
+            return
+        if self.workshop.recorder:
+            self.workshop.recorder.close()
+        if self.dialogue and not self.dialogue.close():
+            event.ignore()
+            return
+        super().closeEvent(event)
 
     @property
     def lesson(self):
@@ -152,6 +185,11 @@ class Missions(QMainWindow):
 
     def on_tab(self):
         self.explorer.fill(self.explorer.selected())
+        if self.tabs.currentWidget() == self.workshop:
+            self.statusBar().showMessage(tr(
+                'Atelier privé   ·   ⌥/Alt + ↑ ↓  Déplacer la condition   ·   F1  Aide',
+                'Private workshop   ·   ⌥/Alt + ↑ ↓  Move condition   ·   F1  Help'))
+            return
         if self.tabs.currentWidget()==self.proof:
             self.proof.refresh()
         self.statusBar().showMessage(
@@ -462,7 +500,10 @@ class Missions(QMainWindow):
         self.meetings.setMinimumWidth(255)
         self.meetings.currentIndexChanged.connect(self.meeting_details)
         self.meet = button(self,tr('Nouvelle séance','Start meeting'),self.start_meeting,'plus')
-        row(box,self.meetings,None,self.meet)
+        self.live = button(self,tr('Console','Meeting console'),self.open_console,'stats',True)
+        self.live.setToolTip(tr('Console de séance','Meeting console') + '  ·  ' +
+                             QKeySequence('Ctrl+7').toString(QKeySequence.NativeText))
+        row(box,self.meetings,None,self.live,self.meet)
         self.running = combo()
         self.running.setMinimumWidth(212)
         self.running.currentIndexChanged.connect(self.elapsed)
@@ -473,19 +514,27 @@ class Missions(QMainWindow):
         self.record = button(self,tr('Enregistrer','Record'),lambda:self.save_time(False))
         self.end = button(self,tr('Clore','Close meeting'),lambda:self.save_time(True))
         row(box,self.running,caption(tr('Durée réelle','Actual time')),self.seconds,self.state,self.record,self.end)
-        self.notes = QTextBrowser()
+        self.notes = QListWidget()
+        self.notes.setWordWrap(True)
+        self.notes.setAccessibleName(tr('Notes privées','Private notes'))
+        self.notes.currentItemChanged.connect(self.select_note)
         self.queue = QListWidget()
         self.queue.setWordWrap(True)
+        self.queue.setAccessibleName(tr('À reprendre','Next time'))
+        row(box,caption(tr('Notes privées','Private notes')),None,caption(tr('À reprendre','Next time')))
         split = QSplitter()
         split.addWidget(self.notes)
         split.addWidget(self.queue)
         box.addWidget(split,1)
         self.note = button(self,tr('Note anonyme','Anonymous note'),self.observe,'edit')
+        self.promote = button(self,tr('Reformuler…','Rewrite for next time…'),self.promote_note,'next')
         self.take = button(self,tr('Ajouter la reprise au brouillon','Add follow-up to draft'),self.take_note,'plus')
-        row(box,self.note,None,caption(tr('À reprendre','Next time')),self.take)
+        row(box,self.note,self.promote,None,self.take)
         return view
 
     def refresh_journal(self, mid=None):
+        if mid is None and self.settings is not None and self.lesson:
+            mid = self.settings.value('meeting/'+self.lesson)
         records = self.db.execute('''SELECT m.id,m.starts_at,m.state,r.number FROM lm_meeting m
             JOIN lm_revision r ON m.revision_id=r.id WHERE m.course_id=? AND r.lesson_id=?
             ORDER BY m.starts_at DESC,m.rowid DESC''',(self.course,self.lesson))
@@ -506,6 +555,12 @@ class Missions(QMainWindow):
         for control in (self.record,self.end,self.seconds,self.state):
             control.setEnabled(bool(record and record[2]!='closed'))
         self.note.setEnabled(bool(mid))
+        active = bool(record and record[2]!='closed')
+        self.live.setEnabled(active)
+        self.console_action.setEnabled(active)
+        self.promote.setEnabled(False)
+        if mid and self.settings is not None:
+            self.settings.setValue('meeting/'+self.lesson,mid)
         self.notes.clear()
         self.running.clear()
         if record:
@@ -514,15 +569,69 @@ class Missions(QMainWindow):
             choices(self.running,[(i,f'{i} · {s["title"]}  /  {s["minutes"]} min')
                                   for i,s in enumerate(packet['steps'],1)],pos)
             self.elapsed()
-            notes = [r[0] for r in self.db.execute(
-                'SELECT private_text FROM lm_note WHERE meeting_id=? ORDER BY rowid',(mid,))]
-            self.notes.setPlainText(tr('Notes privées','Private notes')+'\n\n'+'\n\n'.join(notes))
+            for nid,text,state in self.db.execute(
+                    'SELECT id,private_text,status FROM lm_note WHERE meeting_id=? ORDER BY rowid DESC',(mid,)):
+                item = QListWidgetItem(text,self.notes)
+                item.setData(Qt.UserRole,nid)
+                item.setData(Qt.UserRole+1,state)
+            self.notes.setCurrentRow(0)
+
+    def select_note(self, item, previous):
+        self.promote.setEnabled(bool(item and item.data(Qt.UserRole+1)=='private'))
+
+    def promote_note(self):
+        item = self.notes.currentItem()
+        if not item:
+            return
+        mid, nid = self.meetings.currentData(), item.data(Qt.UserRole)
+        original = short_text(item.text())
+        original.setReadOnly(True)
+        rewrite = short_text()
+        rewrite.setPlaceholderText(tr('Nouvelle consigne sans noms ni détails personnels.',
+                                      'Write a new prompt without names or personal details.'))
+        confirm = QCheckBox(tr('J’ai retiré les détails privés.', 'I removed private details.'))
+        links = QCheckBox(tr('Lier les ressources cochées à la note privée',
+                             'Link checked resources to the private note'))
+        links.setEnabled(bool(self.explorer.checked))
+        dialog = QDialog(self)
+        dialog.setWindowTitle(tr('Reformuler','Rewrite for next time'))
+        box = QFormLayout(dialog)
+        box.addRow(tr('Note privée','Private note'),original)
+        box.addRow(tr('Nouvelle consigne','New prompt'),rewrite)
+        box.addRow('',links)
+        box.addRow('',confirm)
+        buttons = QDialogButtonBox(QDialogButtonBox.Cancel)
+        queue = buttons.addButton(tr('À reprendre','Queue for next time'), QDialogButtonBox.AcceptRole)
+        box.addRow(buttons)
+
+        def validate():
+            try:
+                check_prompt(item.text(),rewrite.toPlainText())
+            except ValueError:
+                queue.setEnabled(False)
+            else:
+                queue.setEnabled(confirm.isChecked())
+
+        def submit():
+            self.lessons.promote(mid,nid,rewrite.toPlainText(),self.explorer.checked if links.isChecked() else ())
+            dialog.accept()
+
+        buttons.rejected.connect(dialog.reject)
+        buttons.accepted.connect(guarded(dialog,submit))
+        rewrite.textChanged.connect(validate)
+        confirm.toggled.connect(validate)
+        validate()
+        rewrite.setFocus()
+        dialog.resize(600,dialog.sizeHint().height())
+        if dialog.exec_():
+            self.refresh_journal(mid)
+        dialog.deleteLater()
 
     def elapsed(self):
         record = self.db.execute('SELECT seconds,status FROM lm_run WHERE meeting_id=? AND position=?',
                                  (self.meetings.currentData(),self.running.currentData())).fetchone()
         self.seconds.setValue(record[0] if record else 0)
-        self.state.setCurrentIndex(self.state.findData(record[1]) if record else 0)
+        self.state.setCurrentIndex(max(0,self.state.findData(record[1])) if record else 0)
 
     def save_time(self,close):
         if close and QMessageBox.question(self,'Missions',tr('Clore cette séance ?','Close this meeting?')
@@ -538,6 +647,24 @@ class Missions(QMainWindow):
         versions.setCurrentIndex(self.proof.revision.currentIndex())
         if form(self,'Missions',[(tr('Séance','Meeting'),versions)]):
             self.refresh_journal(self.lessons.start(self.course,versions.currentData()))
+            self.open_console(start=True)
+
+    def open_console(self, *, start=False):
+        from mission_console import MeetingConsole
+        mid = self.meetings.currentData()
+        if self.console or not mid:
+            return
+        self.console = MeetingConsole(self.lessons, mid, self, start=start)
+        self.console.setAttribute(Qt.WA_DeleteOnClose)
+        self.console.finished.connect(self.console_closed)
+        if self.settings is not None:
+            self.settings.sync()
+        self.console.open()
+
+    def console_closed(self):
+        mid = self.console.meeting.id
+        self.console = None
+        self.refresh_journal(mid)
 
     def observe(self):
         private,prompt = short_text(),short_text()
@@ -569,5 +696,5 @@ def open_missions(app):
     if not app.missions:
         path = Path(app.relationships.path)
         settings = QSettings(str(path.with_suffix('.missions.ini')),QSettings.IniFormat)
-        app.missions = Missions(app.db,settings)
+        app.missions = Missions(app.db, settings, app.speak, app.silence)
     app.present(app.missions)

@@ -24,7 +24,7 @@ from missions_source import ATLAS, digest
 from tests.test_import_atlas import FILES, SOURCE
 
 
-class LessonTests(unittest.TestCase):
+class LessonFixture(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
@@ -67,6 +67,8 @@ class LessonTests(unittest.TestCase):
         self.approve()
         return self.book.publish(self.d,digest(self.book.build(self.d)))
 
+
+class LessonTests(LessonFixture):
     def test_explorer_paths_pins_ranking_and_cache_after_review_and_import(self):
         catalog = Catalog(self.db)
         roots = [self.ids['travel'],self.ids['condition']]
@@ -248,6 +250,63 @@ class LessonTests(unittest.TestCase):
             self.assertEqual(w.total.text(),'90 / 90 min')
             self.assertEqual(sum(s.resource_id==rid and s.position==1 for s in w.current.selections),1)
             w.close()
+
+    def test_explorer_opens_private_workshop_without_changing_the_lesson(self):
+        from PyQt5.QtCore import QUrl
+        from PyQt5.QtTest import QTest
+        self.addCleanup(configure,None)
+        configure(None,'en')
+        w = Missions(self.db)
+        self.addCleanup(w.close)
+        w.resize(800,560)
+        w.show()
+        w.activateWindow()
+        QTest.qWait(30)
+        ex, practice = w.explorer, w.workshop
+        writes = self.db.total_changes
+        ex.query.setText('use-0090')
+        ex.search()
+        self.assertIn('workshop:use-0090', ex.details.toHtml())
+        ex.details.anchorClicked.emit(QUrl('workshop:use-0090'))
+        self.assertIs(w.tabs.currentWidget(), practice)
+        self.assertEqual(practice.selected, 'use-0090')
+        self.assertIn('pending',practice.source.text())
+        practice.convert.trigger()
+        practice.apply.click()
+        self.assertEqual(practice.session.current.use_id,'use-0090')
+        w.tabs.setCurrentWidget(ex)
+        QTest.keyClick(ex, Qt.Key_5, Qt.ControlModifier)
+        self.assertIs(w.tabs.currentWidget(), practice)
+        self.assertEqual(w.width(),800)
+        self.assertEqual(self.book.draft(self.lesson), self.d)
+        self.assertEqual(self.db.total_changes, writes)
+        self.assertFalse(self.db.execute("SELECT 1 FROM lm_release_eligible").fetchone())
+
+    def test_private_conversation_from_explorer_and_cancel_parent_close(self):
+        from PyQt5.QtCore import QUrl
+        from PyQt5.QtTest import QTest
+        from PyQt5.QtWidgets import QMessageBox
+        w = Missions(self.db)
+        self.addCleanup(w.hide)
+        w.resize(800,560)
+        w.show()
+        w.activateWindow()
+        QTest.qWait(30)
+        changes = self.db.total_changes
+        w.explorer.query.setText('15.4')
+        w.explorer.search()
+        self.assertIn('conversation:15.4',w.explorer.details.toHtml())
+        w.explorer.details.anchorClicked.emit(QUrl('conversation:15.4'))
+        dialog = w.dialogue
+        self.assertEqual(dialog.session.start,'15.4')
+        dialog.words.setText('PRIVATE')
+        with patch.object(QMessageBox,'question',return_value=QMessageBox.Cancel):
+            self.assertFalse(w.close())
+        self.assertEqual(dialog.words.text(),'PRIVATE')
+        with patch.object(QMessageBox,'question',return_value=QMessageBox.Discard):
+            self.assertTrue(w.close())
+        self.assertIsNone(w.dialogue)
+        self.assertEqual(self.db.total_changes,changes)
 
     def test_preview_english_preference_and_one_up(self):
         self.publish()

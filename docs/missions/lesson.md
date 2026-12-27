@@ -94,8 +94,9 @@ lower row. For 12 logical pages at 4-up the first sheet reads 1, 4, 7, 10.
 Changing English support may change page count. Check the new preview.
 
 In **Meeting and journal** start a meeting against the intended edition.
-Record actual seconds and status for each activity and close the meeting
-when finished. **Anonymous note** keeps the original observation private.
+The [meeting console](console.md) opens with a live clock. Use **Pause
+and leave** to return to manual timing and the journal. Select **Meeting
+console** to resume. **Anonymous note** keeps the original observation private.
 To propose a follow-up, check the queue option and write a separate prompt.
 In the next lesson of that course, open the journal, select the prompt and
 add it to a draft step. It still needs review and distribution clearance.

@@ -154,6 +154,8 @@ class Explorer(QWidget):
         self.results.itemChanged.connect(self.mark)
         self.results.cellDoubleClicked.connect(guarded(self,self.source))
         self.details = QTextBrowser()
+        self.details.setOpenLinks(False)
+        self.details.anchorClicked.connect(self.open_rehearsal)
         self.details.setMinimumWidth(200)
         split = QSplitter()
         split.addWidget(self.results)
@@ -253,6 +255,14 @@ class Explorer(QWidget):
             self.window.statusBar().showMessage(tr('Épingles indisponibles','Unavailable pins')+
                                                 f' · {len(result.missing_pins)}')
 
+    def open_rehearsal(self, url):
+        key = url.path()
+        if url.scheme() == 'conversation' and key in ('15.1', '15.4'):
+            guarded(self, lambda: self.window.open_dialogue(key))()
+        if url.scheme() == 'workshop' and key in self.window.workshop.session.uses:
+            self.window.tabs.setCurrentWidget(self.window.workshop)
+            self.window.workshop.choose(key)
+
     def describe(self):
         rid = self.selected()
         for b in (self.pin,self.original,self.check,self.related):
@@ -267,8 +277,15 @@ class Explorer(QWidget):
         reason = ''.join('<li>'+escape(x)+'</li>' for x in sorted(m.reasons,key=len))
         status = {'approved': tr('approuvé','approved'), 'needs_review':tr('à vérifier','pending')}
         source = 'Atlas · '+status.get(r.source_state,r.source_state) if r.source_state else ''
+        workshop = ''
+        if r.kind == 'use' and r.key in self.window.workshop.session.uses:
+            workshop = (f'<p><a href="workshop:{r.key}">' +
+                        tr('Essayer dans l’atelier','Try in workshop') + '</a></p>')
+        elif r.kind == 'mission' and r.key in ('15.1', '15.4'):
+            workshop = (f'<p><a href="conversation:{r.key}">' +
+                        tr('Essayer la conversation','Try this conversation') + '</a></p>')
         self.details.setHtml('<h2 style="color:#14675f">'+escape(r.fr)+'</h2>'+escape(r.en)+
-            '<p>'+escape(r.key)+' &nbsp; '+escape(source)+'</p><b>'+
+            '<p>'+escape(r.key)+' &nbsp; '+escape(source)+'</p>'+workshop+'<b>'+
             (tr('Diffusion autorisée','Cleared for print') if r.eligible else
              tr('Aperçu privé','Private preview'))+'</b><ul>'+reason+'</ul>')
 

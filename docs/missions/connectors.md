@@ -26,17 +26,18 @@ speaker wants. A perfectly grammatical answer can tell a different story.
 | Je réserverai | à condition que | je puisse partir. | Subjunctive |
 | Je réserverai | à condition de | pouvoir partir. | Infinitive with an understood subject |
 
-In the last example the person booking and the person leaving are the same. Ask who acts before
-offering that transformation. A shape alone cannot establish tense, subject compatibility or
-the intended meaning.
+In the last example the person booking and the person leaving are the same. Ask who acts as
+the learner edits. Let them check or reveal a completion immediately. Ask for confirmation
+of the shared subject when accepting the preview. Keep a known subject conflict blocked.
 
 ### A teachable mismatch
 
 1. Start with *Si je peux partir, je réserverai.* Move the condition to the end. Preserve *peux*.
 2. Hover over *à condition que*. Keep both original ideas on screen. Highlight where the square
    tab meets the round socket. Explain why the current form fails and what would make it fit.
-3. Offer **Try it myself**, **Convert**, **Why?** and **Cancel**. During independent recall, wait
-   before showing the replacement. A requested hint records help. Cancel changes nothing.
+3. Mark a confirmed error with a red X and make the phrase editable on the moving block.
+   Offer **Check** and **Hints** there. Keep the completion separate from a hint.
+   A requested hint records help. **Cancel** leaves the accepted wording unchanged.
 4. Preview *Je réserverai à condition que je puisse partir.* Accept the change, listen and repeat.
    Undo restores the previous form and then the previous order as two separate operations.
 5. Try the reverse discovery. Choosing *puisse* should make new compatible frames visible.

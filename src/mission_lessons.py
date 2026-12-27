@@ -5,7 +5,7 @@ import time
 from uuid import uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from mission_catalog import content, resolve
+from mission_catalog import content, fold, resolve
 from mission_pilot import ACTIVITIES, CHOICES, pilot_ids
 from missions_source import digest, resource
 
@@ -16,6 +16,13 @@ def new_id():
 
 class Conflict(ValueError):
     pass
+
+
+def check_prompt(private, prompt):
+    source = ' '.join(fold(private).split())
+    rewritten = ' '.join(fold(prompt).split())
+    if not rewritten or source in rewritten:
+        raise ValueError('Write a separate prompt.')
 
 
 @dataclass(frozen=True)
@@ -234,14 +241,30 @@ class Lessons:
 
     def observe(self, mid, private, prompt=None, links=()):
         """Only a distinct, explicitly provided rewrite may enter the course queue."""
-        if prompt is not None and (not prompt.strip() or private.casefold().strip() in prompt.casefold()):
-            raise ValueError('Write a separate prompt.')
+        if not private.strip():
+            raise ValueError('Write an observation.')
+        if prompt is not None:
+            check_prompt(private, prompt)
         nid = new_id()
         with self.db as db:
             db.execute("""INSERT INTO lm_note VALUES (?,?,NULL,?,?,?)""",
                        (nid,mid,private,prompt,'queued' if prompt else 'private'))
             db.executemany('INSERT INTO lm_note_link VALUES (?,?)',[(nid,i) for i in links])
         return nid
+
+    def promote(self, mid, nid, prompt, links=()):
+        """Queue a separate teaching prompt, keeping the original note private."""
+        with self.db as db:
+            db.execute('BEGIN IMMEDIATE')
+            row = db.execute("""SELECT private_text FROM lm_note
+                WHERE id=? AND meeting_id=? AND status='private'""", (nid, mid)).fetchone()
+            if not row:
+                raise Conflict()
+            check_prompt(row[0], prompt)
+            db.executemany('''INSERT INTO lm_note_link VALUES (?,?)
+                ON CONFLICT(note_id,resource_id) DO NOTHING''', [(nid,i) for i in links])
+            db.execute("UPDATE lm_note SET public_prompt=?,status='queued' WHERE id=?",
+                       (prompt.strip(), nid))
 
     def queue(self, course):
         return self.db.execute("""SELECT n.id,n.public_prompt FROM lm_note n JOIN lm_meeting m

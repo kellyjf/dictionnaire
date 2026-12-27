@@ -90,6 +90,8 @@ _PATHS = {
     'stop': 'M6 6h12v12H6z',
     'plus': 'M5 12h14M12 5v14',
     'minus': 'M5 12h14',
+    'cross': 'M5 5l14 14M19 5L5 19',
+    'microphone': 'M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0zM5 10v1a7 7 0 0 0 14 0v-1M12 18v4M8 22h8',
     'cards': 'M3 8h15v12H3zM7 4h14v12M7 12h7M7 16h4',
     'learn': 'M2 9l10-5 10 5-10 5zM6 11v6q6 5 12 0v-6M22 9v7',
     'stats': 'M4 20h17M6 16V9M12 16V4M18 16v-5',

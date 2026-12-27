@@ -6,6 +6,7 @@ src/voyelles/dist/
 __pycache__/
 data/*.db*
 *.missions.ini
+*.conversation.json
 exports/*
 !exports/.gitkeep
 

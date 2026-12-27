@@ -44,6 +44,13 @@ For Robert, verify ambiguous separators, superscript markers and italic
 examples against the scan. Preserve OCR provenance and label generated
 examples separately. Respect the pause recorded in PROJECT_CONTEXT.md.
 
+Keep Missions connector controls on the movable blocks. Show a red X and
+an editable phrase for a confirmed error. Offer hints and completions
+separately on the block. Leave unknown wording ungraded.
+Let students record the whole sentence and compare it with the spoken
+example. Keep recording opt-in and let them review a transcript before
+checking the wording.
+
 Keep the visual reader and its catalog in sync. Use a full-page illustrated
 cover, linked bilingual chapter dividers, IPA, and one bookmark for each
 language index. Preserve both full and compact readers.

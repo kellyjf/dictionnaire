@@ -1,8 +1,11 @@
 # Missions • Start here
 
 **26 December 2026** · [Phase 1 inventory and recovery](import.md),
-[Phase 2 dictionary relationships](relationships.md) and
-[Phases 3–5 planning, handouts and follow-up](lesson.md) passed their
+[Phase 2 dictionary relationships](relationships.md),
+[Phases 3–5 planning, handouts and follow-up](lesson.md),
+[Phase 6 connector workshop](workshop.md),
+[Phase 7 conversations](conversations.md) and the
+[Phase 8 meeting console](console.md) passed their
 automated checks on disposable copies. The live library remains unmigrated.
 The next review is an independent paper lesson with a facilitator.
 
@@ -110,5 +113,46 @@ follow-up. Test approvals were simulated on private copies.
 The local `exports/missions-phase-5-*` package contains sample packets,
 screenshots and a verification report. All 30 role, layout and language
 combinations passed text, navigation and ordering checks on the sample.
-Ubuntu and the independent facilitator exercise remain open. Task 06
-has not started.
+Ubuntu and the independent facilitator exercise remain open.
+
+## Phase 6 verification
+
+Choose **Workshop** in Missions on the same trial. The controls travel
+with each block. Tests cover editing a marked phrase, requesting a
+hint without revealing the answer, and moving a half-finished edit.
+On a disposable Atlas import, all 24 changes across three uses, two
+verb examples and both orders were reversible. The 800 × 560 English
+and French mouse and keyboard trials left the database unchanged during rehearsal.
+For *à condition de*, checking and showing a completion now precede
+the shared-subject confirmation. The [recorder](workshop.md#listen-to-your-whole-sentence)
+supports replay, comparison and optional local French transcription.
+Two installed Mac voices supplied 36 synthetic tests. Verified the
+transcript review flow in both languages with synthetic audio in place
+of the microphone. Check real input, output and screen reader separately.
+
+## Phase 7 verification
+
+The private speaker window covers 15.1, 15.4 and a full hotel. The
+English and French trials at 800 × 560 followed a revised answer into
+15.4, restored 15.1 and found an alternative at reception without
+writing to the library. The tests also check every scripted exit,
+the six-turn limit, independent outcome and help reporting, opt-in
+draft recovery and removal of drafts when leaving a shared device.
+With the block controls and recorder included, all 365 offline tests and all 58
+Missions tests at 2× passed on macOS. The four local English and
+French launchers passed offscreen startup checks.
+
+## Phase 8 verification
+
+On macOS all 376 offline tests and 69 Missions tests at 2× passed.
+In a separate real-time trial the app exited abruptly after 17 seconds
+on step 6. Reopening in French recovered 15 seconds, paused on step 6,
+with the private note saved after the checkpoint. Both database checks
+passed. An independent run compared presenter images before, during and
+after private note entry with simulated separate displays.
+
+Native 800 × 560 English and French checks covered keyboard control,
+single-display privacy and guided and independent conversation attempts.
+The demo uses simulated clearances on its own copy. Check a physical
+extended display, Ubuntu, real audio and the independent paper lesson
+before group use. Participant delivery remains a separate decision.
