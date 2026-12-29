@@ -209,7 +209,8 @@ os._exit(73)
         with patch('mission_console.QMessageBox.question',return_value=QMessageBox.Yes):
             d.end.click()
         self.assertIsNone(w.console)
-        self.assertFalse(w.live.isEnabled())
+        self.assertTrue(w.live.isEnabled())
+        self.assertFalse(w.has_open_meeting)
         self.assertFalse(w.record.isEnabled())
         self.assertTrue(w.note.isEnabled())
 
@@ -264,6 +265,7 @@ os._exit(73)
 
     def test_projector_sees_only_permitted_text_while_typing(self):
         w = self.window()
+        w.require_review.setChecked(True)
         w.live.click()
         d = w.console
         d.sheet.setCurrentRow(5)

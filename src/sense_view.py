@@ -1,11 +1,15 @@
 """Selectable rich text for the dictionary's sense pane."""
 from interface_language import ui
+from desktop_style import icon
 from html import escape
-from itertools import zip_longest
+from itertools import groupby, zip_longest
+import re
+from typing import NamedTuple
+from urllib.parse import quote
 
-from PyQt5.QtCore import Qt, QSize
+from PyQt5.QtCore import QEvent, QSignalBlocker, Qt, QSize, QUrl
 from PyQt5.QtGui import QTextDocument
-from PyQt5.QtWidgets import QStyledItemDelegate, QStyleOptionViewItem, QStyle
+from PyQt5.QtWidgets import QStyledItemDelegate, QStyleOptionViewItem, QStyle, QToolTip
 from PyQt5.QtWidgets import (QTextBrowser, QWidget, QTabBar, QVBoxLayout, QComboBox,
                              QPushButton, QScrollArea, QFrame)
 
@@ -79,7 +83,130 @@ class RelationStrip(QScrollArea):
             button.move(x, y)
             x += button.width() + 5
         self.widget().resize(width, y+26)
-        self.setFixedHeight(min(86, y+26))
+        self.setFixedHeight(min(26 if self.window().height() < 650 else 86, y+26))
+
+
+class PronominalUse(NamedTuple):
+    form: str
+    example: str
+    plain_example: str | None = None
+
+
+def pronominal_infinitive(lemma):
+    """Supply a label when the sense flag has no matching infinitive."""
+    if lemma == 'falloir':
+        return 's’en falloir'
+    elide = lemma[0].lower() in 'aàâæeéèêëiîïoôœuùûüyh' and lemma not in {
+        'haïr', 'hâler', 'hâter', 'harnacher', 'hasarder', 'hausser', 'hérisser', 'heurter', 'hisser'}
+    return ('s’' if elide else 'se ') + lemma
+
+
+def pronominal_uses(db):
+    """Keep each construction's example with its form, even for a shared sense."""
+    form = re.compile(r"\b(?:se |s’(?:(?:en|y) )?)([\w-]+)", re.I)
+    pronoun = re.compile(r"\b(?:se\b|[smt]['’]|te |nous |vous |me |toi\b|moi\b)", re.I)
+    uses = {}
+    rows = db.execute("""
+            SELECT l.id,l.lemme,s.id,d.pronominal,s.exemple,c.construction,c.exemple
+            FROM lexemes l JOIN sens s ON s.lexeme_id=l.id
+            LEFT JOIN details_sens d ON d.sens_id=s.id
+            LEFT JOIN constructions c ON c.sens_id=s.id
+            WHERE l.categorie IN ('verbe','locution verbale')
+            ORDER BY s.id,c.id""")
+    for (lid, lemma, sid, marked, primary), rows_for_sense in groupby(rows, lambda r: r[:5]):
+        lemma = lemma.replace("'", "’")
+        if lemma.startswith(('se ', 's’')):
+            uses.setdefault(lid, {})[sid] = PronominalUse(lemma, primary)
+            continue
+        plain = name = alternate = None
+        for *_, pattern, example in rows_for_sense:
+            pattern = (pattern or '').strip().replace("'", "’")
+            # A marked pattern may include a subject, e.g. « qqch se ferme ».
+            match = form.search(pattern) if marked else form.match(pattern)
+            if match and match[1].casefold() == lemma.casefold():
+                if not name:
+                    name, alternate = match.group(), example
+            elif marked and (pattern.startswith('se + ' + lemma) or
+                             (match and match[1].startswith(lemma[:3]))):
+                # Some patterns use « se + verbe » or an inflected form.
+                alternate = alternate or example
+            elif pattern == lemma or pattern.startswith(lemma + ' ') or (
+                    marked and not match and pattern.endswith(' ' + lemma)):
+                plain = plain or example
+        if not marked:
+            if not name:
+                continue
+            plain = primary
+        elif not alternate and plain:
+            # A flag can conflict with a bare construction. Only split these
+            # examples when the pronoun is attached to this verb.
+            target = re.compile(r"\b(?:se |[smt]['’]|me |te |nous |vous )"
+                                r"(?:(?:suis|es|est|sommes|êtes|sont) )?" + re.escape(lemma[:3]), re.I)
+            if not target.search(primary):
+                continue
+            if target.search(plain):
+                plain = None
+        elif not plain and pronoun.search(primary):
+            alternate = primary
+        uses.setdefault(lid, {})[sid] = PronominalUse(
+            name or pronominal_infinitive(lemma), alternate or primary, plain)
+    return uses
+
+
+class SenseTabs(QTabBar):
+    """Filter the existing table so sense numbers, IDs and links remain stable."""
+
+    def __init__(self, table):
+        super().__init__()
+        self.table = table
+        self.setObjectName('sections')
+        self.setExpanding(False)
+        self.setDrawBase(False)
+        self.setAccessibleName(ui('Sens'))
+        self.addTab('')
+        self.addTab('')
+        self.setTabToolTip(0, ui('Emplois non pronominaux.'))
+        self.setTabToolTip(1, ui('Emplois avec se ou s’, y compris les emplois réfléchis et réciproques.'))
+        self.currentChanged.connect(self.filter_rows)
+        self.hide()
+
+    def load(self, lemma, senses, uses, filtered=False):
+        self.senses = senses
+        self.uses = uses
+        # Count shared meanings only where they have an example for that form.
+        self.plain = {s[0] for s in senses if s[0] not in uses or uses[s[0]].plain_example}
+        # Prefer « se prendre » over « s’en prendre » when both are recorded.
+        name = min((use.form for use in uses.values()), key=len, default='')
+        with QSignalBlocker(self):
+            self.setTabText(0, f'{lemma} ({len(self.plain)})')
+            self.setTabText(1, f'{name} ({len(uses)})')
+            self.setTabVisible(0, bool(self.plain) or not uses)
+            self.setCurrentIndex(1 if uses and (filtered or not self.plain) else 0)
+            self.setVisible(bool(uses))
+            if uses:
+                self.setMinimumHeight(self.sizeHint().height())
+        self.filter_rows()
+
+    def filter_rows(self):
+        pronominal = self.currentIndex() == 1
+        visible = self.uses if pronominal else self.plain
+        table = self.table
+        with QSignalBlocker(table):
+            for i, sense in enumerate(self.senses):
+                sid = sense[0]
+                table.setRowHidden(i, sid not in visible)
+                if sid in self.uses:
+                    use = self.uses[sid]
+                    gloss = table.item(i, 1)
+                    gloss.setData(Qt.UserRole + 1, use.form if pronominal else None)
+                    gloss.setToolTip(self.tabToolTip(1) if pronominal else '')
+                    if sid in visible:
+                        table.item(i, 2).setText(use.example if pronominal else use.plain_example)
+            if visible and table.isRowHidden(table.currentRow()):
+                table.setCurrentCell(next(i for i, s in enumerate(self.senses) if s[0] in visible), 1)
+        table.resizeRowsToContents()
+        if table.currentItem():
+            table.scrollToItem(table.currentItem())
 
 
 class GlossDelegate(QStyledItemDelegate):
@@ -90,6 +217,9 @@ class GlossDelegate(QStyledItemDelegate):
         doc.setDefaultFont(option.font)
         doc.setDocumentMargin(0)
         html = escape(index.data())
+        form = index.data(Qt.UserRole + 1)
+        if form:
+            html = f'<b style="color:#116d65">{escape(form)}</b> · ' + html
         english = index.data(Qt.UserRole)
         if english:
             html += '<br><i style="color:#386fa2">' + escape(english) + '</i>'
@@ -112,6 +242,58 @@ class GlossDelegate(QStyledItemDelegate):
         painter.translate(opt.rect.left() + 6, opt.rect.top() + (opt.rect.height() - doc.size().height()) / 2)
         doc.drawContents(painter)
         painter.restore()
+
+
+def example_tip():
+    return ui('Écouter cet exemple avec la voix choisie dans les paramètres')
+
+
+class ExampleDelegate(QStyledItemDelegate):
+    """Keep the sentence as plain cell data and make just its speaker clickable."""
+
+    def __init__(self, table, play):
+        super().__init__(table)
+        self.play = play
+
+    def initStyleOption(self, option, index):
+        super().initStyleOption(option, index)
+        if option.text.strip():
+            option.features |= QStyleOptionViewItem.HasDecoration
+            option.icon = icon('sound')
+            option.decorationSize = QSize(20, 20)
+
+    def over_speaker(self, option, index, pos):
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        if opt.icon.isNull():
+            return False
+        rect = opt.widget.style().subElementRect(QStyle.SE_ItemViewItemDecoration, opt, opt.widget)
+        return rect.adjusted(-3, -3, 3, 3).contains(pos)
+
+    def editorEvent(self, event, model, option, index):
+        if (event.type() == QEvent.MouseButtonRelease and event.button() == Qt.LeftButton
+                and not event.modifiers() and self.over_speaker(option, index, event.pos())):
+            self.play(index.data())
+            return True
+        return super().editorEvent(event, model, option, index)
+
+    def helpEvent(self, event, view, option, index):
+        if event.type() == QEvent.ToolTip and self.over_speaker(option, index, event.pos()):
+            QToolTip.showText(event.globalPos(), example_tip(), view)
+            return True
+        return super().helpEvent(event, view, option, index)
+
+
+def example_html(sentence, *, generated=False):
+    if not sentence or not sentence.strip():
+        return ''
+    text = escape(sentence)
+    if generated:
+        text = f'<span style="color:#635490">{text}</span>'
+    # Keep the link off the sentence so it can still be selected for a card.
+    href = 'example:' + quote(sentence, safe='')
+    return (f'<a href="{href}" title="{escape(example_tip())}">'
+            f'<img src="icon:sound" width="19" height="19" align="middle"></a>&nbsp;{text}')
 
 
 class SensePane(QWidget):
@@ -137,6 +319,8 @@ class SensePane(QWidget):
         self.nav.hide()
         self.browser = QTextBrowser()
         self.browser.setOpenLinks(False)
+        self.browser.document().addResource(QTextDocument.ImageResource, QUrl('icon:sound'),
+                                            icon('sound').pixmap(40, 40).toImage())
         self.browser.document().setDefaultStyleSheet("a {color:#14675f}")
         self.browser.document().setDocumentMargin(10)
         self.sections = []
@@ -231,7 +415,7 @@ def table(headers, widths, rows, grouped=False):
     return '<style>th {background-color:#e4efed;color:#244e50}</style>' + ''.join(html)
 
 
-def render(db, entry, sense, aliases, done):
+def render(db, entry, sense, aliases, done, pronominal_form=None, *, expression_section=None):
     lid = entry[0]
     targets = []
 
@@ -257,7 +441,7 @@ def render(db, entry, sense, aliases, done):
                 (cid, entry[1], entry[2], entry[3] or '', definition, phrase)).fetchone()
             if row and row[0]:
                 label += '<br><small style="color:#635490">GPT-6 Luna</small>'
-                sentence = f'<span style="color:#635490">{escape(row[0])}</span>'
+                sentence = example_html(row[0], generated=True)
         combinations.append((label, escape(phrase), sentence))
 
     example = None
@@ -269,8 +453,12 @@ def render(db, entry, sense, aliases, done):
             transitivity, note, region, pronominal = extra
             grammar += field('Usage', note) + field(ui('Région'), region)
             grammar += field(ui('Transitivité'), transitivity)
-            if pronominal is not None:
-                grammar += field('Pronominal', 'oui' if pronominal else 'non')
+            if pronominal is not None and not pronominal_form:
+                # The empty string denotes the non-pronominal view of a shared sense.
+                marked = pronominal and pronominal_form is None
+                grammar += field('Pronominal', ui('oui') if marked else ui('non'))
+        if pronominal_form:
+            grammar += field(ui('Forme pronominale'), pronominal_form)
         for kind, term, nuance in db.execute(
                 'SELECT type_relation,terme_cible,nuance FROM relations_lexicales WHERE sens_id=? ORDER BY id', (sid,)):
             targets.append(term)
@@ -294,22 +482,24 @@ def render(db, entry, sense, aliases, done):
             collocation('Collocation', cid, phrase, sense[2])
         for pattern, sentence in db.execute(
                 'SELECT construction,exemple FROM constructions WHERE sens_id=? ORDER BY id', (sid,)):
-            combinations.append(('Construction', escape(pattern), escape(sentence or '')))
+            combinations.append(('Construction', escape(pattern), example_html(sentence)))
 
     for cid, phrase in db.execute(
             'SELECT id,expression FROM collocations WHERE lexeme_id=? ORDER BY id', (lid,)):
         collocation(ui('Générale'), cid, phrase)
     if example:
-        combinations.append(('Exemple du sens', '', escape(example)))
-    expressions = [(escape(phrase), escape(gloss), escape(sentence or ''))
-                   for phrase, gloss, sentence in db.execute(
-                       'SELECT expression,definition,exemple FROM expressions WHERE lexeme_id=? ORDER BY id', (lid,))]
+        combinations.append((ui('Exemple du sens'), '', example_html(example)))
+    if expression_section is None:
+        expressions = [(escape(phrase), escape(gloss), example_html(sentence))
+                       for phrase, gloss, sentence in db.execute(
+                           'SELECT expression,definition,exemple FROM expressions WHERE lexeme_id=? ORDER BY id', (lid,))]
+        expression_section = table(('Expression', ui('Définition'), ui('Exemple')), (27, 34, 39), expressions)
     relations = [(syn, ant, *(other or ('', '')))
                  for syn, ant, other in zip_longest(synonyms, antonyms, others)]
     return [
         table(('Type', ui('Mot')), (21, 33), relations, grouped=True),
         table(('Type', ui('Combinaison'), ui('Exemple')), (21, 34, 45), combinations),
-        table(('Expression', ui('Définition'), ui('Exemple')), (27, 34, 39), expressions),
+        expression_section,
         grammar,
     ], targets
 
@@ -325,5 +515,5 @@ def valence(db, lid, current):
             label = '<b style="background-color:#cce9e5">▶ ' + label + '</b>'
         kind = [transitivity, 'Pronominal' if pronominal else None]
         rows.append((label, escape(' · '.join(filter(None, kind)) or '—'),
-                     '<b>' + escape(pattern or ui('Non renseignée')) + '</b>', escape(example or '')))
+                     '<b>' + escape(pattern or ui('Non renseignée')) + '</b>', example_html(example)))
     return table((ui('Sens'), ui('Emploi'), 'Construction', ui('Exemple')), (25, 18, 24, 33), rows)

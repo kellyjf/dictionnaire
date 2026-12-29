@@ -197,7 +197,7 @@ the connection rather than guessing how a score was calculated.
 The tile carries two independent facts. Its role describes the logic. Its socket describes the
 grammatical form that can fill the position.
 
-> Main clause (m) **Je réserverai** → connector (c) **à condition que** → dependent clause (s) **je puisse partir**.
+> Main clause (m) **Tu réserveras** → connector (c) **à condition que** → dependent clause (s) **je puisse partir**.
 
 | Decision | Behavior |
 | --- | --- |
@@ -209,10 +209,11 @@ grammatical form that can fill the position.
 **A subject check**
 
 Compare Je travaille pour partir with Je travaille pour que tu puisses partir. In this exercise the
-first frame shares its subject. The second names a new subject. Where the subject is uncertain, keep
-the learner’s words and request review.
+first frame shares its subject. The second names a new subject. When both subjects are known
+to be the same, disable *pour que* and suggest *pour* with the infinitive. Apply this check
+only to paired constructions. Where the subject is uncertain, keep the learner’s words ungraded.
 
-> Return one of compatible, needs_change, advisory or unknown, plus the slot, reason and optional replacement. A more serious mismatch always takes precedence.
+> Return one of compatible, needs_change, blocked, advisory or unknown, plus the slot, reason and optional replacement or alternative connector. A more serious mismatch always takes precedence.
 
 ### 51. Personal clauses and conversation
 

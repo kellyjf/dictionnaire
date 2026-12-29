@@ -11,9 +11,14 @@ Build a French dictionary in SQLite, one spelling at a time.
 ```sh
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install -r requirements.txt
+python -m pip install -e .
 python src/load.py --budget 0
 ```
+
+The editable install reads `requirements.txt` and links `dictionnaire` to
+this checkout. For an existing library, run just
+`.venv/bin/python -m pip install -e .` from the project root to add the
+command. Repeat after moving the checkout or changing dependencies.
 
 The first run imports book and film frequencies from a local FLDB database.
 Use `--frequency-source /path/to/successor.db` if it is outside the default
@@ -37,9 +42,23 @@ python src/load.py --enrich --budget 0.10 --count 5 --verbose
 See [Loader and database](docs/loader.md) for ranking, budget rules and SQL examples.
 Run offline tests with `PYTHONPATH=src python -m unittest discover -s src/tests`.
 
+## French Suite and standalone Missions
+
+The standard install includes dictionary browsing, example playback,
+expression editing, Nuances PDFs and the [Phase 8 prototype on a copy](docs/missions/lesson.md).
+Standalone Missions and the [shared suite packages](docs/missions/suite.md)
+live in separate repositories.
+
+With the suite installed, use **Applications → Export data pack…** to
+refresh teaching material for Missions. On the development Mac, open the
+imported trial with **Open Missions trial.command** in `~/src/missions`.
+The default `missions` command opens a separate library.
+
 ## Desktop dictionary
 
-Run `python src/gui.py` in the activated environment. Browsing is offline.
+Run `dictionnaire` from any directory in the activated environment.
+From the project root, `.venv/bin/dictionnaire` works without activation.
+`python src/gui.py` remains available. Browsing is offline.
 
 The **Bibliothèque** / **Library** menu lists all the reference tools and
 the backup command. Hover over an icon to see what it does. Narrow windows
@@ -60,7 +79,7 @@ new code. The revision identifies the base commit and excludes local edits.
 
 Choose **Paramètres → Langue de l’interface** or **Settings → Interface
 language**, select **Français** or **English**, and save. The app restarts automatically when idle. French
-is the initial default. Use `python src/gui.py --language en` or
+is the initial default. Use `dictionnaire --language en` or
 `--language fr` to override it for one launch. The preference is local to
 this computer. French study material and your own content stay unchanged.
 
@@ -76,10 +95,22 @@ third number tells you how many results are shown. The clock icon
 The dictionary reopens the last one at startup. Typing a partial search
 leaves the history unchanged.
 
+For verbs with **pronominal uses**, the tabs above the definitions show
+the verb form and its sense count. For example, **appeler (6)** shows
+only the non-pronominal uses. **s’appeler (2)** shows the pronominal
+uses, including reflexive and reciprocal meanings. You can also look up
+*s’appeler* directly with either apostrophe style.
+
+Sense numbers stay the same. When a meaning has examples for both forms,
+it counts once on each tab, with a different sentence for each form.
+The speaker and card actions use the displayed sentence. Direct links
+open the matching tab, and Back restores the tab and sense.
+
 English translations appear below the French definition. Select a sense and
 use **Relations**, **Combinaisons**, **Expressions** or **Grammaire** to view
 one section at a time. When space is tight, pick a section from the
-menu above the details. Empty tabs are disabled. The first three tabs show
+menu above the details. Empty tabs are disabled. **Expressions** stays
+available so you can add a phrase to a word. The first three tabs show
 tables with selectable text. **Difficultés** appears for matching book entries.
 Above the definitions, synonyms appear in teal and antonyms in rust.
 Bold labels with a dot apply to the selected sense. Click a word to follow
@@ -99,30 +130,37 @@ loaded individually. Click **Charger** and confirm the estimated USD budget
 (default $0.02 per lookup). Grammar questions also use OpenAI when submitted. The default
 model is `gpt-6-luna`, subject to `OPENAI_MODEL`.
 
-Right-click a field to hear it in French. Choose a voice under **Paramètres**.
+Click the speaker beside a French example to hear the sentence. The speaker
+beside the headword reads the word alone. To hear the selected sense’s
+example, choose **Word → Play example** (**Mot → Écouter l’exemple**) or
+press Command+L on macOS or Ctrl+L on Ubuntu. Press Escape to stop.
+Examples in Combinations, Expressions, Valency and the Le Robert collocations
+window have their own speakers.
+
+Choose a voice under **Settings → Voice and playback** (**Paramètres → Voix et écoute**).
 On macOS, restart the app after downloading voices. With no saved choice,
 the app prefers French (France) Premium voices, then Enhanced voices.
 Use **Essayer la voix** to preview a voice and **Enregistrer** to keep it.
+Your next example plays in the saved voice. Right-click a whole field to hear it.
 For part of a definition or example, highlight text in the details pane
-and right-click **Écouter la sélection**. **Écouter** reads the headword.
-Press Escape to stop playback. Use Command-F to focus search.
+and right-click **Écouter la sélection**. Use Command-F to focus search.
 
 ### Open a specific item at startup
 
 Use one destination per launch. With no arguments the dictionary restores
-your last word. Each command below can also be used in a desktop shortcut
-with absolute paths to the virtual environment’s Python and `src/gui.py`.
+your last word. Use the absolute path to `.venv/bin/dictionnaire` in a
+desktop shortcut. Run `dictionnaire --help` for all options.
 
 ```sh
-python src/gui.py --definition faire --sense 2
-python src/gui.py --nuance négliger
-python src/gui.py --nuance 1
-python src/gui.py --difficulty "après que"
-python src/gui.py --collocation accord
-python src/gui.py --grammar "accord du participe passé"
-python src/gui.py --diagram "Elle y pense souvent."
-python src/gui.py --questions "subjonctif"
-python src/gui.py --tab review
+dictionnaire --definition faire --sense 2
+dictionnaire --nuance négliger
+dictionnaire --nuance 1
+dictionnaire --difficulty "après que"
+dictionnaire --collocation accord
+dictionnaire --grammar "accord du participe passé"
+dictionnaire --diagram "Elle y pense souvent."
+dictionnaire --questions "subjonctif"
+dictionnaire --tab review
 ```
 
 `--word` is an alias for `--definition`. The optional `--sense` is the
@@ -165,6 +203,10 @@ thematic chapters in the editor. The footer counts matching rows and groups.
 [Booklet export](docs/reference.md#nuances-booklets) copies the browser filters
 and offers chapter or alphabetical ordering. The continuous contents list
 all members together. The compact word index links to each group.
+For a handout, choose **Current group**, **1 page per sheet** and uncheck
+**Cover, contents and index**. Check the page count before exporting.
+**Expressions** adds a table of meanings and examples. **Collocations**
+adds a comma-separated list for each member with dictionary matches.
 Choose one, two or four pages per sheet for a reader. Enable **Cut and
 stack** separately for print ordering and cut marks.
 Choose **Maximum compression** for the smallest illustrated export. The
@@ -179,9 +221,36 @@ check the original scan. Explanations were generated by Astra from the index.
 For local sentence diagrams, install the French model once with
 `python -m spacy download fr_core_news_lg` in the activated environment.
 
-Use **Grammaire**, **Diagrammeur**, **Difficultés**, **Collocations** or **Questions** on the
+Use **Grammaire**, **Diagrammeur**, **Difficultés**, **Collocations**, **Expressions** or **Questions** on the
 toolbar. You can keep these windows open alongside the dictionary.
 [Reference books, local analysis and paid questions](docs/reference.md)
+
+## Expressions
+
+Open **Library → Expressions** (**Bibliothèque → Expressions**) with
+Command+Shift+E on macOS or Ctrl+Shift+E on Ubuntu. Search by phrase,
+word, example, meaning or source. Click a word in the reading pane to
+see its dictionary entry. The speakers use your saved French voice.
+
+1. Choose **Add expression**. You can save the expression alone, exactly
+   as you heard it. For example, you could also enter *se jeter à l’eau*
+   as the expression and *Je me jette à l’eau* as the example.
+2. Optionally add a definition or translation. In **Source**, paste a
+   complete HTTP or HTTPS link, or type a reference such as a book title
+   and page. Web links open when clicked.
+3. Find and check the words where it belongs, such as *jeter* and *eau*.
+   The checks persist while you search for other words. Choose **Save**.
+
+You can also start on a word's **Expressions** tab and choose **Add
+expression** to preselect that word. Your phrase appears under every
+checked word and is searchable directly in the dictionary, even if it
+has no word links.
+
+Use **Edit** on any expression to change its wording, source or links.
+**My expressions** shows your additions and revisions. Use **Restore
+original** to discard an edit to a dictionary entry, or **Delete** to
+remove an expression you added. Changes stay in the library you're using
+and are included in a [full library backup](docs/library.md).
 
 ## Le Robert
 

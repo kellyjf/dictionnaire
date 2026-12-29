@@ -6,10 +6,69 @@ import unittest
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 import pymupdf as pdf
 from booklet import export_booklet, sheets
+from booklet_material import MemberMaterial
 from nuance_view import Group
 
 
 class BookletTests(unittest.TestCase):
+    def test_group_only_no_cover_links_or_index(self):
+        group = Group(1, 'appeler', 'Résumé.', '', words=['téléphoner'], chapter=4)
+        with TemporaryDirectory() as folder:
+            path = Path(folder)/'handout.pdf'
+            for thematic in (False, True):
+                count = export_booklet(path, [group], full_booklet=False, thematic=thematic, pictures=False)
+                self.assertEqual(count, 1)
+                with pdf.open(path) as doc:
+                    self.assertEqual(len(doc), 1)
+                    text = doc[0].get_text()
+                    self.assertIn('téléphoner', text)
+                    self.assertIn('Résumé.', text)
+                    self.assertNotIn('Sommaire', text)
+                    self.assertNotIn('Index des mots', text)
+                    self.assertFalse(doc[0].get_links())
+                    self.assertEqual(doc.get_toc()[-1][1:], ['appeler', 1])
+
+    def test_handout_sheets_use_first_slot_and_keep_bookmarks(self):
+        groups = [Group(i, f'mot{i}', '', '', chapter=1) for i in range(5)]
+        with TemporaryDirectory() as folder:
+            path = Path(folder)/'handout.pdf'
+            for up in (2,4):
+                for cut in (False,True):
+                    count = export_booklet(path, groups, up=up, cut_stack=cut, thematic=True,
+                                           full_booklet=False, pictures=False)
+                    self.assertEqual(count, len(groups))
+                    with pdf.open(path) as doc:
+                        depth = (count + up - 1)//up
+                        self.assertEqual(len(doc), depth)
+                        self.assertEqual(len(doc.get_toc()), count+1)
+                        for i, (_, title, page) in enumerate(doc.get_toc()[1:]):
+                            self.assertEqual(page-1, i % depth if cut else i//up)
+                            self.assertIn(title, doc[page-1].get_text())
+                            self.assertFalse(doc[page-1].get_links())
+
+    def test_expression_pages_keep_headings_and_full_examples(self):
+        group = Group(1, 'tenir', '', '', words=['bon'], chapter=3)
+        rows = tuple((f'tenir bon {i:02}', 'Persévérer.', f'Nous tenons bon {i:02}.') for i in range(32))
+        material = {'tenir': MemberMaterial(rows, ('tenir debout', 'tenir parole')),
+                    'bon': MemberMaterial((rows[0],), ('bon choix', 'bon repas'))}
+        with TemporaryDirectory() as folder:
+            path = Path(folder)/'expressions.pdf'
+            for full in (True,False):
+                export_booklet(path, [group], paper='A4', up=4, pictures=False, cut_stack=False,
+                               english=False, thematic=True, full_booklet=full, material=material)
+                with pdf.open(path) as doc:
+                    text = ' '.join(' '.join(p.get_text() for p in doc).split())
+                    self.assertGreater(text.count('Expressions'), 1)
+                    self.assertEqual(text.count('Persévérer.'), len(rows))
+                    self.assertEqual(text.count('tenir bon 00'), 1)
+                    self.assertIn('tenir · bon', text)
+                    self.assertIn('Nous tenons bon 31.', text)
+                    self.assertIn('tenir · tenir debout, tenir parole', text)
+                    self.assertIn('bon · bon choix, bon repas', text)
+                    self.assertEqual('Index des mots' in text, full)
+                    self.assertEqual(bool(doc[0].get_links()), full)
+                    self.assertTrue(all(0 <= link['page'] < len(doc) for p in doc for link in p.get_links()))
+
     def test_stack_order_and_padding(self):
         for up in (1, 2, 4):
             for n in range(1, 27):

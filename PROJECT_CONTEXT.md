@@ -1,6 +1,6 @@
 # Dictionnaire project context
 
-Last updated 2026-12-26. Read this first when resuming work. See [AGENTS.md](AGENTS.md)
+Last updated 2026-12-29. Read this first when resuming work. See [AGENTS.md](AGENTS.md)
 for the standing instruction to update this file with every GitHub push.
 
 ## Purpose
@@ -13,14 +13,169 @@ checks its meaning and construction, then makes a card about the part worth
 remembering. For example, hiding *y* in *J’y pense* practices the complement
 of *penser à*. Keep direct links between these tools.
 
-## Current handoff · 2026-12-26
+## Current handoff · 2026-12-29
+
+- **Dictionnaire release check** · This checkout contains the dictionary,
+  expression editor, Nuances handout export and Phase 8 prototype. The
+  standalone lesson app and shared packages are separate checkouts.
+  After pulling, run `.venv/bin/python -m pip install -e .` and restart.
+  No live library migration is required. Use the [suite setup](docs/missions/suite.md)
+  for pack export and [full library backups](docs/library.md) for personal
+  expressions. Tested the release files on disposable copies with 448
+  offline tests and 186 focused checks at 2×. With the suite packages
+  unavailable, 90 checks passed and the pack-only test skipped.
+
+- **Nuances handouts** · In Export PDF, choose Current group and clear
+  Cover, contents and index. At 1-up the dialog shows the layout page count.
+  Optional expression tables and per-member collocations use the open
+  dictionary, including personal edits. Verified the dialog and rendered
+  PDFs on a disposable copy.
+  With both extras and English, 489 of 510 groups fit on one Letter page
+  and 500 fit on A4. Longer groups continue without dropping material.
+  Physical printing and Ubuntu were not tested.
+
+- **Standalone Missions** · The sibling `../missions` now owns planning,
+  handouts, general activities, meetings and notes. Its **Open Missions
+  trial.command** opens an independent Phase 8 copy with two offline packs.
+  The dictionary prototype remains available. `../french-suite` supplies
+  suite-data, suite-ui and Folio Press. Install using the [suite guide](docs/missions/suite.md).
+  Dictionnaire exports a pack through Applications or `dictionnaire-pack`.
+  Verified 447 offline dictionary tests, six expression checks at 2×,
+  offline pack refresh, publication, restore and 112 pilot PDF combinations.
+  No live migration. Physical printing, an independent lesson, extended
+  display, audio and Ubuntu checks remain open before any Phase 9 rollout.
+
+- **Expressions** · Open Library → Expressions or add a phrase from a
+  word’s Expressions tab. Edit any entry, including its optional source
+  and linked words. The first save creates `expressions_personnelles`
+  and `mots_expressions_personnelles` in the open library. Imported rows
+  remain intact for Restore original. A full backup includes personal
+  changes. Dictionary-only exports omit them. Cards and Missions pickers
+  in the same library use the edited wording. No sources enter handouts.
+  Saved and reopened a distinct source for each of 6,009 imported rows
+  on a disposable copy. Verified originals, integrity, rollback and
+  narrow windows in both languages.
+  All 443 offline tests and five focused tests at 2× passed. No live writes.
+
+- **Pronominal senses** · *Appeler (6)* and *s’appeler (2)* separate
+  ordinary and pronominal uses. A shared sense retains its ID and shows
+  the matching example on each tab. Search, links and Back select the
+  appropriate tab. Older flags can conflict with a construction. The
+  spelling check in `src/sense_view.py` is approximate, especially with
+  irregular verbs. Verified counts and selection on a disposable copy
+  across 1,753 verb entries with 2,022 pronominal senses, including 323
+  shared senses. All 438 offline tests and six focused tests at 2× passed.
+  Checked English and French at 800 × 560. No migration or data changes.
+
+- **Dictionnaire launcher** · The Mac project environment now has an
+  editable install. Use `dictionnaire` from any directory after activation.
+  Recreate the link with `.venv/bin/python -m pip install -e .` from
+  the project root. The root `pyproject.toml` reads `requirements.txt`.
+  Verified startup from a different directory on a disposable database,
+  dependency consistency and the separate `voyelles` command.
+  All 432 offline tests and 12 GUI tests at 2× passed on macOS.
+  No library migration. Other environments need their own install.
+
+- **Dictionary example playback** · Use the speaker beside an example
+  in the sense list, Combinations, Expressions, Valency or Le Robert.
+  **Word → Play example** (Command/Ctrl+L) reads the selected sense’s
+  sentence with the current saved voice. Escape stops playback. Uses
+  the existing offline speech engine. No migration or setup change.
+  All 432 offline tests and 12 dictionary GUI tests at 2× passed on
+  disposable data. Checked English and French at 800 × 560 and rendered
+  a sample with two installed Mac voices. Ubuntu playback remains untested.
+
+- **Missions preferences and workshop** · [Require text and rights review](docs/missions/lesson.md#optional-text-and-rights-review)
+  in Missions → Preferences defaults off. The trial's `.missions.ini` saves
+  the switch. Local publishing and presenting skip clearance in that mode,
+  preserve review records and still check source integrity and audience.
+  With review on, pending matches no longer push reviewed rows off the
+  Explorer shortlist. [Workshop](docs/missions/workshop.md#build-two-clauses)
+  groups 241 uses by 16 objectives. Start with examples, starters, typing
+  or opt-in dictation. The board handles 172 uses and shows the remaining
+  patterns for inspection. For nine paired constructions, a known shared
+  subject disables the subjunctive choice and explains the infinitive.
+  See pages 6–9 of `Find links.pdf`. New travel drafts use the corrected
+  stock answer key. Stored resources and prior editions remain unchanged.
+  No migration. On disposable copies, 430 offline tests and 123 Missions
+  tests at 2× passed. Checked both languages at 800 × 560, publication
+  with review off and 632 example and connector combinations, including
+  87 model completions and 20 shared-subject blocks. Live microphone
+  input remains untested.
+
+- **Missions activity resources** · [Explorer](docs/missions/lesson.md#suggested-activities)
+  suggests activities for the highlighted resource or link. Preview one,
+  add it with the resource attached, attach to a compatible step or view
+  an existing match. Page 1 of the trial's `Find links.pdf` shows where
+  to find **Try in workshop**.
+  In [Lesson](docs/missions/lesson.md#choose-resources-and-preview-an-activity),
+  **Choose…** guides the teacher through missing materials and optional
+  examples by template and audience. Each addition saves the draft. The
+  book beside **Append** previews a template. **Preview activity** renders
+  the selected draft step in memory for either handout, including pending
+  text. It creates no meeting or edition. See `Activity resources and preview.pdf`
+  in the trial folder. **Edit activity** sizes the two prompts to the text
+  and lets you drag the divider above the cue and private note. No
+  migration needed. Verified four launchers, 56 PDF variants,
+  76 activity previews and bilingual layout checks at 800 × 560.
+
+- **Missions meeting trial** · Open **Plan a lesson.command** in
+  `exports/missions-phase-8-20261227-172853/`. All four launchers use the
+  matching snapshot in `data/`. Later edits in the earlier open trial
+  stay separate. [Migration 0005](docs/missions/import.md#update-a-phase-8-trial)
+  runs explicitly on a separate copy and preserves the original records.
+  Startup never migrates. The live library remains unchanged.
+  Use **Lesson → Add host activities** for older drafts. Publish again
+  for updated A2, B1 and B2 discussion prompts. **Meeting and journal** owns meeting
+  selection and scheduling. Save typed or calendar dates before the venue
+  is known. Start times default to 10:00 AM with quarter-hour choices.
+  **Handouts** shows the chosen details on both covers. Share only the
+  **Participant** PDF. The **Animator** packet holds scripts, live cues
+  and keys. Old speaker and partner exports use the shared projection.
+  **Meeting console** opens the selected run paused, reviews a closed run
+  or previews the agenda privately. **Start scheduled** runs the clock.
+  Edit or delete notes by activity there or in the journal. Assign older
+  notes manually. Verified preservation of trial records, typed and
+  calendar dates, console states and synthetic PDF gestures.
+  Check a physical trackpad, duplex output, Ubuntu and facilitator use.
+
+- **Missions lesson planner** · [Plan a lesson](docs/missions/lesson.md)
+  opens Explorer on the Phase 8 Mac trial. The labeled toolbar, help,
+  instant filters and agenda preview separate planning from private
+  rehearsal. [Find links](docs/missions/lesson.md#find-links) in Explorer
+  and Lesson opens a side pane to preserve selections. Add one highlighted
+  result to an activity. The Mac trial includes an illustrated
+  `Find links.pdf` walkthrough using *si*. Explorer explains example
+  sources, classroom use and local review status. New drafts
+  can combine 57 missions in 13 contexts. **Lesson → Student handout**
+  saves multiple expressions and selected discussion points from 39
+  original notes on the draft review. Both packets include the
+  cleared material. New choices require a new published edition. The
+  sparse demo uses a private, read-only `.expressions.db` beside the
+  trial, built from 6,009 lexical entries. Keep it with the trial.
+  Try creating a lesson unaided and check the teaching choices with a
+  facilitator.
+
+- **Missions Gate A** · [Handouts and trial launchers](docs/missions/lesson.md)
+  now offer English directions with French practice text. The original
+  cut layout was single-sided. Select Two-sided for 4-up long-edge or
+  2-up short-edge. Earlier travel editions work without migration. The
+  local `exports/missions-gate-a-*` proofs reproduce the Phase 5 agenda
+  on a separate trial with simulated approvals. **Back to Missions**,
+  Esc and Command/Ctrl+W leave Conversations even during a turn. Verified
+  the 800 × 560 layouts in both languages and 84 PDF variants including
+  simulated cutting, stacking and duplex flips. All 379 offline tests and
+  72 Missions tests at 2× passed on macOS. The physical print trial
+  and independent facilitator check remain open. The earlier review also
+  flagged clearance withdrawal after publication, repeat timing on return,
+  note links to dictionary senses and backup of trial preferences.
 
 - **Missions Phase 8** · [Meeting console](docs/missions/console.md)
   starts from a published edition in Meeting and journal. Use
   Command/Ctrl+7 to reopen the selected run paused. The monotonic clock
   checkpoints every 15 seconds and on transitions. Notes commit separately.
   Explicit rewrites enter the queue. A separate window receives only the
-  speaker's cleared prompts. No new migration. The local Mac demo in
+  participants' shared prompts. The local Mac demo in
   `exports/missions-phase-8-*` uses a disposable copy with simulated
   review decisions. The live library remains unmigrated.
 - **Checks for Phases 6–8** · 376 offline tests and 69 Missions tests
@@ -190,6 +345,12 @@ entry when a preference changes. Keep the current decision easy to find
 and leave implementation history below. Update this handoff with each commit
 and include it in every push.
 
+Maintain separate application repositories, environments and databases.
+Use shared packages from a sibling repository for desktop and PDF work.
+Transfer teaching content through replaceable offline packs. Keep saved
+lessons self-contained and preserve existing Phase 8 workflows on copies.
+Launch specialist practice in Connecteurs or Phonique.
+
 Use a light, full-page original scene for both unified visual reader covers.
 Keep chapter lists and sample plates off the cover. Link the whole cover to
 the contents. Keep one bilingual divider per major category with topic links.
@@ -203,6 +364,8 @@ and related vocabulary in a pale yellow box with a fine rounded border.
   paths for large external media. Keep local settings, recent searches
   and credentials out of Git. Preserve the last dictionary word and nuance
   selection. Allow direct launches to a specific entry or window.
+  Keep `dictionnaire` available as an editable command alongside the
+  independent `voyelles` command and the original `python src/gui.py`.
 - Favor icon toolbars with tooltips, menus, visible keyboard shortcuts
   and a bottom status bar to reduce button clutter. Use Nuances as the
   reference for a resizable index beside a reading pane and Voyelles for
@@ -219,6 +382,16 @@ and related vocabulary in a pale yellow box with a fine rounded border.
 - Use tables for comparisons and linked entries. Display IPA, valence,
   register and CECR where available. Use blue italics for English.
   Right-click speech targets one cell or just the selected text.
+  Offer one-click playback for dictionary examples with the voice
+  saved in Settings. Keep the headword speaker separate.
+  Separate non-pronominal and pronominal uses when present. Label the
+  tabs with only the verb form and count, e.g. *laver (3)* and *se laver (1)*.
+  Keep original sense numbers and links. Use the matching example for
+  playback and cards.
+  Browse and add expressions from the dictionary. Allow edits to every
+  expression, including an optional source URL or written reference.
+  Show a saved expression under each chosen word and retain the original
+  wording of imported expressions for recovery.
 - Keep synonyms and antonyms together in distinct colors above the senses.
   Mark the active sense and keep the word order stable. Use direct PDF and
   rule comparison links in Usage. Keep OCR body text out of that section.
@@ -231,6 +404,10 @@ and related vocabulary in a pale yellow box with a fine rounded border.
   **À retenir**. Bullet member explanations, italicize examples and put
   English last. Show each word’s recorded CECR levels across senses,
   including variation. Keep unknown levels distinct from untagged groups.
+- Default to a full Nuances booklet with a single checkbox for cover,
+  contents and index. Allow current-group handouts without those pages.
+  Offer separate optional expression tables with meanings and examples
+  and comma-separated collocations per member. Omit private source notes.
 - Keep the Nuances index resizable and remember local column widths.
   Let the tag column fill the remaining width.
   Show the other group members in place of the count. Use smaller type
@@ -243,8 +420,47 @@ and related vocabulary in a pale yellow box with a fine rounded border.
   the learner try before revealing a conversion. Keep the controls on the
   moving blocks. Mark a confirmed error with a red X, make the phrase
   editable there and offer a hint or a completion on request.
+  Group formulations by semantic objective. Offer starters, examples,
+  typing and dictation before the diagram. Keep the arrow independent
+  of reading order. Show grammatical fit in green and corrections in red.
+  Disable a subjunctive choice for a known shared subject only when the
+  construction calls for different subjects. Explain which infinitive
+  to use and leave ambiguous references ungraded.
   Let learners record the entire sentence and compare their voice with
   the example. Review any transcription before checking the wording.
+  Print English handout directions once, keeping French quotations,
+  vocabulary and examples. Preserve single-sided cut stacks and mirror
+  the back columns for two-sided printing. Show which edge to flip.
+  Keep a visible way back to Missions throughout Conversations.
+  Make lesson creation self-explanatory. Show hover help, filter
+  Explorer immediately and suggest a timed agenda for chosen contexts
+  and missions. Allow 5–10 minutes to discuss a conversational difficulty,
+  nuance, grammar rule and chosen dictionary expression. Avoid literary
+  tenses such as the passé simple. Keep sample filters out of the main
+  view. Save the selected language points and expressions with the lesson
+  and include them on the participant handout. Preserve selections when
+  following links in Explorer or Lesson. Add only the chosen link.
+  Show compatible activities for the highlighted resource in Explorer.
+  Let the teacher add one with the resource already attached.
+  Explain which resources each activity needs and guide the teacher through
+  selecting them. Offer a template preview and a private preview of both
+  packets for the selected draft activity.
+  Keep the activity editor compact and let its side-by-side French and
+  English fields expand with the window.
+  Give the host a French welcome and closing, ask for feedback, and
+  choose the next topic. Include 30 minutes of free conversation by
+  default with questions on the theme at A2, B1 and B2. Export one
+  participant handout for group email and a private animator packet with
+  scripts, live developments and answers. Keep linked contents without
+  an alphabetical index. Print date, time, duration and location on both
+  covers. Schedule in Meeting and journal, independently of the console.
+  Offer date entry with a calendar and
+  quarter-hour choices throughout the day. Default to 10:00 AM. Keep
+  editable private notes with the right activity. Default text and rights
+  review to off. Only show status labels, the master approval checkbox
+  and checklist when enabled in preferences. Provide expandable handouts,
+  keyboard navigation, wheel and pinch zoom and drag to pan. Hide cut
+  and duplex at 1-up and default to duplex for multi-page sheets.
 - Let bilingual printouts toggle English independently of 1/2/4-up layout
   and cut-and-stack order.
 - Keep booklet pages visually consistent with the browser. Offer a linked
@@ -390,8 +606,8 @@ detection was checked without writing to USB. See [backup](docs/library.md).
 
 ## Restart and verification
 
-Use [README](README.md) and [reference setup](docs/reference.md). Install
-requirements in a machine-local virtual environment, then run
+Use [README](README.md) and [reference setup](docs/reference.md). Run
+`.venv/bin/python -m pip install -e .` in the checkout, then run
 `.venv/bin/python -m spacy download fr_core_news_lg` once per environment.
 The four viewer files are `pbu.pdf`, `precis.pdf`, `enseignant.pdf` and
 `etudiant.pdf`. The original editions for rebuilding are private Mac inputs.

@@ -202,7 +202,7 @@ snapshot and test clock with every result.
 | 1   Import twice | The second dry run shows no additions. A pending example cannot appear in a participant packet until explicitly approved and cleared for distribution. |
 | 2   Prepare | Eight assignments, two independent passes, three assisted passes, one retry and two unknown. Display 2 / 6 independent and suggest a five-minute adjustment. |
 | 3   Deliver | Accept the change. The meeting remains 90 minutes. In 4-up cut order a 12-page packet starts with 1, 4, 7 and 10. The partner challenge never appears on the speaker sheet. |
-| 4   Rehearse | Select si, reorder the clauses and switch to à condition que. Confirm puisse. Undo restores peux and the previous bindings. A hint does not count as independent production. |
+| 4   Rehearse | With *je peux partir · je réserverai*, inspect the disabled *à condition que*. Switch to *je peux partir · tu réserveras*, select *si*, reorder the clauses and switch to *à condition que*. Confirm *puisse*. Undo restores *peux* and the previous bindings. A hint does not count as independent production. |
 | 5   Capture | Save a private example, link its senses and queue only a revised prompt. Reopening restores the intended meeting. No private fields appear in public HTML or PDFs. |
 | 6   Review | Four consecutive independent passes give 20 hours. At the due time one pass gives 25. A replay leaves 25 unchanged. Success with a new, known situation is marked separately. |
 | 7   Recover | Restore a backup to a different directory. Check foreign keys, media references and counts. Open the old published lesson and compare its digest with the original. |

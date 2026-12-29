@@ -4,6 +4,7 @@ from io import BytesIO
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from math import ceil
+import re
 
 from PIL import Image, ImageDraw
 from reportlab.lib.colors import HexColor
@@ -11,17 +12,27 @@ from reportlab.pdfgen.canvas import Canvas
 from reportlab.pdfbase.pdfmetrics import stringWidth
 
 from booklet import (CHAPTER_TINTS, IMAGE_PRESETS, INK, PAPERS, RULE, TEAL,
-                     photo, reader_sheets, sheets, sort_key)
+                     photo, reader_sheets, sheets)
 from mission_lessons import projection
+from mission_planning import FREE
+from mission_pilot import PRINT_CUES, PRINT_DIRECTIONS, PRINT_TITLES, classroom_text
 
-ROLES = {'speaker': 'Prise de parole', 'partner': 'Partenaire', 'teacher': 'Animation'}
+ROLES = {'participant': 'Fiche participant', 'animator': 'Dossier d’animation'}
 CUES = {
-    'speaker': 'Commence avec un seul mot. Développe ton idée, puis retourne la fiche et parle librement. Tu peux inventer les détails.',
-    'partner': 'Garde ta fiche pour toi. Pose une question, reformule le projet et demande confirmation. Attends la réponse avant de proposer un changement.',
-    'teacher': 'Distribuer les fiches séparément. Former des binômes. Distinguer la réussite de la mission et la production sans aide. Garder les observations anonymes.',
+    'participant': 'Tout le monde utilise cette fiche. À deux, commencez par votre idée, puis posez une question. Inversez les rôles et reprenez la conversation sans lire.',
+    'animator': 'Gardez ce dossier pour vous. Envoyez la fiche participant à tout le groupe. Présentez les informations réservées au moment indiqué. Gardez les observations anonymes.',
 }
-LABELS = {'prompt':'Point de départ', 'partner':'Réservé au partenaire',
+LABELS = {'prompt':'Point de départ', 'partner':'À révéler en séance',
           'key':'Repère de correction', 'reference':'Référence', 'facilitator':'Animation'}
+ROLES_EN = {'participant':'Participant handout', 'animator':'Animator packet'}
+CUES_EN = {
+    'participant': 'Everyone uses this handout. In pairs, share an idea and ask a follow-up question. Swap roles, then try again without reading.',
+    'animator': 'Keep this packet private. Send the participant handout to everyone. Introduce live cues at the indicated moment. Keep observations anonymous.',
+}
+LABELS_EN = {'prompt':'Starting point', 'partner':'Introduce during the activity', 'key':'Answer key',
+             'reference':'Reference', 'facilitator':'Teaching tip'}
+LABELS.update(difficulty='Difficulté',nuance='Nuance',rule='Grammaire',expression='Expression')
+LABELS_EN.update(difficulty='Difficulty',nuance='Nuance',rule='Grammar',expression='Expression')
 W,H = 306,396
 M = 21
 WIDTH = W-2*M
@@ -34,6 +45,7 @@ class Page:
     blocks: list = field(default_factory=list)
     used: int = 0
     toc: int = 1
+    contents: bool = False
 
 
 @dataclass
@@ -44,6 +56,49 @@ class Layout:
     up: int
     cut: bool
     packet: dict
+    english: bool = False
+    duplex: bool = False
+
+    @property
+    def role(self):
+        return (ROLES_EN if self.english else ROLES)[self.packet['audience']]
+
+
+def duplex_sheets(count, up):
+    """Cut stacks of leaves. Turning a sheet around its vertical axis swaps columns."""
+    for leaves in sheets(ceil(count / 2), up):
+        front = [2*n if n is not None else None for n in leaves]
+        back = [n+1 if n is not None and n+1 < count else None for n in front]
+        yield front
+        yield [back[i+1] if i % 2 == 0 else back[i-1] for i in range(up)]
+
+
+def print_instructions(up, duplex, english):
+    if english:
+        mode = 'Print one-sided.'
+        if duplex:
+            mode = 'Print two-sided. Flip on the ' + ('long' if up == 4 else 'short') + ' edge.'
+        return mode + ' Keep the cover face up on top. Cut and stack left to right, top row first.'
+    mode = 'Imprimer au recto.'
+    if duplex:
+        mode = 'Imprimer recto verso. Retourner sur le ' + ('bord long.' if up == 4 else 'bord court.')
+    return mode + ' Garder la couverture visible sur le dessus. Couper et empiler de gauche à droite, rangée du haut en premier.'
+
+
+def directions(fr, en):
+    """Use authored directions, including the quoted French in older travel editions."""
+    return classroom_text(PRINT_DIRECTIONS.get((fr, en), en if en and en.strip() else fr))
+
+
+def item_text(item, english):
+    fr, en = item['fr'], item['en']
+    if english:
+        if item['role'] == 'facilitator':
+            return classroom_text(PRINT_CUES.get(fr, en or fr))
+        if item['role'] in ('handout','partner') or item['kind']=='mission':
+            return directions(fr, en)
+    # A word, a connector or a model sentence is the French material to practise.
+    return classroom_text(fr) if item['role']=='facilitator' else fr
 
 
 def lines(text, width, font, size):
@@ -51,7 +106,12 @@ def lines(text, width, font, size):
     for section in text.splitlines():
         line = ''
         words = []
-        for word in section.split():
+        # Keep short expressions such as « Si je peux… » together across line breaks.
+        tokens = re.findall(r'«[^«»]+»\S*|\S+', section)
+        for word in tokens:
+            if word.startswith('«') and stringWidth(word,font,size)>width:
+                words.extend(word.split())
+                continue
             if words and (word in ('?', '!', '»', '%', ':', '·') or words[-1].endswith('«')):
                 words[-1] += ' '+word
             else:
@@ -73,25 +133,30 @@ def lines(text, width, font, size):
             yield line
 
 
-def plan(packet, audience, up=1, cut=False, english=False):
-    if up not in (1,2,4) or (cut and up==1) or not packet['steps']:
+def plan(packet, audience, up=1, cut=False, english=False, *, duplex=False, meeting=None, first_activity=1):
+    if up not in (1,2,4) or (up==1 and (cut or duplex)) or not packet['steps']:
         raise ValueError('Choisissez une activité et un format valide.')
-    doc = projection(packet,audience)
-    pages = [Page('Missions',0),Page('Sommaire',0)]
-    bookmarks = [('Missions',0,0),('Sommaire',1,0)]
-    # Fourteen rows leave space for an index link on each contents page.
+    doc = projection(packet,audience,handout=True)
+    if meeting:
+        doc['meeting'] = meeting
+    planned = any(s.get('title_en') for s in doc['steps'])
+    contents = 'Contents' if english else 'Sommaire'
+    labels = LABELS_EN if english else LABELS
+    pages = [Page('Missions',0),Page(contents,0,contents=True)]
+    bookmarks = [('Missions',0,0),(contents,1,0)]
+    # One row for instructions, followed by the activities in teaching order.
     for i in range(1,ceil((len(doc['steps'])+1)/14)):
-        pages.append(Page('Sommaire',0))
+        pages.append(Page(contents,0,contents=True))
     starts = {1,len(pages)}
     entries = []
-    index = []
     page = None
 
     def continuation():
         nonlocal page
         heading = page.heading
-        if page.chapter and not heading.endswith('suite'):
-            heading += '    /    suite'
+        suffix = '    /    continued' if english else '    /    suite'
+        if page.chapter and not heading.endswith(suffix):
+            heading += suffix
         page = Page(heading,page.chapter,toc=page.toc)
         pages.append(page)
 
@@ -104,68 +169,69 @@ def plan(packet, audience, up=1, cut=False, english=False):
             page.blocks.append((line,font,size,color,page.used,target))
         page.used += gap
 
-    page = Page('Mode d’emploi',0)
+    page = Page('How to use this packet' if english else 'Mode d’emploi',0)
     pages.append(page)
     bookmarks.append((page.heading,len(pages)-1,0))
     entries.append((page.heading,len(pages)-1,0,''))
-    add(ROLES[audience],'Times-Bold',21,TEAL)
-    add(CUES[audience],size=13,gap=15)
-    add('À la fin de l’échange','Helvetica-Bold',12,TEAL)
-    add('Quel est le projet ? Quelle est la première étape ? À quelle condition la décision pourrait-elle changer ?')
-    add('Chacun peut choisir ses propres mots ou demander de l’aide.',size=11)
+    add((ROLES_EN if english else ROLES)[doc['audience']],'Times-Bold',21,TEAL)
+    add((CUES_EN if english else CUES)[doc['audience']],size=13,gap=15)
+    add('After the conversation' if english else 'À la fin de l’échange','Helvetica-Bold',12,TEAL)
+    if planned:
+        add('What did you understand? Which expression would you use again?' if english else
+            'Qu’as-tu compris ? Quelle expression aimerais-tu réutiliser ?')
+    else:
+        add('What is the plan? What comes first? What might change the decision?' if english else
+            'Quel est le projet ? Quelle est la première étape ? À quelle condition la décision pourrait-elle changer ?')
+    add('Use your own words or ask for help.' if english else
+        'Chacun peut choisir ses propres mots ou demander de l’aide.',size=11)
     if cut:
-        add('Imprimer au recto. Couper sans inverser les feuilles. Empiler les piles de gauche à droite, rangée du haut puis du bas.', 'Helvetica-Bold',10,TEAL)
+        add(print_instructions(up, duplex, english), 'Helvetica-Bold',10,TEAL)
 
     elapsed = 0
     for n,s in enumerate(doc['steps'],1):
+        position = first_activity+n-1
         start = len(pages)
         if n in (1,4,6):
             starts.add(start)
-        chapter = 1 if n<4 else 2 if n<6 else 3
-        title = s['title']
+        chapter = 1 if position<4 else 2 if position<6 else 3
+        title = (s.get('title_en') or PRINT_TITLES.get(s['title'], s['title'])) if english else s['title']
         entries.append((title,start,chapter,f'{elapsed:02d}–{elapsed+s["minutes"]:02d}'))
         elapsed += s['minutes']
-        index.append((title,start))
-        page = Page(f'{n:02d}    /    {s["minutes"]} min',chapter,toc=1+n//14)
+        page = Page(f'{position:02d}    /    {s["minutes"]} min',chapter,toc=1+n//14)
         pages.append(page)
         bookmarks.append((title,start,0 if n in (1,4,6) else 1))
         dense = len(s['items'])>=4 or (english and len(s['items'])>=2)
         add(title,'Times-Bold',18 if dense else 21,TEAL)
-        add(s['prompt'],size=11 if dense else 13)
-        if english and s['support']:
-            add(s['support'],'Helvetica-Oblique',10,HexColor('#475d75'))
+        prompt = directions(s['prompt'],s['support']) if english else s['prompt']
+        if packet['steps'][n-1].get('activity')==FREE:
+            for line in prompt.splitlines():
+                if not line.strip():
+                    continue
+                level,separator,question = line.partition('·')
+                if separator and level.strip() in ('A2','B1','B2'):
+                    add(level.strip(),'Helvetica-Bold',10,TEAL,2)
+                    add(question.strip(),size=10.5)
+                else:
+                    add(line,size=11)
+        else:
+            add(prompt,size=11 if dense else 13)
         for x in s['items']:
             size = 10.5 if dense else 12
-            needed = 22 + len(list(lines(x['fr'],WIDTH,'Helvetica',size)))*size*1.25
-            if english and x['en']:
-                needed += 7 + len(list(lines(x['en'],WIDTH,'Helvetica-Oblique',10)))*12.5
+            text = item_text(x, english)
+            needed = 22 + len(list(lines(text,WIDTH,'Helvetica',size)))*size*1.25
             if page.used + min(needed, H-115) > H-95 and page.used:
                 continuation()
-            if x['role'] in ('prompt','reference'):
-                labels = x['fr'].split(' · ')
-                if len(labels)==2:
-                    labels = labels[:1]
-                for label in labels:
-                    index.append((label,len(pages)-1))
-            add(LABELS[x['role']].upper(),'Helvetica-Bold',9,TEAL,3)
-            add(x['fr'],size=size,gap=4 if dense else 7)
-            if english and x['en']:
-                add(x['en'],'Helvetica-Oblique',10,HexColor('#475d75'))
+            label = x['kind'] if x['role']=='handout' else x['role']
+            add(labels[label].upper(),'Helvetica-Bold',9,TEAL,3)
+            add(text,size=size,gap=4 if dense else 7)
 
-    first_index = len(pages)
-    starts.add(first_index)
-    page = Page('Index',0)
-    pages.append(page)
-    bookmarks.append(('Index',first_index,0))
-    add('Index des activités et des mots','Times-Bold',16,TEAL,7)
-    for label,number in sorted(set(index), key=lambda item:(sort_key(item[0]),item[1])):
-        add(f'{number+1:02d}    {label}',size=9.5,color=TEAL,gap=1,target=number)
     for i,(label,num,chapter,when) in enumerate(entries):
         pages[1+i//14].blocks.append((label,num,chapter,when))
-    for contents in pages[1:1+ceil(len(entries)/14)]:
-        contents.blocks.append(('Index',first_index,0,''))
-    imposed = sheets(len(pages),up) if cut else reader_sheets(len(pages),up,starts)
-    return Layout(pages,[list(s) for s in imposed],bookmarks,up,cut,doc)
+    if cut:
+        imposed = (duplex_sheets if duplex else sheets)(len(pages),up)
+    else:
+        imposed = reader_sheets(len(pages),up,starts)
+    return Layout(pages,[list(s) for s in imposed],bookmarks,up,cut,doc,english,duplex)
 
 
 def postcard(quality):
@@ -198,9 +264,10 @@ def link(canvas, dest, box):
     canvas.linkRect('',f'p{dest}',box,relative=1,thickness=0)
 
 
-def draw(c, layout, n, w, h, quality):
+def draw(c, layout, n, w, h, quality, *, preview_start=None):
     info = layout.packet
-    role = ROLES[info['audience']]
+    role = layout.role
+    contents = 'Contents' if layout.english else 'Sommaire'
     if not n:
         c.setFillColor(HexColor('#113a48'))
         c.rect(0,0,w,h,fill=1,stroke=0)
@@ -208,13 +275,32 @@ def draw(c, layout, n, w, h, quality):
         c.setFont('Helvetica-Bold',min(w*.037,h*.045))
         c.drawString(.08*w,h*.90,'MISSIONS     /     CONVERSATION')
         c.setFont('Times-Bold',min(w*.086,h*.103))
-        c.drawString(.08*w,h*.76,'L’année prochaine')
+        if any(s.get('title_en') for s in info['steps']):
+            c.drawString(.08*w,h*.76,'Speaking practice' if layout.english else 'Pratique orale')
+        else:
+            c.drawString(.08*w,h*.76,'Next year' if layout.english else 'L’année prochaine')
         c.setFont('Helvetica',min(w*.048,h*.06))
         c.drawString(.08*w,h*.67,role)
-        c.drawImage(postcard(quality),0,h*.13,w,h*.465,preserveAspectRatio=True,anchor='c')
+        meeting = info.get('meeting')
+        if meeting:
+            c.setFont('Helvetica-Bold',min(w*.039,h*.046))
+            c.drawString(.08*w,h*.59,meeting.stamp+f'   ·   {meeting.minutes} min')
+            size = min(w*.037,h*.041)
+            place = ('Location · ' if layout.english else 'Lieu · ')+meeting.place(layout.english)
+            location = list(lines(place,w*.84,'Helvetica',size))
+            y = h*.525
+            c.setFont('Helvetica',size)
+            for line in location:
+                c.drawString(.08*w,y,line)
+                y -= size*1.2
+            c.drawImage(postcard(quality),0,h*.13,w,max(h*.10,y-h*.13),preserveAspectRatio=True,anchor='c')
+        else:
+            c.drawImage(postcard(quality),0,h*.13,w,h*.465,preserveAspectRatio=True,anchor='c')
         c.setFont('Helvetica-Bold',min(w*.033,h*.045))
-        c.drawString(.08*w,h*.059,f'{info["minutes"]} min     /     Édition {info["number"]}')
-        c.drawRightString(.92*w,h*.059,'Sommaire  >')
+        edition = 'Edition' if layout.english else 'Édition'
+        agenda = ('Agenda · ' if layout.english else 'Activités · ') if meeting else ''
+        c.drawString(.08*w,h*.059,agenda+f'{info["minutes"]} min     /     {edition} {info["number"]}')
+        c.drawRightString(.92*w,h*.059,contents+'  >')
         link(c,1,(0,0,w,h))
         return
     page = layout.pages[n]
@@ -226,9 +312,13 @@ def draw(c, layout, n, w, h, quality):
     c.setFillColor(TEAL)
     c.setFont('Helvetica-Bold',10)
     c.drawString(M,H-25,page.heading.upper())
-    c.drawRightString(W-M,H-25,'Sommaire' if page.heading!='Sommaire' else 'Couverture')
-    link(c,page.toc if page.heading!='Sommaire' else 0,(0,H-40,W,H))
-    if page.heading=='Sommaire':
+    cover = 'Cover' if layout.english else 'Couverture'
+    if preview_start is None:
+        c.drawRightString(W-M,H-25,cover if page.contents else contents)
+        link(c,0 if page.contents else page.toc,(0,H-40,W,H))
+    else:
+        c.drawRightString(W-M,H-25,'DRAFT' if layout.english else 'BROUILLON')
+    if page.contents:
         for i,(label,num,chapter,when) in enumerate(page.blocks):
             y = H-68-i*19
             c.setFillColor(CHAPTER_TINTS[chapter+1])
@@ -258,7 +348,22 @@ def draw(c, layout, n, w, h, quality):
     c.setFillColor(TEAL)
     c.setFont('Helvetica-Bold',9)
     c.drawString(M,18,role)
-    c.drawRightString(W-M,18,f'{n+1}  /  {len(layout.pages)}')
+    offset = preview_start or 0
+    c.drawRightString(W-M,18,f'{n+1-offset}  /  {len(layout.pages)-offset}')
+
+
+def activity_preview(step, position, audience, english):
+    """Render only this activity and its continuation pages. Keep the private draft in memory."""
+    packet = dict(number=0,minutes=step['minutes'],steps=[step])
+    layout = plan(packet,audience,english=english,first_activity=position)
+    start = layout.bookmarks[-1][1]
+    output = BytesIO()
+    c = Canvas(output,pagesize=(W,H),invariant=1)
+    for n in range(start,len(layout.pages)):
+        draw(c,layout,n,W,H,'standard',preview_start=start)
+        c.showPage()
+    c.save()
+    return output.getvalue(),len(layout.pages)-start
 
 
 def render(layout, paper='Letter', quality='standard'):
@@ -270,8 +375,13 @@ def render(layout, paper='Letter', quality='standard'):
     cols = min(2,layout.up)
     width,height = sw/cols, sh/(layout.up//cols)
     output = BytesIO()
-    c = Canvas(output,pagesize=(sw,sh),pageCompression=1,invariant=1)
-    c.setTitle('Missions · '+ROLES[layout.packet['audience']])
+    c = Canvas(output,pagesize=(sw,sh),pageCompression=1,invariant=1,pdfVersion=(1,7))
+    c.setTitle('Missions · '+layout.role)
+    if layout.up>1:
+        flip = 'DuplexFlipLongEdge' if layout.up==4 else 'DuplexFlipShortEdge'
+        c.setViewerPreference('Duplex', flip if layout.duplex else 'Simplex')
+    if layout.cut:
+        c.setViewerPreference('PrintScaling', 'None')
     for sheet in layout.sheets:
         for slot,n in enumerate(sheet):
             if n is None:

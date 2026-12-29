@@ -275,13 +275,13 @@ consequence or condition.
 | Set a condition | Si les prix baissent, je partirai en mai. Change what is known into something still uncertain. |
 | Reverse the order | Je partirai en mai si les prix baissent. The condition follows si even when it moves to the end. |
 | Make it explicit | Je partirai en mai à condition que les prix baissent. The mood has changed, but baissent sounds and looks the same here. |
-| Compare the spellings | Si j’ai assez d’argent, je partirai. Je partirai à condition que j’aie assez d’argent. The two forms can sound alike. Compare the spelling. |
+| Compare the spellings | Si j’ai assez d’argent, tu partiras. Tu partiras à condition que j’aie assez d’argent. The two forms can sound alike. Compare the spelling. |
 
 **A clearer spoken demonstration**
 
-Use a pair with an unmistakable contrast. Si je peux partir, je réserverai. Je réserverai à
-condition que je puisse partir. The workshop can highlight peux and puisse and play just those
-forms.
+Compare *Si je peux partir, tu réserveras* and *Tu réserveras à condition que je puisse partir*.
+The workshop can highlight *peux* and *puisse* and play just those forms. If the speaker
+also makes the reservation, try *Je réserverai à condition de pouvoir partir*.
 
 > Changing the relationship may change the claim. Ask the learner to confirm the intended meaning before saving a transformed sentence.
 

@@ -75,7 +75,7 @@ fields live in ordinary SQLite columns. Order by child `id` to recover list orde
 | relations_lexicales | One synonym, antonym or near-synonym with its nuance when supplied |
 | constructions | One valence pattern and its example for a sense |
 | details_lexemes | Verb group, auxiliary, past participle and optional analysis fingerprint |
-| details_sens | Estimated CEFR, transitivity, usage and region |
+| details_sens | Estimated CEFR, transitivity, pronominal use, usage and region |
 | traductions | One English equivalent of a sense |
 | expressions | One idiom with definition and example |
 | variantes_requetes | Additional query linked to an identical analysis |
@@ -85,6 +85,15 @@ New complete analyses are shared only when all generated fields match exactly.
 The original query owns the lexeme. Other spellings link through variantes_requetes.
 Historical duplicates remain untouched. Join on `sens.id` because `numero` starts over for each lexeme.
 Relation targets are text so they need no prior lookup.
+
+The dictionary separates verb uses using the `pronominal` flag, headword
+and constructions. A sense with both *fermer qqch* and *se fermer* can
+contribute one example to each tab. A construction such as *s’acheter qqch*
+also makes the shared sense searchable as *s’acheter*. When a flag conflicts
+with a bare construction, the browser checks the primary sentence for a
+pronoun attached to the verb. This is a spelling heuristic. The browser
+builds the tabs and lookup forms in memory and leaves the stored sense
+ID, number and primary example intact.
 
 ```sql
 -- Include historical lookup costs plus any subsequent enrichment.

@@ -1,5 +1,12 @@
 # Missions • Start here
 
+**29 December 2026** · [Standalone Missions and French Suite](suite.md).
+For the new lesson planner open **Open Missions trial.command** in
+`~/src/missions`. Its imported trial has independent data and offline
+packs. Continue development of planning and meetings in that repository.
+The instructions below describe the preserved dictionary prototype.
+The remaining acceptance checks still apply.
+
 **26 December 2026** · [Phase 1 inventory and recovery](import.md),
 [Phase 2 dictionary relationships](relationships.md),
 [Phases 3–5 planning, handouts and follow-up](lesson.md),
@@ -9,13 +16,47 @@
 automated checks on disposable copies. The live library remains unmigrated.
 The next review is an independent paper lesson with a facilitator.
 
+**27 December 2026** · [Gate A printing and trial launchers](lesson.md).
+English handouts now keep French practice phrases inside English directions.
+Export a fresh two-sided cut stack for duplex printers. The original
+single-sided print files still require one-sided printing. Choose
+**Back to Missions** at the bottom left to leave a [conversation](conversations.md)
+at any time. The Mac checks covered 84 PDF combinations. Physical printing
+and the independent lesson remain open.
+
+**Planning trial** · Open **Plan a lesson.command** in
+`exports/missions-phase-8-20261227-172853/` on the Mac. This is a separate copy
+with [journal migration 0005](import.md#update-a-phase-8-trial).
+Earlier windows keep saving to their own copy. [Text and rights review](lesson.md#optional-text-and-rights-review)
+is off by default. **Publish** creates a local edition directly.
+The [lesson planner](lesson.md#build-a-lesson) groups speaking goals by
+context and previews the timed activities. Select a resource in Explorer
+to [preview suggested activities](lesson.md#suggested-activities) and add
+one with the resource attached. [Workshop](workshop.md#build-two-clauses)
+groups connector uses by 16 objectives. Build two clauses, then compare
+forms and word orders in private. In Lesson, [choose resources
+and preview an activity](lesson.md#choose-resources-and-preview-an-activity)
+before publishing. [Find links](lesson.md#find-links)
+opens related material beside your selection in Explorer or Lesson.
+Use **Lesson → Student handout** to choose expressions, difficulties,
+nuances and grammar points. Rehearsal is in **Private practice**. New lessons
+include a welcome, free conversation with A2, B1 and B2 questions and a
+closing with feedback and the next topic. For an earlier draft, choose
+**Add host activities**. After publishing, schedule the meeting in
+**Meeting and journal**. In **Handouts**, send everyone the **Participant**
+PDF and keep the **Animator** packet private. The
+[meeting console](console.md) opens meetings paused, previews an agenda
+or shows past timings. Schedule accepts a typed date or calendar selection
+and defaults to 10:00 AM with quarter-hour choices.
+
 Design handoff, 26 December 2026. Baseline Dictionnaire 99d3f71. The review edition predates
 implementation. This document records context. Follow the user's current instruction about when to
 begin and which milestone to tackle.
 
 ## Open the right workspace
 
-Open ~/src/dictionnaire in Codex. Read AGENTS.md and PROJECT_CONTEXT.md first. Check git status and
+For dictionary integrations or the original prototype, open ~/src/dictionnaire in Codex.
+Read AGENTS.md and PROJECT_CONTEXT.md first. Check git status and
 the current revision. The repository and live source schemas take precedence over assumptions about
 existing code in the design. Keep the main library safe. Check the actual status of background jobs
 before considering a live migration. No live migration, paid batch, participant deployment, commit,
@@ -51,7 +92,7 @@ alternatives.
 - Keep semantic role, grammatical fit and conversational intent separate. Use color plus words for role, a labeled shape for the requested form, an arrow for the logical direction, and reading order for the actual utterance. Use size for readability. Do not rely on color alone.
 - Keep blocked choices visible and inspectable by pointer, focus and touch. Answer “Why can’t I use this here?” and “What would I have to change?” Distinguish ready, convertible, incompatible with this frame, and unknown. Show preferences as advice. A well-formed sentence may still miss the mission.
 - A drag preview should show the joint that fails. Offer to change the verb, let the learner conjugate, explain or cancel. Hide the answer on an unaided attempt. Preserve the original and support undo. A keyboard path must reach the same choices. Match reviewed examples before attempting general inflection.
-- In “Si je peux partir, je réserverai”, moving the condition leaves peux unchanged. Choosing à condition que introduces puisse. In the shared-subject example à condition de pouvoir partir is another choice. Include subject, tense, complement and order constraints. Never infer compatibility solely from a matching mood.
+- In “Si je peux partir, je réserverai”, moving the condition leaves *peux* unchanged. With *je* in both clauses, disable *à condition que* and suggest *à condition de pouvoir partir*. Switch to *tu réserveras* to practise *à condition que je puisse partir*. Check subject, tense, complement and order for each construction. Keep valid shared-subject forms such as *bien que* available.
 - Compare near alternatives. Given “Il pleut” and “On prend la voiture”, donc draws a conclusion, alors presents a reaction, si bien que reports an outcome, and c’est pour ça que points back to an explanation. With a broken convertible roof, pourtant can make sense. Ask what the speaker assumes, emphasizes or intends. Explain other natural choices. Allow several good answers.
 - Do not collapse fixed si bien que into productive si + adjective/adverb + que. Compare “Il pleuvait, si bien qu’on a fait demi-tour” with “Il pleuvait si fort qu’on a fait demi-tour”. Distributed constructions need an attachment point inside a proposition. Treat these as transformations when they change the original words.
 - Keep logical contrasts explicit. “Si A, B” is sufficient in the exercise. “B seulement si A” makes A necessary. “B sauf si A” introduces an exception. Natural-language context can add implications. Avoid teaching every relation as logical entailment.

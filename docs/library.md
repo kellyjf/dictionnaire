@@ -33,8 +33,10 @@ to recreate viewer files. Keep a backup of any existing library. There is
 no automatic merge between computers.
 
 The `--dictionary-only` archive contains `exports/dictionary-only.db` with
-only the tables from `src/schema.sql`. It omits the books, questions and
-study history. Never install it over the consolidated library.
+only the tables from `src/schema.sql`. It omits the books, questions,
+study history and personal expression additions, revisions and sources.
+Keep a full library backup to retain those changes. Never install the
+lexical archive over the consolidated library.
 
 ## Older split installations
 

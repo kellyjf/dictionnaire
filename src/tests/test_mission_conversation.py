@@ -283,3 +283,30 @@ class ConversationTests(unittest.TestCase):
             self.assertTrue(d.close())
         self.assertNotIn('DISCARD',str(d.session.paths))
         self.assertNotIn('DISCARD',self.file.read_text())
+
+    def test_back_to_missions_during_a_turn_and_after_review(self):
+        for lang in ('en','fr'):
+            d = self.window('15.1',lang)
+            self.assertTrue(d.back.isVisible())
+            self.assertEqual(d.back.text(), 'Back to Missions' if lang=='en' else 'Retour à Missions')
+            self.assertEqual(d.width(),800)
+            d.words.setFocus()
+            d.words.setText('Je pars demain.')
+            with patch.object(QMessageBox,'question',return_value=QMessageBox.Cancel) as ask:
+                QTest.keyClick(d.words,Qt.Key_W,Qt.ControlModifier)
+                ask.assert_called_once()
+            self.assertTrue(d.isVisible())
+            self.assertEqual(d.words.text(),'Je pars demain.')
+            for _ in range(3):
+                d.next.click()
+            self.assertTrue(d.review.isVisible())
+            d.record.click()
+            self.assertTrue(d.back.isVisible() and d.back.isEnabled())
+            with patch.object(QMessageBox,'question',return_value=QMessageBox.Discard):
+                QTest.mouseClick(d.back,Qt.LeftButton)
+            self.assertFalse(d.isVisible())
+            self.assertFalse(d.session.results)
+            self.assertNotIn('Je pars demain.',str(d.session.paths))
+            fresh = self.window(lang=lang)
+            QTest.keyClick(fresh,Qt.Key_Escape)
+            self.assertFalse(fresh.isVisible())

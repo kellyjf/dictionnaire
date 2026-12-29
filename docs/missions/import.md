@@ -10,9 +10,27 @@ of either database. It has no default target.
 An empty target receives migration 0001. When the target also has the
 required dictionary, Nuances, Difficultés and grammar tables, the same
 command includes migration 0002 for [dictionary relationships](relationships.md)
-and 0003–0004 for the [Explorer, lesson planner and journal](lesson.md).
+and 0003–0005 for the [Explorer, lesson planner and journal](lesson.md).
 Phase 5 reads the frozen packet from migration 0004.
 Check the planned migrations in the preview before applying them.
+
+## Update a Phase 8 trial
+
+The December 27 Mac demo already has migration 0005. For an older trial
+with migrations 0001–0004, close the trial and use a separate SQLite
+snapshot. Set `target` to the path of that disposable snapshot. Keep the
+matching private `.expressions.db` and `.missions.ini` beside it.
+
+```sh
+.venv/bin/python src/import_atlas.py --journal-only --db "$target" --dry-run
+.venv/bin/python src/import_atlas.py --journal-only --db "$target" --apply
+```
+
+The preview should report version 5 planned. Apply creates a private
+backup beside the target and adds meeting details and activity links to
+notes. This operation leaves the Atlas import and published editions
+alone. Earlier notes have no activity number. Assign one in the journal.
+Startup never runs migrations.
 
 ## Preview, apply and verify
 

@@ -1,14 +1,15 @@
 """Browse OCR readings independently of generated dictionary senses."""
 from interface_language import ui
 from desktop_style import THEME, caption, decorate
+from sense_view import ExampleDelegate, example_html, paragraph, table
 from html import escape
 import hashlib
 from collections import defaultdict
 from reference import PageView
 from PyQt5.QtCore import Qt, QTimer
-from PyQt5.QtGui import QColor
+from PyQt5.QtGui import QColor, QKeySequence
 from PyQt5.QtWidgets import (QComboBox, QHBoxLayout, QLineEdit,
-    QMessageBox, QPushButton,
+    QMessageBox, QPushButton, QShortcut,
     QSplitter, QTextBrowser, QVBoxLayout, QWidget, QTableWidget, QTableWidgetItem,
     QAbstractItemView, QHeaderView)
 
@@ -32,7 +33,6 @@ def dictionary_combinations(db, lemma, original):
         return original
 
     def display():
-        from sense_view import paragraph, table
         html = [original]
         for article, title in articles:
             generated = luna_examples(db, article)
@@ -41,9 +41,7 @@ def dictionary_combinations(db, lemma, original):
                     SELECT c.id,c.expression,c.construction,c.exemple
                     FROM collocations_robert c LEFT JOIN frequencies f ON f.word=c.expression
                     WHERE c.article_id=? ORDER BY f.frequency DESC,c.expression,c.id""", (article,)):
-                sentence = escape(printed or '')
-                if rid in generated:
-                    sentence = f'<span style="color:#635490">{escape(generated[rid])}</span>'
+                sentence = example_html(generated.get(rid, printed), generated=rid in generated)
                 rows.append((escape(word), escape(pattern), sentence))
             link = f'<a href="robert:{article}">Le Robert · {escape(title or lemma)}</a>'
             label = ui('Tous les sens')
@@ -116,6 +114,8 @@ class Combinations(QWidget):
         bar.insertWidget(1, self.variants)
         self.variants.hide()
         self.table = QTableWidget(0, 5)
+        self.table.setItemDelegateForColumn(3, ExampleDelegate(self.table, lambda text: self.app.speak(text)))
+        QShortcut(QKeySequence('Esc'), self, activated=parent.silence)
         self.table.setHorizontalHeaderLabels([ui('Associé'), ui('Fréq.'), ui('Forme'), ui('Exemple'), 'PDF'])
         self.table.horizontalHeaderItem(1).setToolTip(
             ui('Fréquence du mot associé seul, moyenne des livres et des films par million de mots.'))

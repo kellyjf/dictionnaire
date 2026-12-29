@@ -9,8 +9,13 @@ the same API key as your terminal.
 ```sh
 cd ~/src/dictionnaire
 source .venv/bin/activate
-python src/gui.py
+dictionnaire
 ```
+
+To add the command to an existing environment, run
+`.venv/bin/python -m pip install -e .` once in the project root. The
+activated environment then provides `dictionnaire` from any directory.
+The original `python src/gui.py` command also works from the checkout.
 
 Use **Ctrl+1** through **Ctrl+6** to switch tabs. **Ctrl+F** focuses the
 search field in the dictionary or **Mes cartes**. In a narrow window,
@@ -136,7 +141,7 @@ the Qt XCB libraries is required for the GUI.
 
 ```sh
 python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m pip install -e .
 .venv/bin/python -m spacy download fr_core_news_lg
 .venv/bin/python src/load.py --budget 0
 PYTHONPATH=src .venv/bin/python -m unittest discover -s src/tests

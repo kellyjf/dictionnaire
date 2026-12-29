@@ -337,4 +337,4 @@ Plate 20 shows *Si je peux partir, je réserverai.* Move the connector and its d
 
 ### 66. The connector board · after the swap
 
-Plate 21 shows *Je réserverai à condition que je puisse partir.* The square tab requires the subjunctive. Undo first restores *si* and *peux*, then restores the original order. See [the connector study](connectors.md).
+Plate 21 illustrates the square tab for the subjunctive. In the workshop, switch to *je peux partir · tu réserveras* before trying *Tu réserveras à condition que je puisse partir.* Undo first restores *si* and *peux*, then restores the original order. With *je* in both clauses, try *à condition de pouvoir partir*. See [the connector study](connectors.md).

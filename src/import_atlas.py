@@ -17,7 +17,7 @@ from missions_source import ATLAS, MIRRORS, columns, digest, primary_key, read_a
 from missions_text import REQUIRED, read_text
 from transfer import snapshot
 
-MIGRATIONS = tuple(Path(__file__).with_name(f'missions_{n:04}.sql') for n in (1, 2, 3, 4))
+MIGRATIONS = tuple(Path(__file__).with_name(f'missions_{n:04}.sql') for n in (1, 2, 3, 4, 5))
 TABLES = tuple('lm_atlas_' + name for name in MIRRORS) + (
     'lm_resource', 'lm_mission', 'lm_turn', 'lm_frame', 'lm_ending', 'lm_pattern_row')
 ORIGINS = {ATLAS, *REQUIRED}
@@ -245,16 +245,50 @@ def preview(path, stage, scripts, report):
         reconcile(trial, stage, scripts, report)
 
 
+def migration_scripts():
+    scripts = []
+    for version, file in enumerate(MIGRATIONS, 1):
+        raw = file.read_bytes()
+        scripts.append((version, hashlib.sha256(raw).hexdigest(), raw.decode()))
+    return scripts
+
+
+def upgrade_journal(target, *, apply=False):
+    """Opt-in upgrade for a Phase 8 trial without reimporting any content."""
+    path = Path(target).expanduser().resolve(strict=True)
+    if path==DB or (DB.exists() and path.samefile(DB)):
+        raise ValueError('Choose a separate disposable Missions trial.')
+    mode = 'rw' if apply else 'ro'
+    with closing(sqlite3.connect(path.as_uri()+'?mode='+mode,uri=True)) as db, db:
+        db.execute('PRAGMA foreign_keys=ON')
+        db.execute('BEGIN IMMEDIATE' if apply else 'BEGIN')
+        pending = migrations(db,migration_scripts())
+        if not pending:
+            return {'journal':'current'}
+        if [v for v,_,_ in pending]!=[5]:
+            raise ValueError('A Phase 8 trial with migrations 1–4 is required.')
+        version,checksum,script = pending[0]
+        verify(db)
+        if not apply:
+            with closing(sqlite3.connect(':memory:')) as trial:
+                db.backup(trial)
+                run_script(trial,script)
+                verify(trial)
+            return {'journal':'planned','version':version}
+        saved = backup(path)
+        run_script(db,script)
+        db.execute('INSERT INTO lm_migration VALUES (?,?,?)',(version,checksum,int(time.time())))
+        verify(db)
+        return {'journal':'applied','version':version,'backup':saved}
+
+
 def import_atlas(source, target, *, apply=False, complete=False, expect_digest=None):
     root = Path(source).expanduser().resolve()
     path = Path(target).expanduser().resolve()
     if path.is_relative_to(root) or path == DB or (
             path.exists() and any(p.exists() and path.samefile(p) for p in (DB, root / ATLAS))):
         raise ValueError('Use a disposable target outside Atlas and separate from the live library')
-    scripts = []
-    for version, file in enumerate(MIGRATIONS, 1):
-        raw = file.read_bytes()
-        scripts.append((version, hashlib.sha256(raw).hexdigest(), raw.decode()))
+    scripts = migration_scripts()
     report = dict(mode='apply' if apply else 'dry-run', complete=complete,
                   inputs={}, unresolved=[], optional_missing=[])
     with closing(sqlite3.connect(':memory:')) as stage:
@@ -285,7 +319,9 @@ def import_atlas(source, target, *, apply=False, complete=False, expect_digest=N
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--source', required=True, type=Path, help='Atlas checkout root')
+    inputs = parser.add_mutually_exclusive_group(required=True)
+    inputs.add_argument('--source', type=Path, help='Atlas checkout root')
+    inputs.add_argument('--journal-only', action='store_true', help='Upgrade only a Phase 8 trial journal')
     parser.add_argument('--db', required=True, type=Path, help='Disposable target only')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--dry-run', action='store_true', help='Preview in memory (default)')
@@ -294,8 +330,13 @@ def main(argv=None):
     parser.add_argument('--expect-digest', help='Require the snapshot digest from a reviewed preview')
     args = parser.parse_args(argv)
     try:
-        result = import_atlas(args.source, args.db, apply=args.apply, complete=args.complete,
-                              expect_digest=args.expect_digest)
+        if args.journal_only:
+            if args.complete or args.expect_digest:
+                parser.error('Atlas options require --source')
+            result = upgrade_journal(args.db,apply=args.apply)
+        else:
+            result = import_atlas(args.source, args.db, apply=args.apply, complete=args.complete,
+                                  expect_digest=args.expect_digest)
     except (ValueError, OSError, sqlite3.Error) as exc:
         print(json.dumps({'error': str(exc)}, ensure_ascii=False), file=sys.stderr)
         return 1

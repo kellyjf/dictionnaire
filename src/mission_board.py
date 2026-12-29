@@ -18,7 +18,10 @@ def form_name(form):
         'infinitive': tr('Infinitif', 'Infinitive'),
         'nominal': tr('Nom', 'Noun'),
         'conditional': tr('Conditionnel', 'Conditional'),
-    }.get(form, tr('À vérifier', 'Review'))
+        'finite': tr('Proposition', 'Clause'),
+        'imperfect': tr('Imparfait', 'Imperfect'),
+        'future': tr('Futur', 'Future'),
+    }.get(form, tr('Sans note', 'Ungraded'))
 
 
 class ConnectorButton(QPushButton):
@@ -174,18 +177,28 @@ class Board(QWidget):
 
     def display(self, draft, use, check, editable=False):
         self.draft = draft
+        self.use = use
+        goal = use.objective
+        dep_name, main_name = tr(*goal.dependent), tr(*goal.main)
+        self.setToolTip(tr('Déplacez un bloc ou choisissez Inverser pour explorer les ordres possibles.',
+                           'Drag a block or choose Swap order to explore possible orders.'))
         parts = list(draft.parts(use))
         parts[0] = parts[0][:1].upper() + parts[0][1:]
-        main, connector, condition = (parts[2], *parts[:2]) if draft.first else parts
+        if use.reversed_pair:
+            condition, connector, main = parts
+        else:
+            main, connector, condition = (parts[2], *parts[:2]) if draft.first else parts
         self.required = check.slots[use.dependent].required
         self.mismatch = check.status == 'needs_change'
         self.arrange()
-        self.result.display(tr('Résultat', 'Result'), main, check.slots['m'], editable, draft.main.surface)
-        self.marker.display(form_name(self.required), connector, check.slots['c'], False)
-        self.condition.display('Condition · ' + form_name(draft.condition.form), condition,
-                               check.slots[use.dependent], editable, draft.condition.surface)
-        self.setAccessibleName(tr('Condition vers résultat', 'Condition leads to result') + ' · ' +
-                               draft.sentence(use))
+        self.result.display(main_name, main, check.slots[use.main_slot], editable, draft.main.surface)
+        marker = tr('Connecteur','Connector') if use.sequence and not self.required else form_name(self.required)
+        self.marker.display(marker, connector, check.slots['c'], False)
+        form = draft.condition.tense if draft.condition.tense in ('future','imperfect') else draft.condition.form
+        self.condition.display(dep_name+' · ' + form_name(form), condition,
+                               check.slots[use.idea_slot], editable, draft.condition.surface)
+        roles = (dep_name, main_name) if goal.toward_main else (main_name, dep_name)
+        self.setAccessibleName(' → '.join(roles) + ' · ' + draft.sentence(use))
         self.setAccessibleDescription(tr('Forme demandée', 'Required form') + ' · ' +
             form_name(self.required) + ' · ' + tr('Forme actuelle', 'Current form') +
             ' · ' + form_name(draft.condition.form))
@@ -267,6 +280,10 @@ class Board(QWidget):
         cond_x = marker_x + marker_width + gap
         result_x = width - margin - result_width if first else margin
         self.boundary = result_x - 20 if first else marker_x - 20
+        if self.use.reversed_pair:
+            cond_x = margin
+            marker_x = cond_x + cond_width + 40
+            self.boundary = marker_x - 20
         for block, x, w in ((self.result, result_x, result_width), (self.marker, marker_x, marker_width),
                             (self.condition, cond_x, cond_width)):
             block.setGeometry(x, margin, w, height - 2*margin)
@@ -290,16 +307,18 @@ class Board(QWidget):
         marker_end = self.marker.x() + self.marker.width()
         p.setPen(QPen(QColor('#f4f6f7'), 4))
         p.setBrush(QColor('#f4f6f7'))
-        p.drawPath(self.joint(cond_x, joint_y, self.draft.condition.form))
+        if not self.use.sequence:
+            p.drawPath(self.joint(cond_x, joint_y, self.draft.condition.form))
         p.setBrush(QColor(navy))
-        peg = self.joint(marker_end, joint_y, self.required)
+        peg = self.joint(marker_end, joint_y, None if self.use.sequence else self.required)
         p.drawPath(peg)
         p.fillRect(QRectF(marker_end-22, joint_y-22, 22, 44), QColor(navy))
         if not self.condition.error.isHidden():
             p.setPen(QPen(QColor(rust), 2, Qt.DashLine))
             p.drawLine(cond_x-5, int(joint_y+19), cond_x-5, height-1)
         p.setPen(QPen(QColor('#22609c'), 2))
-        x, y, direction = self.boundary, height//2, 1 if self.draft.first else -1
+        direction = 1 if self.draft.first == self.use.objective.toward_main else -1
+        x, y = self.boundary, height//2
         p.drawLine(x-12, y, x+12, y)
         for dy in (-6,6):
             p.drawLine(x+12*direction,y,x+5*direction,y+dy)

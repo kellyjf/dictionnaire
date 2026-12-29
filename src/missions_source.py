@@ -17,9 +17,13 @@ def digest(value):
                                      separators=(',', ':')).encode()).hexdigest()
 
 
-def resource(db, kind, origin, key, fr, en, content):
+def resource_id(kind, origin, key):
     """Keep identity stable across directories, source changes and reimports."""
-    ident = str(uuid.uuid5(uuid.NAMESPACE_URL, f'atlas/{origin}/{kind}/{key}'))
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f'atlas/{origin}/{kind}/{key}'))
+
+
+def resource(db, kind, origin, key, fr, en, content):
+    ident = resource_id(kind, origin, key)
     db.execute('''INSERT INTO lm_resource(id,kind,origin,source_key,label_fr,label_en,digest)
                   VALUES (?,?,?,?,?,?,?)''',
                (ident, kind, origin, key, fr, en, digest([fr, en, content])))

@@ -4,6 +4,8 @@ import unittest
 from unittest.mock import patch
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+from PyQt5.QtCore import QPoint, Qt
+from PyQt5.QtTest import QTest
 from gui import QApplication, Dictionary, QInputDialog, startup_options
 from storage import initialize_schema, save
 
@@ -71,6 +73,76 @@ class Browser(unittest.TestCase):
                 actions['Écouter la sélection'].trigger()
                 speak.assert_called_with('un chat')
 
+    def test_example_speaker_uses_saved_voice_and_selected_row(self):
+        w = self.w
+        w.db.executemany('INSERT INTO sens(lexeme_id,numero,definition,exemple,registre) '
+                         'VALUES (1,?,?,?,?)', [(2, 'réaliser', 'Faire un voyage.', 'courant'),
+                                                (3, 'effectuer', '', 'courant')])
+        w.open_entry(1)
+        self.app.processEvents()
+        voice = w.settings.voice
+        voice.addItem('Test A', 'test-a')
+        voice.addItem('Test B', 'test-b')
+        voice.setCurrentIndex(voice.findData('test-a'))
+        w.settings.apply()
+        with patch('gui.command', return_value=('mock', [])) as command, patch.object(w.voice, 'start'):
+            rect = w.table.visualItemRect(w.table.item(1, 2))
+            QTest.mouseClick(w.table.viewport(), Qt.LeftButton, pos=rect.center())
+            command.assert_not_called()
+            w.table.setCurrentCell(0, 1)
+            speaker = QPoint(rect.left()+15, rect.center().y())
+            QTest.mouseClick(w.table.viewport(), Qt.LeftButton, pos=speaker)
+            command.assert_called_once_with('test-a', 'Faire un voyage.')
+            self.assertEqual(w.table.currentRow(), 1)
+            voice.setCurrentIndex(voice.findData('test-b'))
+            w.settings.apply()
+            QTest.keyClick(w.table, Qt.Key_L, Qt.ControlModifier)
+            command.assert_called_with('test-b', 'Faire un voyage.')
+            w.listen.click()
+            command.assert_called_with('test-b', 'faire')
+            w.tabs.setCurrentWidget(w.settings)
+            self.assertFalse(w.example_action.isEnabled())
+            w.tabs.setCurrentIndex(0)
+            self.assertTrue(w.example_action.isEnabled())
+            w.table.setCurrentCell(2, 1)
+            self.assertFalse(w.example_action.isEnabled())
+            w.follow('créer')
+            self.assertFalse(w.example_action.isEnabled())
+            QTest.keyClick(w, Qt.Key_L, Qt.ControlModifier)
+            self.assertEqual(command.call_count, 3)
+
+    def test_detail_examples_play_only_the_sentence_and_remain_selectable(self):
+        from cards import selected_card
+        from PyQt5.QtWidgets import QMenu
+        w = self.w
+        sentence = 'Il a fait 50 % du trajet à pied. Et toi ?'
+        w.db.execute('INSERT INTO constructions(sens_id,construction,exemple) VALUES (1,?,?)',
+                     ('faire le trajet', sentence))
+        w.db.execute('INSERT INTO expressions(lexeme_id,expression,definition,exemple) VALUES (1,?,?,?)',
+                     ('faire mouche', 'atteindre son but', 'Sa réponse a fait mouche.'))
+        w.open_entry(1)
+        view = w.detail
+        for tab, expected in [(1, sentence), (2, 'Sa réponse a fait mouche.'), (5, sentence)]:
+            w.sense_pane.nav.setCurrentIndex(tab)
+            self.app.processEvents()
+            speaker = view.document().find('\ufffc')
+            self.assertIn('voix', speaker.charFormat().toolTip())
+            point = view.cursorRect(speaker).center() - QPoint(8, 0)
+            with patch.object(w, 'speak') as speak:
+                QTest.mouseClick(view.viewport(), Qt.LeftButton, pos=point)
+                speak.assert_called_once_with(expected)
+            self.assertEqual(w.sense_pane.nav.currentIndex(), tab)
+        view.setTextCursor(view.document().find('50 %'))
+        card = selected_card(view)
+        self.assertEqual(card['sentence'], sentence)
+        self.assertEqual(card['back'], '50 %')
+        self.assertEqual(card['front'], sentence.replace('50 %', '____'))
+        with patch.object(w, 'speak') as speak, patch.object(QMenu, 'exec_', return_value=None):
+            w.menu(view, point)
+            menu = w.findChildren(QMenu)[-1]
+            next(a for a in menu.actions() if a.text() == 'Écouter le champ').trigger()
+            speak.assert_called_once_with(sentence)
+
     def test_robert_in_combinations(self):
         from robert_examples import SCHEMA
         db = self.w.db
@@ -97,9 +169,23 @@ class Browser(unittest.TestCase):
         self.assertEqual(text.count('La pluie reprit.'), 1)
         self.assertIn('#635490', w.detail.toHtml())
         from PyQt5.QtCore import QUrl
+        for example in ('La pluie tombe.', 'La pluie reprit.'):
+            cursor = w.detail.document().find(example)
+            cursor.setPosition(cursor.selectionStart()-1)
+            with patch.object(w, 'speak') as speak:
+                w.detail.anchorClicked.emit(QUrl(cursor.charFormat().anchorHref()))
+                speak.assert_called_once_with(example)
         w.detail_link(QUrl('robert:1'))
         self.assertEqual(w.robert.article, 1)
         self.assertTrue(w.robert.isVisible())
+        self.app.processEvents()
+        table = w.robert.table
+        with patch.object(w, 'speak') as speak:
+            for row in range(2):
+                item = table.item(row, 3)
+                rect = table.visualItemRect(item)
+                QTest.mouseClick(table.viewport(), Qt.LeftButton, pos=QPoint(rect.x()+17, rect.center().y()))
+                speak.assert_called_with(item.text())
 
     def test_startup(self):
         w = self.w

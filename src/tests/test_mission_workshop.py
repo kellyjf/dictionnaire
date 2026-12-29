@@ -76,10 +76,12 @@ class WorkshopTests(unittest.TestCase):
 
     def test_peux_puisse_preview_accept_undo_twice(self):
         s = self.session
-        self.assertEqual(s.current.sentence(self.uses[SI]),'Si je peux partir, je réserverai.')
+        s.start('tu réserveras','je peux partir')
+        original = s.current
+        self.assertEqual(s.current.sentence(self.uses[SI]),'Si je peux partir, tu réserveras.')
         self.assertTrue(s.swap())
         moved = s.current
-        self.assertEqual(moved.sentence(self.uses[SI]),'Je réserverai si je peux partir.')
+        self.assertEqual(moved.sentence(self.uses[SI]),'Tu réserveras si je peux partir.')
         result = moved.check(self.uses[QUE])
         self.assertEqual(result.status,'needs_change')
         self.assertEqual(result.slots['s'].reason,'mood')
@@ -91,22 +93,23 @@ class WorkshopTests(unittest.TestCase):
         self.assertTrue(s.assisted)
         self.assertEqual(s.current,moved)
         self.assertTrue(s.accept(proposed))
-        self.assertEqual(s.current.sentence(self.uses[QUE]),'Je réserverai à condition que je puisse partir.')
-        self.assertEqual(s.current.check(self.uses[SI]).replacement, self.draft.condition)
-        self.assertEqual(s.original,self.draft)
+        self.assertEqual(s.current.sentence(self.uses[QUE]),'Tu réserveras à condition que je puisse partir.')
+        self.assertEqual(s.current.check(self.uses[SI]).replacement, original.condition)
+        self.assertEqual(s.original,original)
         s.undo()
         self.assertEqual(s.current,moved)
         s.undo()
-        self.assertEqual(s.current,self.draft)
+        self.assertEqual(s.current,original)
         self.assertTrue(s.assisted)
 
     def test_apostrophes_and_written_forms(self):
         s = self.session
         for condition in ("j'ai assez d'argent", "j’ai assez d’argent"):
-            s.start('Je partirai',condition)
+            s.start('Tu partiras',condition)
             self.assertTrue(s.accept(s.preview(QUE, 'aie')))
-            self.assertEqual(s.current.sentence(self.uses[QUE]), 'À condition que j’aie assez d’argent, je partirai.')
+            self.assertEqual(s.current.sentence(self.uses[QUE]), 'À condition que j’aie assez d’argent, tu partiras.')
             self.assertTrue(s.accept(s.preview(SI, 'ai')))
+            s.start('je partirai',condition)
             draft = s.preview(DE,'avoir')
             self.assertTrue(s.accept(draft, same_subject=True))
             self.assertEqual(draft.sentence(self.uses[DE]), 'À condition d’avoir assez d’argent, je partirai.')
@@ -121,7 +124,7 @@ class WorkshopTests(unittest.TestCase):
         self.assertFalse(s.accept(draft))
         self.assertTrue(s.accept(draft, same_subject=True))
         self.assertEqual(s.current.sentence(self.uses[DE]),'À condition de pouvoir partir, je réserverai.')
-        self.assertTrue(s.accept(s.preview(QUE, 'puisse')))
+        self.assertFalse(s.accept(s.preview(QUE, 'puisse')))
         s.start('nous réserverons','je peux partir')
         mismatch = s.current.check(self.uses[DE])
         self.assertEqual(mismatch.slots['i'].reason,'subject')
@@ -139,7 +142,7 @@ class WorkshopTests(unittest.TestCase):
         changed = replace(self.draft, main=replace(self.draft.main,tense='past'))
         self.assertEqual(changed.check(use).slots['m'].reason,'future')
         self.assertIsNone(changed.check(use).replacement)
-        past = replace(self.draft,condition=replace(self.draft.condition,tense='past'))
+        past = replace(self.draft,main=clause('result','tu réserveras'),condition=replace(self.draft.condition,tense='past'))
         self.assertEqual(past.check(use).slots['s'].reason,'present')
         unknown = replace(self.draft,main=clause('result','On verra'))
         self.assertEqual(unknown.check(use).status,'needs_change')
@@ -183,6 +186,7 @@ class WorkshopTests(unittest.TestCase):
 
     def test_keyboard_only_move_try_confirm_listen_and_undo(self):
         w = self.window()
+        w.example.setCurrentIndex(2)
         QTest.keyClick(w,Qt.Key_Down,Qt.AltModifier)
         self.assertFalse(w.session.current.first)
         QTest.keyClick(w,Qt.Key_2,Qt.AltModifier)
@@ -197,7 +201,7 @@ class WorkshopTests(unittest.TestCase):
         QTest.keyClick(w,Qt.Key_Return,Qt.ControlModifier)
         self.assertEqual(w.session.current.use_id,QUE)
         QTest.keyClick(w,Qt.Key_L,Qt.ControlModifier)
-        w.speak.assert_called_once_with('Je réserverai à condition que je puisse partir.')
+        w.speak.assert_called_once_with('Tu réserveras à condition que je puisse partir.')
         for expected in (False, True):
             QTest.keyClick(w,Qt.Key_Z,Qt.ControlModifier)
             self.assertEqual(w.session.current.use_id,SI)
@@ -205,6 +209,7 @@ class WorkshopTests(unittest.TestCase):
 
     def test_pointer_move_inspect_cancel_and_subject_confirmation(self):
         w = self.window('fr')
+        w.example.setCurrentIndex(2)
         board = w.board
         QTest.mousePress(board,Qt.LeftButton,pos=QPoint(50,40))
         QTest.mouseRelease(board,Qt.LeftButton,pos=QPoint(board.width()-40,40))
@@ -218,6 +223,7 @@ class WorkshopTests(unittest.TestCase):
         w.cancel.click()
         self.assertEqual(w.session.current,before)
         self.assertTrue(w.session.assisted)
+        w.example.setCurrentIndex(0)
         w.choices[DE].click()
         self.assertTrue(w.verify.isEnabled())
         self.assertTrue(w.convert.isEnabled())
@@ -235,6 +241,8 @@ class WorkshopTests(unittest.TestCase):
         from PyQt5.QtCore import QMimeData
         from mission_board import MIME
         w = self.window()
+        w.example.setCurrentIndex(2)
+        original = w.session.current
         event = Mock()
         event.source.return_value = w.choices[QUE]
         mime = QMimeData()
@@ -253,12 +261,12 @@ class WorkshopTests(unittest.TestCase):
         self.assertIn('puisse',w.reading.text())
         QTest.keyClick(w,Qt.Key_Escape)
         self.assertIsNone(w.selected)
-        self.assertEqual(w.session.current,self.draft)
+        self.assertEqual(w.session.current,original)
         self.assertFalse(w.session.history)
 
     def test_free_text_never_offers_a_conversion(self):
         w = self.window()
-        w.session.edit(self.draft.main,clause('condition','je flâne'))
+        w.session.edit(self.draft.main,clause('condition','tu flânes'))
         w.choose(QUE)
         self.assertTrue(w.choices[QUE].isEnabled())
         self.assertFalse(w.convert.isVisible())
@@ -267,11 +275,13 @@ class WorkshopTests(unittest.TestCase):
         self.assertFalse(w.hints.isVisible())
         self.assertTrue(w.apply.isVisible())
         w.apply.click()
-        self.assertEqual(w.session.current.condition.surface, 'je flâne')
+        self.assertEqual(w.session.current.condition.surface, 'tu flânes')
         self.assertEqual(w.session.current.check(self.uses[QUE]).status, 'unknown')
 
     def test_editable_error_and_typed_words_follow_the_moving_block(self):
         w = self.window()
+        w.example.setCurrentIndex(2)
+        original = w.session.current
         w.change.menu().actions()[1].trigger()
         block = w.board.condition
         self.assertTrue(block.error.isVisible())
@@ -300,14 +310,14 @@ class WorkshopTests(unittest.TestCase):
         self.assertFalse(w.session.assisted)
         self.assertEqual(w.session.current.use_id, SI)
         w.apply.click()
-        self.assertEqual(w.reading.text(), 'Je réserverai à condition que je puisse partir.')
+        self.assertEqual(w.reading.text(), 'Tu réserveras à condition que je puisse partir.')
         w.undo.click()
         w.undo.click()
-        self.assertEqual(w.session.current, self.draft)
+        self.assertEqual(w.session.current, original)
 
     def test_hint_does_not_reveal_or_replace_the_attempt(self):
         w = self.window('fr')
-        w.example.setCurrentIndex(1)
+        w.example.setCurrentIndex(3)
         w.choices[QUE].click()
         w.answer.setText('j’a')
         hint, answer = w.hints.menu().actions()
@@ -454,6 +464,8 @@ class WorkshopTests(unittest.TestCase):
 
     def test_audible_contrast_only_after_reveal_and_independent_exercises(self):
         w = self.window()
+        w.example.setCurrentIndex(2)
+        original = w.session.current
         w.choose(QUE)
         self.assertFalse(w.compare.isVisible())
         w.convert.trigger()
@@ -461,13 +473,63 @@ class WorkshopTests(unittest.TestCase):
         w.compare.click()
         w.speak.assert_called_once_with('peux', then='puisse')
         w.apply.click()
-        w.example.setCurrentIndex(1)
+        w.example.setCurrentIndex(3)
         self.assertFalse(w.session.assisted)
         w.choose(QUE)
         w.convert.trigger()
         w.compare.click()
         w.speak.assert_called_with('ai', then='aie')
-        w.example.setCurrentIndex(0)
+        w.example.setCurrentIndex(2)
         self.assertEqual(w.session.current.use_id,QUE)
         w.undo.click()
+        self.assertEqual(w.session.current,original)
+
+    def test_same_subject_blocks_only_the_paired_form_in_both_orders(self):
+        s = self.session
+        for first in (True,False):
+            self.assertEqual(s.current.first,first)
+            check = s.current.check(self.uses[QUE])
+            self.assertEqual(check.status,'blocked')
+            self.assertEqual(check.alternative,'à condition de')
+            self.assertIsNone(check.replacement)
+            self.assertIsNone(s.try_phrases(QUE,condition='je puisse partir'))
+            self.assertFalse(s.accept(s.preview(QUE,reveal=True),ungraded=True))
+            self.assertEqual(s.current.check(self.uses[DE]).replacement.surface,'pouvoir partir')
+            s.swap()
+        for main, other in [('Je rentre','J’ai fini'),('Tu viens','tu as le temps'),
+                            ('Nous restons','nous pouvons entrer'),('Vous allez sortir',"vous avez l'heure")]:
+            s.start(main,other)
+            self.assertEqual(s.current.check(self.uses[QUE]).status,'blocked')
+            self.assertEqual(s.current.check(self.uses[SI]).status,'unknown')
+        s.start('elle attend','elle vient')
+        self.assertEqual(s.current.check(self.uses[QUE]).status,'unknown')
+
+    def test_blocked_choice_explains_without_replacing_the_draft(self):
+        w = self.window()
+        btn = w.choices[QUE]
+        self.assertFalse(btn.isEnabled())
+        self.assertFalse(btn.command.isEnabled())
+        self.assertIn('à condition de',btn.toolTip())
+        self.assertIn('Same subject',btn.command.text())
+        btn.inspect.emit(QUE)
+        self.assertIn('same subject',w.feedback.text())
+        self.assertFalse(w.board.condition.error.isVisible())
+        btn.click()
+        w.choose(QUE)
+        QTest.keyClick(w,Qt.Key_2,Qt.AltModifier)
+        self.assertIsNone(w.selected)
         self.assertEqual(w.session.current,self.draft)
+        w.example.setCurrentIndex(2)
+        self.assertTrue(btn.isEnabled() and btn.command.isEnabled())
+        btn.click()
+        w.convert.trigger()
+        w.apply.click()
+        before = w.session.current
+        self.assertEqual(before.use_id,QUE)
+        w.session.edit(self.draft.main, self.draft.condition)
+        w.dismiss()
+        self.assertEqual(w.session.current.use_id,SI)
+        self.assertFalse(btn.isEnabled())
+        w.undo.click()
+        self.assertEqual(w.session.current,before)
+        self.assertTrue(btn.isEnabled())

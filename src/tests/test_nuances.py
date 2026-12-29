@@ -627,6 +627,96 @@ class NuanceTests(unittest.TestCase):
         window.include.click()
         self.assertEqual(selection(self.path), {1})
 
+    def test_current_group_handout_with_dictionary_material(self):
+        from PyQt5.QtCore import QSettings
+        from PyQt5.QtTest import QTest
+        import pymupdf
+        import dictionary_expressions as expressions
+        from booklet_dialog import BookletDialog, selection
+        from booklet_material import collect, group_material
+        from interface_language import configure
+        db = sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        self.addCleanup(configure, None)
+        initialize_schema(db)
+        db.executescript("""
+            INSERT INTO entries(word,model,cost_usd) VALUES ('arrêt','test',0),('arrêté','test',0),
+                ('arrêter','test',0);
+            INSERT INTO lexemes VALUES (1,'arrêt','arrêt','nom','masculin'),
+                (2,'arrêté','arrêté','nom','masculin'),(3,'arrêter','arrêter','verbe',NULL);
+            INSERT INTO sens VALUES (1,1,1,'Pause','Il attend.','courant');
+            INSERT INTO expressions VALUES (1,1,'import original','ancien sens','exemple original'),
+                (2,2,'prendre un arrêté','réglementer','Le maire prend un arrêté.'),
+                (3,3,'hors groupe','ailleurs','absent');
+            INSERT INTO collocations VALUES (1,1,NULL,'arrêt complet'),(2,NULL,1,'arrêt complet'),
+                (3,NULL,1,'arrêt de bus'),(4,2,NULL,'arrêté municipal'),(5,3,NULL,'hors groupe');
+        """)
+        original = next(expressions.entries(db, {}))
+        expressions.save(db, 'marquer un arrêt', 'Faire une pause.', 'Il marque un arrêt.',
+                         words=[1,2], previous=original, source='Note privée')
+        expressions.save(db, 'sans arrêt', 'Continuellement.', 'Il pleut sans arrêt.', words=[1])
+        settings = QSettings(str(self.path.with_suffix('.ini')), QSettings.IniFormat)
+        app = Dictionary(db, settings=settings, language='en')
+        self.addCleanup(app.close)
+        window = app.nuances
+        window.catalogue = Catalogue(self.path)
+        window.refresh(1)
+        self.assertEqual(window.group.id, 1)
+        self.assertTrue(window.set_marks({2}))
+        dialog = BookletDialog(window)
+        self.addCleanup(dialog.close)
+        self.assertTrue(dialog.full_booklet.isChecked())
+        self.assertFalse(dialog.expressions.isChecked() or dialog.collocations.isChecked())
+        dialog.search.setText('jugement')
+        dialog.scope.setCurrentText('Current group')
+        self.assertEqual(dialog.print_ids, {1})
+        self.assertFalse(dialog.search.isEnabled())
+        dialog.scope.setCurrentIndex(0)
+        self.assertEqual(dialog.ids, {2})
+        self.assertEqual(dialog.search.text(), 'jugement')
+        dialog.scope.setCurrentText('Current group')
+        dialog.full_booklet.setChecked(False)
+        dialog.english.setChecked(False)
+        dialog.expressions.setChecked(True)
+        groups, material = dialog.print_content()
+        rows, lists = group_material(window.group, material)
+        self.assertEqual(len(rows), 3)
+        self.assertFalse(lists)
+        self.assertFalse(collect(db, groups))
+        dialog.expressions.setChecked(False)
+        dialog.collocations.setChecked(True)
+        rows, lists = group_material(window.group, dialog.print_content()[1])
+        self.assertFalse(rows)
+        self.assertIn(('arrêt', 'arrêt complet, arrêt de bus'), lists)
+        self.assertIn(('arrêté', 'arrêté municipal'), lists)
+        dialog.expressions.setChecked(True)
+        result = self.path.with_suffix('.pdf')
+        with patch('nuance_view.PICTURES', self.path.parent), patch('booklet_dialog.ROOT', self.path.parent), \
+                patch('booklet_dialog.QFileDialog.getSaveFileName', return_value=(str(result), '')), \
+                patch('booklet_dialog.show_export') as success, patch('booklet_dialog.QMessageBox.warning') as warning:
+            QTest.qWait(220)
+            self.assertEqual(dialog.hint.text(), 'Handout · 1 page')
+            dialog.generate()
+            self.assertTrue(dialog.job.wait(5000))
+            self.app.processEvents()
+            warning.assert_not_called()
+            success.assert_called_once_with(dialog, result, 1)
+        self.assertEqual(selection(self.path), {2})
+        with pymupdf.open(result) as doc:
+            self.assertEqual(len(doc), 1)
+            self.assertFalse(doc[0].get_links())
+            text = ' '.join(doc[0].get_text().split())
+            self.assertEqual(text.count('marquer un arrêt'), 1)
+            for included in ('Faire une pause.', 'Il marque un arrêt.', 'prendre un arrêté', 'sans arrêt',
+                             'arrêt complet, arrêt de bus', 'arrêté municipal'):
+                self.assertIn(included, text)
+            for excluded in ('Note privée', 'import original', 'hors groupe', 'Sommaire'):
+                self.assertNotIn(excluded, text)
+        reopened = BookletDialog(window)
+        self.addCleanup(reopened.close)
+        self.assertTrue(reopened.expressions.isChecked() and reopened.collocations.isChecked())
+        self.assertTrue(reopened.full_booklet.isChecked())
+
     def test_summary_reading_layout(self):
         from PyQt5.QtGui import QTextDocument
         from nuance_view import summary_html

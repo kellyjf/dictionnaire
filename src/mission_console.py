@@ -5,13 +5,14 @@ import sqlite3
 from PyQt5.QtCore import Qt, QSignalBlocker, QTimer, pyqtSignal
 from PyQt5.QtGui import QKeySequence
 from PyQt5.QtWidgets import (QAction, QApplication, QDialog, QHBoxLayout, QLabel,
-    QListWidget, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QShortcut, QSplitter,
+    QListWidget, QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QShortcut, QSplitter,
     QStackedWidget, QTextBrowser, QVBoxLayout, QWidget)
 
 from desktop_style import caption
 from mission_lessons import Conflict
 from mission_meeting import Meeting
-from mission_views import button, row, tr
+from mission_pilot import classroom_text, live_cue
+from mission_views import button, delete_note, guarded, row, tr
 
 
 def duration(seconds):
@@ -56,11 +57,30 @@ class Presenter(QWidget):
         super().closeEvent(event)
 
 
+class AgendaPreview:
+    """Browse an agenda without creating a meeting or writing to its timing record."""
+    running = False
+
+    def __init__(self, db, mid, packet):
+        self.id = mid
+        self.packet = packet
+        self.steps = packet['steps']
+        self.position = 1
+        self.runs = {pos:(seconds,status) for pos,seconds,status in db.execute(
+            'SELECT position,seconds,status FROM lm_run WHERE meeting_id=?',(mid,))}
+
+    @property
+    def step(self):
+        return self.steps[self.position-1]
+
+
 class MeetingConsole(QDialog):
-    def __init__(self, lessons, mid, parent, *, start=False):
+    def __init__(self, lessons, mid, parent, *, start=False, preview=None):
         super().__init__(parent)
         self.book = lessons
-        self.meeting = Meeting(lessons, mid, start=start)
+        self.preview = preview is not None
+        self.meeting = (AgendaPreview(lessons.db,mid,preview) if self.preview else
+                        Meeting(lessons, mid, start=start))
         self.setWindowTitle(tr('Missions · Console de séance', 'Missions · Meeting console'))
         self.resize(960, 620)
         self.projector = Presenter()
@@ -69,6 +89,7 @@ class MeetingConsole(QDialog):
         self.projector.dismissed.connect(self.projection_ended)
         self.finished.connect(self.projector.deleteLater)
         self.focus_before_note = None
+        self.editing_note = None
         self.setMinimumSize(720, 480)
         box = QVBoxLayout(self)
         box.setContentsMargins(14, 12, 14, 10)
@@ -132,6 +153,19 @@ class MeetingConsole(QDialog):
         self.lower.addWidget(editor)
         self.lower.setFixedHeight(120)
         body.addWidget(self.lower)
+        self.saved_panel = QWidget()
+        saved_box = QVBoxLayout(self.saved_panel)
+        saved_box.setContentsMargins(0,0,0,0)
+        self.saved_notes = QListWidget()
+        self.saved_notes.setFixedHeight(74)
+        self.saved_notes.setWordWrap(True)
+        self.saved_notes.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.saved_notes.setAccessibleName(tr('Notes de cette activité','Notes for this activity'))
+        self.saved_notes.itemDoubleClicked.connect(guarded(self,self.edit_saved))
+        self.edit_note = button(self,tr('Modifier','Edit'),self.edit_saved)
+        self.delete_note = button(self,tr('Supprimer','Delete'),self.delete_saved)
+        row(saved_box,self.saved_notes,self.edit_note,self.delete_note).setStretch(0,1)
+        body.addWidget(self.saved_panel)
         split.addWidget(panel)
         split.setSizes([235, 555])
         box.addWidget(split, 1)
@@ -147,8 +181,12 @@ class MeetingConsole(QDialog):
         self.tick.timeout.connect(self.update_time)
         self.set_editing(False)
         self.refresh()
-        self.tick.start()
-        self.toggle.setFocus()
+        if self.preview:
+            self.rename(self.leave,tr('Fermer','Close'))
+            self.sheet.setFocus()
+        else:
+            self.tick.start()
+            self.toggle.setFocus()
 
     def control(self, text, call, keys, icon=None, primary=False):
         b = button(self, text, call, icon, primary)
@@ -172,7 +210,10 @@ class MeetingConsole(QDialog):
 
     def help(self):
         shortcuts = [a.shortcut().toString(QKeySequence.NativeText) + '   ' + a.text()
-                     for a in self.menu.actions()]
+                     for a in self.menu.actions() if a.isVisible()]
+        if self.preview:
+            QMessageBox.information(self,self.windowTitle(),self.message.text()+'\n\n'+'\n'.join(shortcuts))
+            return
         QMessageBox.information(self, self.windowTitle(), tr(
             'Espace lance ou suspend le minuteur. N ouvre une note privée. '
             'Le temps continue pendant la saisie. Échap masque la projection. '
@@ -182,12 +223,11 @@ class MeetingConsole(QDialog):
 
     def refresh(self):
         m = self.meeting
+        self.refresh_notes()
         self.heading.setText(tr('Activité', 'Activity') + f' {m.position} / {len(m.steps)}   ·   #{m.packet["number"]}')
         self.title.setText(m.step['title'])
-        for control, enabled in ((self.previous, m.position > 1), (self.skip, m.position < len(m.steps))):
-            control.setEnabled(enabled)
-            control.command.setEnabled(enabled)
-        self.rename(self.next, tr('Terminer', 'Finish') if m.position==len(m.steps)
+        self.set_editing(self.editing)
+        self.rename(self.next, tr('Terminer', 'Finish') if not self.preview and m.position==len(m.steps)
                     else tr('Suivante', 'Next activity'))
         labels = {'done': '✓', 'skipped': '–', 'paused': 'Ⅱ', 'running': '▶'}
         with QSignalBlocker(self.sheet):
@@ -195,26 +235,59 @@ class MeetingConsole(QDialog):
             for n, step in enumerate(m.steps, 1):
                 recorded = m.runs.get(n)
                 mark = labels.get(recorded[1], '') if recorded else ''
-                self.sheet.addItem(f'{n}   {mark} {step["title"]}')
+                count = self.note_counts.get(n,0)
+                self.sheet.addItem(f'{n}   {mark} {step["title"]}'+(f'   ✎ {count}' if count else ''))
                 self.sheet.item(n-1).setToolTip(step['title'] + f'   ·   {step["minutes"]} min')
             self.sheet.setCurrentRow(m.position-1)
-        self.directions.setHtml('<br><br>'.join(
-            [escape(m.step['prompt'])] +
-            ['<span style="font-size:14px;color:#51697a">'+escape(x['fr'])+'</span>'
-             for x in m.step['items'] if x['role']=='facilitator']))
+        instructions = [escape(classroom_text(m.step['prompt'])).replace('\n','<br>')]
+        for x in m.step['items']:
+            if x['role']=='partner':
+                cue = tr(*live_cue(x['fr'],x['en'])) or x['fr']
+                instructions.append('<b>'+tr('À révéler en séance','Introduce during the activity')+
+                                    '</b><br>'+escape(cue))
+            if x['role']=='facilitator':
+                instructions.append('<span style="font-size:14px;color:#51697a">'+
+                                    escape(classroom_text(x['fr']))+'</span>')
+        self.directions.setHtml('<br><br>'.join(instructions))
         if m.position < len(m.steps):
             following = m.steps[m.position]
-            preview = ' '.join(following['prompt'].split())
+            preview = ' '.join(classroom_text(following['prompt']).split())
             if len(preview) > 110:
                 preview = preview[:110].rsplit(' ', 1)[0]+'…'
             self.up_next.setText(tr('Ensuite','Up next') + '   ·   ' + following['title'] +
                                  f'   /   {following["minutes"]} min\n\n' + preview)
+        elif self.preview:
+            self.up_next.setText(tr('Dernière activité.', 'Last activity.'))
         else:
             self.up_next.setText(tr('Dernière activité. Terminez ou répétez.', 'Last activity. Finish or repeat.'))
-        self.rename(self.toggle, tr('Pause', 'Pause') if m.running else tr('Reprendre', 'Resume'))
-        self.message.setText(tr('Espace · Pause     N · Note privée     F1 · Aide',
-                                'Space · Pause    N · Private note    F1 · Help') if m.running else
-                             tr('En pause. Espace pour reprendre.', 'Paused. Press Space to resume.'))
+        if self.preview:
+            self.timer_card.setStyleSheet('background:#173449; color:white; border-radius:9px')
+            summary = tr('Prévu','Planned')+f'\n{m.step["minutes"]} min'
+            if m.id:
+                actual = duration(m.runs[m.position][0]) if m.position in m.runs else '—'
+                summary += '\n\n'+tr('Réel','Actual')+'\n'+actual
+            self.timer_card.setText(summary)
+            if m.id:
+                message = tr('Séance close · Les temps enregistrés sont verrouillés.',
+                             'Meeting closed · Recorded times are locked.')
+            elif self.parent().proof.revision.count():
+                message = tr('Aperçu · Choisissez Planifier dans le journal pour préparer une séance.',
+                             'Preview · Choose Schedule in the journal to set up a meeting.')
+            else:
+                message = tr('Aperçu privé du brouillon · Publiez la leçon avant de planifier une séance.',
+                             'Private draft preview · Publish the lesson before scheduling a meeting.')
+            self.message.setText(message)
+            return
+        if m.scheduled:
+            self.rename(self.toggle,tr('Démarrer','Start'))
+            self.message.setText(tr('Séance prévue. Espace pour démarrer.', 'Scheduled. Press Space to start.'))
+        elif m.running:
+            self.rename(self.toggle,tr('Pause','Pause'))
+            self.message.setText(tr('Espace · Pause     N · Note privée     F1 · Aide',
+                                    'Space · Pause    N · Private note    F1 · Help'))
+        else:
+            self.rename(self.toggle,tr('Reprendre','Resume'))
+            self.message.setText(tr('En pause. Espace pour reprendre.', 'Paused. Press Space to resume.'))
         self.last_time = None
         if self.projector.isVisible():
             self.present_step()
@@ -273,7 +346,11 @@ class MeetingConsole(QDialog):
 
     def select_step(self, index):
         if index >= 0 and index+1 != self.meeting.position:
-            self.change(self.meeting.go, index+1)
+            if self.preview:
+                self.meeting.position = index+1
+                self.refresh()
+            else:
+                self.change(self.meeting.go, index+1)
 
     def back(self):
         self.select_step(self.meeting.position-2)
@@ -282,7 +359,10 @@ class MeetingConsole(QDialog):
         self.change(self.meeting.go, self.meeting.position+1, 'skipped')
 
     def advance(self):
-        if self.meeting.position == len(self.meeting.steps):
+        if self.preview:
+            if self.meeting.position < len(self.meeting.steps):
+                self.select_step(self.meeting.position)
+        elif self.meeting.position == len(self.meeting.steps):
             self.end_meeting()
         else:
             self.change(self.meeting.go, self.meeting.position+1, 'done')
@@ -300,8 +380,8 @@ class MeetingConsole(QDialog):
             step = self.meeting.presentation()
         except (ValueError, sqlite3.Error):
             self.projector.close()
-            self.message.setText(tr('Projection masquée. Vérifiez les droits des consignes.',
-                                    'Presentation hidden. Check prompt clearance.'))
+            self.message.setText(tr('Projection masquée. Vérifiez les textes et les sources.',
+                                    'Presentation hidden. Check the prompts and their sources.'))
             return False
         self.projector.display(step, self.meeting.position)
         return True
@@ -340,10 +420,49 @@ class MeetingConsole(QDialog):
         self.end.setEnabled(not editing)
         self.note.setEnabled(not editing)
         self.project.setEnabled(not editing or self.projector.isVisible())
+        self.saved_panel.setVisible(not editing and bool(self.saved_notes.count()))
+        self.sheet.setEnabled(not editing)
+        for b in (self.previous,self.next,self.skip):
+            enabled = not editing and (b!=self.previous or self.meeting.position>1) and (
+                b!=self.skip or self.meeting.position<len(self.meeting.steps))
+            if self.preview and b==self.next and self.meeting.position==len(self.meeting.steps):
+                enabled = False
+            b.setEnabled(enabled)
+            b.command.setEnabled(enabled)
+        if self.preview:
+            for b in (self.toggle,self.repeat,self.project,self.note,self.skip,self.end):
+                b.hide()
+                b.setEnabled(False)
+                b.command.setVisible(False)
+                b.command.setEnabled(False)
+
+    def refresh_notes(self):
+        self.saved_notes.clear()
+        self.note_counts = {}
+        for note in self.book.notes(self.meeting.id):
+            self.note_counts[note.position] = self.note_counts.get(note.position,0)+1
+            if note.position==self.meeting.position:
+                item = QListWidgetItem(note.text,self.saved_notes)
+                item.setData(Qt.UserRole,note)
+                item.setToolTip(note.text)
+        self.saved_notes.setCurrentRow(0)
+        self.saved_panel.setVisible(not self.editing and bool(self.saved_notes.count()))
+
+    def edit_saved(self):
+        if self.saved_notes.currentItem():
+            self.open_note()
+            self.editing_note = self.saved_notes.currentItem().data(Qt.UserRole)
+            self.entry.setPlainText(self.editing_note.text)
+
+    def delete_saved(self):
+        item = self.saved_notes.currentItem()
+        if item and delete_note(self,self.book,item.data(Qt.UserRole)):
+            self.refresh()
 
     def open_note(self):
         if not self.editing:
             self.focus_before_note = self.focusWidget()
+            self.note_position = self.meeting.position
         if self.projector.isVisible() and not self.separate_display():
             self.projector.close()
         self.set_editing(True)
@@ -352,8 +471,9 @@ class MeetingConsole(QDialog):
 
     def stop_editing(self):
         self.entry.clear()
+        self.editing_note = None
         self.set_editing(False)
-        (self.focus_before_note or self.toggle).setFocus()
+        (self.focus_before_note or (self.sheet if self.preview else self.toggle)).setFocus()
 
     def cancel_note(self):
         if self.entry.toPlainText().strip() and QMessageBox.question(
@@ -368,9 +488,13 @@ class MeetingConsole(QDialog):
         if not self.editing or not text:
             self.entry.setFocus()
             return
-        self.book.observe(self.meeting.id, text)
+        if self.editing_note:
+            self.book.change_note(self.editing_note,text)
+        else:
+            self.book.observe(self.meeting.id,text,position=self.note_position)
         self.stop_editing()
-        self.message.setText(tr('Note privée enregistrée dans le journal.', 'Private note saved in the journal.'))
+        self.refresh()
+        self.message.setText(tr('Note privée enregistrée · activité ', 'Private note saved · activity ')+str(self.note_position))
 
     def end_meeting(self):
         if self.editing or QMessageBox.question(self, 'Missions',

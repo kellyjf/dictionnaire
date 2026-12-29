@@ -10,13 +10,13 @@ from unittest.mock import patch
 
 os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
 import pymupdf
-from PyQt5.QtCore import Qt, QSettings
+from PyQt5.QtCore import Qt, QSettings, QUrl
 from PyQt5.QtWidgets import QApplication
 
 from import_atlas import import_atlas
 from interface_language import configure
 from mission_catalog import Catalog, resolve, review, review_items, source_details
-from mission_handouts import plan, render, ROLES
+from mission_handouts import duplex_sheets, plan, render, ROLES
 from mission_lessons import Lessons, Selection, move, Conflict
 from mission_pilot import install_pilot
 from mission_window import Missions
@@ -55,7 +55,8 @@ class LessonFixture(unittest.TestCase):
         import_atlas(self.root,self.copy,apply=True)
         self.book = Lessons(self.db)
         self.ids = install_pilot(self.db)
-        self.course,self.lesson = self.book.create('PRIVATE COURSE TITLE')
+        # Preserve the exact original eight-step Phase 5 fixture for compatibility checks.
+        self.course,self.lesson = self.book.create('PRIVATE COURSE TITLE',hosted=False)
         self.d = self.book.draft(self.lesson)
         self.example = self.db.execute("SELECT id FROM lm_resource WHERE source_key='ex-032'").fetchone()[0]
 
@@ -199,7 +200,7 @@ class LessonTests(LessonFixture):
         with self.assertRaises(ValueError):
             self.book.observe(mid,'SECRET','Secret')
         nid = self.book.observe(mid,'SECRET','Un autre contexte')
-        _,second = self.book.create('Deux',self.course)
+        _,second = self.book.create('Deux',self.course,hosted=False)
         with closing(sqlite3.connect(self.copy)) as db:
             reopened = Lessons(db)
             self.assertEqual(reopened.queue(self.course),[(nid,'Un autre contexte')])
@@ -224,13 +225,15 @@ class LessonTests(LessonFixture):
             self.app.processEvents()
             self.assertEqual(w.width(),800)
             ex = w.explorer
-            ex.travel.setChecked(True)
-            ex.goal.setChecked(True)
+            ex.link_filters[self.ids['travel']].setChecked(True)
+            ex.link_filters[self.ids['condition']].setChecked(True)
             ex.kind.setCurrentIndex(ex.kind.findData('use'))
             ex.search()
             self.assertEqual(ex.results.rowCount(),2)
             ex.results.setCurrentCell(1,0)
             rid = ex.selected()
+            self.assertIsNone(ex.results.item(1,0).data(Qt.CheckStateRole))
+            ex.journal_checks.setChecked(True)
             ex.results.item(1,0).setCheckState(Qt.Checked)
             ex.query.setText('missing string')
             ex.search()
@@ -240,15 +243,19 @@ class LessonTests(LessonFixture):
             self.assertEqual(ex.selected(),rid)
             self.assertEqual(ex.results.item(ex.results.currentRow(),0).checkState(),Qt.Checked)
             ex.find_related()
-            self.assertIn(self.ids['condition'],ex.matches)
-            ex.previous()
+            links = ex.related_pane.list
+            self.assertIn(self.ids['condition'],[links.item(i).data(Qt.UserRole).resource.id for i in range(links.count())])
+            ex.related_pane.done.click()
             self.assertEqual(ex.selected(),rid)
+            original = w.current
+            index = next(i for i,c in enumerate(ex.details.choices) if c.linked)
+            ex.details.anchorClicked.emit(QUrl(f'plan:{index}'))
+            self.assertEqual(original,w.current)
+            self.assertEqual(w.steps.currentRow(),3)
             with patch('mission_window.form',return_value=True):
-                w.add_checked()
-                w.add_checked()
                 w.transfer()
             self.assertEqual(w.total.text(),'90 / 90 min')
-            self.assertEqual(sum(s.resource_id==rid and s.position==1 for s in w.current.selections),1)
+            self.assertEqual(sum(s.resource_id==rid and s.position==4 for s in w.current.selections),1)
             w.close()
 
     def test_explorer_opens_private_workshop_without_changing_the_lesson(self):
@@ -263,12 +270,17 @@ class LessonTests(LessonFixture):
         w.activateWindow()
         QTest.qWait(30)
         ex, practice = w.explorer, w.workshop
+        w.require_review.setChecked(True)
         writes = self.db.total_changes
         ex.query.setText('use-0090')
         ex.search()
         self.assertIn('workshop:use-0090', ex.details.toHtml())
         ex.details.anchorClicked.emit(QUrl('workshop:use-0090'))
         self.assertIs(w.tabs.currentWidget(), practice)
+        self.assertIn('same subject',practice.feedback.text())
+        self.assertIsNone(practice.selected)
+        practice.example.setCurrentIndex(2)
+        practice.choices['use-0090'].click()
         self.assertEqual(practice.selected, 'use-0090')
         self.assertIn('pending',practice.source.text())
         practice.convert.trigger()
@@ -318,22 +330,36 @@ class LessonTests(LessonFixture):
         w.tabs.setCurrentWidget(w.proof)
         p = w.proof
         self.assertTrue(p.english.isChecked())
+        self.assertFalse(p.duplex.isEnabled())
+        self.assertTrue(p.cut.isHidden() and p.duplex.isHidden())
         p.up.setCurrentIndex(2)
+        self.assertTrue(p.duplex.isEnabled() and p.duplex.isChecked())
+        self.assertFalse(p.cut.isChecked())
         p.cut.setChecked(True)
+        self.assertTrue(p.duplex.isEnabled())
+        self.assertTrue(p.duplex.isChecked())
+        p.duplex.setChecked(False)
         p.english.setChecked(False)
         self.assertTrue(p.cut.isChecked())
         self.assertIn('1  4  7  10',p.sheet.itemText(0))
+        p.duplex.setChecked(True)
+        self.assertIn('1 front   /   1  5  9  –',p.sheet.itemText(0))
+        self.assertIn('1 back   /   6  2  –  10',p.sheet.itemText(1))
+        self.assertIn('long edge',p.help.text())
+        p.up.setCurrentIndex(1)
+        self.assertIn('short edge',p.help.text())
         p.up.setCurrentIndex(0)
         self.assertFalse(p.cut.isChecked() or p.cut.isEnabled())
+        self.assertFalse(p.duplex.isChecked() or p.duplex.isEnabled())
         w2 = Missions(self.db,settings)
         self.addCleanup(w2.close)
         self.assertFalse(w2.proof.english.isChecked())
 
     def test_odd_pile_depth_and_image_presets(self):
         packet = self.book.frozen(self.publish())
-        packet['steps'].append(packet['steps'][0])
+        packet['steps'].extend(packet['steps'][:2])
         for up in (2,4):
-            layout = plan(packet,'speaker',up,True)
+            layout = plan(packet,'participant',up,True)
             self.assertEqual(len(layout.pages),13)
             self.assertEqual([n for pile in zip(*layout.sheets) for n in pile if n is not None],list(range(13)))
             self.assertIsNone(layout.sheets[-1][-1])
@@ -354,23 +380,25 @@ class LessonTests(LessonFixture):
         w.proof.up.setCurrentIndex(2)
         w.proof.paper.setCurrentIndex(1)
         w.proof.cut.setChecked(True)
+        w.proof.duplex.setChecked(True)
         w.close()
         reopened = Missions(self.db,settings)
         self.addCleanup(reopened.close)
         self.assertEqual(reopened.lesson,later)
         self.assertTrue(reopened.proof.cut.isChecked())
+        self.assertTrue(reopened.proof.duplex.isChecked())
         self.assertEqual(reopened.proof.up.currentData(),4)
         self.assertEqual(reopened.proof.paper.currentData(),'A4')
 
     def test_empty_oversize_reflow_and_exact_contents_header(self):
         packet = self.book.frozen(self.publish())
         with self.assertRaises(ValueError):
-            plan(dict(packet,steps=[]),'speaker')
+            plan(dict(packet,steps=[]),'participant')
         with self.assertRaises(ValueError):
-            plan(packet,'partner',1,True)
+            plan(packet,'participant',1,True)
         packet['steps'] *= 2
         packet['steps'][-1]['prompt'] = 'é'*1500
-        layout = plan(packet,'speaker',4)
+        layout = plan(packet,'participant',4)
         self.assertTrue(any(p.toc==2 for p in layout.pages))
         with pymupdf.open(stream=render(layout,'A4'),filetype='pdf') as doc:
             self.assertTrue(any(link['page']==1 and link['to'].x>0
@@ -378,34 +406,102 @@ class LessonTests(LessonFixture):
             for page in doc:
                 self.assertTrue(all(b[0]>=0 and b[2]<page.rect.width for b in page.get_text('blocks')))
 
-    def test_all_ten_layouts_all_roles_and_internal_destinations(self):
+    def test_cut_both_sides_then_stack_in_reading_order(self):
+        for up in (2,4):
+            for count in range(1,66):
+                sides = list(duplex_sheets(count,up))
+                self.assertEqual(len(sides), 2*((count+2*up-1)//(2*up)))
+                pages = []
+                for slot in range(up):
+                    for front,back in zip(sides[::2],sides[1::2]):
+                        # Turn the sheet over left to right before cutting each row.
+                        reverse = [back[1],back[0]] if up==2 else [back[1],back[0],back[3],back[2]]
+                        pages.extend([front[slot], reverse[slot]])
+                self.assertEqual(pages[:count],list(range(count)))
+                self.assertTrue(all(n is None for n in pages[count:]))
+        packet = self.book.frozen(self.publish())
+        with self.assertRaises(ValueError):
+            plan(packet,'participant',1,False,duplex=True)
+        for up in (2,4):
+            self.assertEqual(plan(packet,'participant',up,duplex=True).sheets,plan(packet,'participant',up).sheets)
+
+    def test_english_instructions_for_earlier_editions_and_custom_text(self):
+        packet = self.book.frozen(self.publish())
+        for step in packet['steps']:
+            for item in step['items']:
+                item.pop('kind',None)
+        packet['steps'][3]['support'] = ('Choose a constraint and a plan. Put the result in the future. '
+                                         'Move the condition to the end, then try without a cue.')
+        packet['steps'][1]['support'] = 'Try « aider » first.'
+        packet['steps'][2]['support'] = ''
+        packet['steps'][2]['prompt'] = 'Un texte sans traduction.'
+        packet['steps'][3]['items'].append(dict(role='prompt',kind='example',
+            fr='Si je peux, je pars.',en='If I can, I go.'))
+        original = digest(packet)
+        with pymupdf.open(stream=render(plan(packet,'participant',english=True)),filetype='pdf') as doc:
+            text = ' '.join(' '.join(page.get_text() for page in doc).split())
+            for phrase in ('Try « aider » first.', 'Un texte sans traduction.', '« Si je peux… »',
+                           'Si je peux, je pars.', 'Describe your plan.'):
+                self.assertIn(phrase,text)
+            for phrase in ('If I can, I go.', 'Dites votre projet.', 'Une voisine prépare'):
+                self.assertNotIn(phrase,text)
+        self.assertEqual(digest(packet),original)
+
+    def test_all_layouts_all_roles_and_internal_destinations(self):
         packet = self.book.frozen(self.publish())
         packet['steps'][0]['notes'] = 'PRIVATE NOTE'
         for role in ROLES:
-            for up,cut in ((1,False),(2,False),(4,False),(2,True),(4,True)):
+            for up,cut,duplex in ((1,False,False),(2,False,False),(4,False,False),(2,False,True),(4,False,True),
+                                  (2,True,False),(4,True,False),(2,True,True),(4,True,True)):
                 for en in (False,True):
-                    with self.subTest(role=role,up=up,cut=cut,en=en):
-                        layout = plan(packet,role,up,cut,en)
-                        if cut:
+                    with self.subTest(role=role,up=up,cut=cut,en=en,duplex=duplex):
+                        layout = plan(packet,role,up,cut,en,duplex=duplex)
+                        if cut and duplex:
+                            self.assertEqual(layout.sheets,list(duplex_sheets(len(layout.pages),up)))
+                        elif cut:
                             self.assertEqual([x for pile in zip(*layout.sheets) for x in pile if x is not None],
                                              list(range(len(layout.pages))))
                         else:
                             self.assertEqual(layout.sheets[0],[0])
-                        if cut and up==4 and not en and role=='speaker':
+                        if cut and not duplex and up==4 and not en and role=='participant':
                             self.assertEqual(layout.sheets[0],[0,3,6,9])
                         with pymupdf.open(stream=render(layout),filetype='pdf') as doc:
                             self.assertEqual(len(doc),len(layout.sheets))
                             self.assertEqual(doc.embfile_count(),0)
                             self.assertTrue(any(row[0]==2 for row in doc.get_toc()))
                             text = ' '.join(' '.join(page.get_text() for page in doc).split())
+                            self.assertNotIn('INDEX',text)
+                            self.assertFalse(any(title=='Index' for _,title,_ in doc.get_toc()))
                             self.assertNotIn('PRIVATE',text)
                             self.assertNotIn('source_json',text)
                             self.assertEqual('What would you like' in text,en)
-                            self.assertEqual('Describe your plan.' in text,en and role!='partner')
-                            self.assertEqual('30 %' in text,role!='speaker')
-                            self.assertEqual('puisse partir' in text,role=='teacher')
-                            self.assertEqual('quatre binômes' in text,role=='teacher')
-                            self.assertEqual('Repère de correction'.upper() in text,role=='teacher')
+                            self.assertEqual('Describe your plan.' in text,en)
+                            self.assertEqual('Dites votre projet.' in text,not en)
+                            self.assertEqual('How to use this packet' in text,en)
+                            self.assertEqual('Sommaire' in text,not en)
+                            self.assertEqual('Choisis une contrainte' in text,not en)
+                            for phrase in ('« Je vais… »','« Si je peux… »'):
+                                self.assertIn(phrase,text)
+                            for phrase in ('Un passeport','une trousse'):
+                                self.assertEqual(phrase in text,True)
+                            self.assertNotIn('A passport',text)
+                            self.assertEqual('« aider » and « assister »' in text,en)
+                            self.assertEqual('30 %' in text,role!='participant')
+                            self.assertEqual('Après la première proposition' in text,not en and role!='participant')
+                            self.assertEqual('After the first proposal' in text,en and role!='participant')
+                            self.assertEqual('puisse partir' in text,role=='animator')
+                            self.assertEqual('quatre binômes' in text,not en and role=='animator')
+                            self.assertEqual('Form four pairs' in text,en and role=='animator')
+                            self.assertEqual('REPÈRE DE CORRECTION' in text,not en and role=='animator')
+                            self.assertEqual('ANSWER KEY' in text,en and role=='animator')
+                            if up>1:
+                                flip = '/DuplexFlipLongEdge' if up==4 else '/DuplexFlipShortEdge'
+                                self.assertEqual(doc.xref_get_key(doc.pdf_catalog(),'ViewerPreferences/Duplex')[1],
+                                                 flip if duplex else '/Simplex')
+                                if cut and duplex:
+                                    edge = ('long edge' if up==4 else 'short edge') if en else (
+                                        'bord long' if up==4 else 'bord court')
+                                    self.assertIn(edge,text)
                             self.check_links(doc,layout)
 
     def check_links(self,doc,layout):
@@ -424,7 +520,7 @@ class LessonTests(LessonFixture):
                 p = layout.pages[n]
                 if n==0:
                     expected.append(1)
-                elif p.heading=='Sommaire':
+                elif p.contents:
                     expected.extend([0,*[b[1] for b in p.blocks]])
                 else:
                     expected.extend([p.toc,*[b[-1] for b in p.blocks if b[-1] is not None]])

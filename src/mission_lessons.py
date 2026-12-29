@@ -1,13 +1,20 @@
 """Offline lesson revisions, publication, meetings and anonymous follow-up."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 import time
 from uuid import uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from mission_catalog import content, fold, resolve
-from mission_pilot import ACTIVITIES, CHOICES, pilot_ids
-from missions_source import digest, resource
+from mission_pilot import ACTIVITIES, CHOICES, PAIR_PROMPT, classroom_text, live_cue, pair_template, pilot_ids
+from mission_planning import ACTIVITIES as PLANNED, FREE, ORIGIN, RETELL, REVIEW, host_steps
+from mission_topics import REVIEW_KINDS, discussion_text
+from missions_source import digest, resource, resource_id
+from missions_text import MISSIONS
+
+
+# Earlier travel editions froze these two mission goals without their resource kind.
+_TRAVEL_MISSIONS = {resource_id('mission', MISSIONS, key) for key in ('15.1', '15.4')}
 
 
 def new_id():
@@ -50,6 +57,15 @@ class Draft:
     selections: tuple
 
 
+@dataclass(frozen=True)
+class Note:
+    id: str
+    meeting: str
+    position: int | None
+    text: str
+    status: str
+
+
 def move(steps, selections, start, end):
     """Move an activity together with everything attached to it."""
     order = list(range(1,len(steps)+1))
@@ -69,26 +85,40 @@ def write_steps(db, rid, steps, selections):
                    [(rid,s.position,s.resource_id,s.role,s.rank) for s in selections])
 
 
-def projection(packet, audience):
+def projection(packet, audience, *, handout=False):
     """Build audience-specific documents before rendering. Never hand the renderer private notes."""
-    roles = {'speaker': {'prompt'}, 'partner': {'partner'},
-             'teacher': {'prompt','partner','key','reference','facilitator'}}[audience]
+    # Legacy audience names are accepted, but neither public route can expose a live cue.
+    audience = {'speaker':'participant','partner':'participant','teacher':'animator'}.get(audience,audience)
+    roles = {'participant': {'prompt'},
+             'animator': {'prompt','partner','key','reference','facilitator'}}[audience]
+    if handout:
+        roles.add('handout')
+    def item(x):
+        kind = x.get('kind') or ('mission' if x.get('id') in _TRAVEL_MISSIONS else None)
+        fr,en = x['fr'],x['en']
+        if x['role']=='partner':
+            fr,en = live_cue(fr,en)
+        return dict(role=x['role'], kind=kind, fr=fr, en=en)
+
     return dict(audience=audience, number=packet['number'], minutes=packet['minutes'],
-                steps=[dict(title=s['title'], minutes=s['minutes'], prompt=s['prompt'],
-                            support=s['support'], items=[dict(role=x['role'], fr=x['fr'], en=x['en'])
-                                                       for x in s['items'] if x['role'] in roles])
+                steps=[dict(title=s['title'], title_en=s.get('title_en'), minutes=s['minutes'],
+                            prompt=classroom_text(s['prompt']),support=classroom_text(s['support']),
+                            items=[item(x) for x in s['items'] if x['role'] in roles and
+                                   (audience=='animator' or x.get('kind') not in ('partner','key'))])
                        for s in packet['steps']])
 
 
 class Lessons:
-    def __init__(self, db):
+    def __init__(self, db, *, require_review=True):
         self.db = db
+        self.require_review = require_review
+        self.note_positions = any(row[1]=='position' for row in db.execute('PRAGMA table_info(lm_note)'))
         db.execute('PRAGMA foreign_keys=ON')
         if not db.execute('PRAGMA foreign_keys').fetchone()[0]:
             raise ValueError('Enable foreign keys before opening a lesson.')
 
     def create(self, title, course=None, zone='America/Denver', sample=True, minutes=90,
-               course_title='Conversation'):
+               course_title='Conversation', *, proposal=None, hosted=True, free=True):
         try:
             ZoneInfo(zone)
         except ZoneInfoNotFoundError as exc:
@@ -102,17 +132,33 @@ class Lessons:
             if course is None:
                 course = new_id()
                 db.execute('INSERT INTO lm_course VALUES (?,?,?)', (course,course_title,zone))
-            db.execute('INSERT INTO lm_lesson VALUES (?,?,?,?)', (lesson,ids['next-year'],title,minutes))
+            theme = proposal.review.context.id if proposal else ids['next-year']
+            db.execute('INSERT INTO lm_lesson VALUES (?,?,?,?)', (lesson,theme,title,minutes))
             db.execute('''INSERT INTO lm_plan SELECT ?,coalesce(max(position),0)+1,?
                           FROM lm_plan WHERE course_id=?''', (course,lesson,course))
             db.execute("INSERT INTO lm_revision VALUES (?,?,1,'draft',0,NULL,NULL)", (rid,lesson))
-            if sample:
-                steps = [Step(ids[key],m,fr,en) for key,m,_,_,fr,en,_ in ACTIVITIES]
-                choices = [Selection(n,ids[code],role,i) for i,(n,code,role) in enumerate(CHOICES)]
+            if proposal:
+                write_steps(db,rid,*proposal.materialize(db,minutes))
+            else:
+                steps = [Step(ids[key],m,fr,en) for key,m,_,_,fr,en,_ in ACTIVITIES] if sample else []
+                choices = [Selection(n,ids[code],role,i) for i,(n,code,role) in enumerate(CHOICES)] if sample else []
+                if hosted:
+                    steps,choices = host_steps(db,steps,choices,minutes,free)
                 write_steps(db,rid,steps,choices)
+            if sample and not proposal:
                 db.execute('''INSERT INTO lm_objective SELECT ?,id,1 FROM lm_target
                               WHERE resource_id=?''', (rid,ids['condition']))
         return course, lesson
+
+    def add_host_steps(self,draft,free):
+        with self.db as db:
+            db.execute('BEGIN IMMEDIATE')
+            lesson,_ = self.check(draft)
+            minutes, = db.execute('SELECT minutes FROM lm_lesson WHERE id=?',(lesson,)).fetchone()
+            steps,picks = host_steps(db,draft.steps,draft.selections,minutes,free)
+            write_steps(db,draft.id,steps,picks)
+            db.execute('UPDATE lm_revision SET version=version+1 WHERE id=?',(draft.id,))
+            return self.draft(lesson)
 
     def plan(self, course):
         return self.db.execute('''SELECT l.id,l.title FROM lm_plan p JOIN lm_lesson l ON p.lesson_id=l.id
@@ -130,11 +176,41 @@ class Lessons:
     def draft(self, lesson):
         rid,version = self.db.execute("""SELECT id,version FROM lm_revision
             WHERE lesson_id=? AND status='draft'""", (lesson,)).fetchone()
-        steps = tuple(Step(*r) for r in self.db.execute('''SELECT activity_id,minutes,prompt,prompt_en,notes
+        steps = tuple(Step(a,m,classroom_text(fr),classroom_text(en),notes)
+                      for a,m,fr,en,notes in self.db.execute('''SELECT activity_id,minutes,prompt,prompt_en,notes
             FROM lm_step WHERE revision_id=? ORDER BY position''', (rid,)))
         selections = tuple(Selection(*r) for r in self.db.execute('''SELECT position,resource_id,role,rank
             FROM lm_selection WHERE revision_id=? ORDER BY position,rank,resource_id''', (rid,)))
+        # Keep the original pair template's number in sync after replacing its mission.
+        # Leave customized instructions and earlier published editions alone.
+        pair = resource_id('activity',ORIGIN,'round')
+        if any(s.activity_id==pair for s in steps):
+            codes = {}
+            for pos,key in self.db.execute("""SELECT s.position,r.source_key FROM lm_selection s
+                JOIN lm_resource r ON r.id=s.resource_id WHERE revision_id=? AND role='prompt'
+                AND r.kind='mission' ORDER BY s.rank,s.resource_id""",(rid,)):
+                codes.setdefault(pos,'  ·  '+key)
+            fr,en = map(classroom_text,PAIR_PROMPT)
+            steps = tuple(replace(s,prompt=fr+codes.get(n,''),prompt_en=en+codes.get(n,''))
+                          if s.activity_id==pair and pair_template(s.prompt,fr) and pair_template(s.prompt_en,en)
+                          else s for n,s in enumerate(steps,1))
+        if any(s.activity_id==FREE for s in steps):
+            extra = self.free_questions(lesson,rid,steps)
+            fr,en = PLANNED['free'][2]
+            steps = tuple(replace(s,prompt=s.prompt+extra,prompt_en=s.prompt_en+extra)
+                          if s.activity_id==FREE and (s.prompt,s.prompt_en)==(fr,en) else s for s in steps)
         return Draft(rid,version,steps,selections)
+
+    def free_questions(self,lesson,rid,steps):
+        theme, = self.db.execute('''SELECT r.source_key FROM lm_lesson l
+            JOIN lm_resource r ON r.id=l.theme_id WHERE l.id=?''',(lesson,)).fetchone()
+        if theme=='next-year' and not any(s.activity_id==RETELL for s in steps):
+            # Manual agendas share the pilot's storage default, even outside the travel lesson.
+            context = self.db.execute('''SELECT r.source_key FROM lm_selection s
+                JOIN lm_mission m ON m.resource_id=s.resource_id JOIN lm_resource r ON r.id=m.context_id
+                WHERE s.revision_id=? ORDER BY s.position,s.rank LIMIT 1''',(rid,)).fetchone()
+            theme = context[0] if context else 'general'
+        return discussion_text(theme)
 
     def check(self, expected):
         row = self.db.execute("""SELECT lesson_id,number FROM lm_revision
@@ -143,15 +219,33 @@ class Lessons:
             raise Conflict()
         return row
 
-    def save_draft(self, expected_revision, steps, selections):
+    def save_draft(self, expected_revision, steps, selections, *, cue=None):
         with self.db as db:
             db.execute('BEGIN IMMEDIATE')
             lesson,_ = self.check(expected_revision)
-            write_steps(db,expected_revision.id,steps,selections)
-            db.execute('UPDATE lm_revision SET version=version+1 WHERE id=?', (expected_revision.id,))
+            if cue is not None:
+                position,previous,text = cue
+                selections = list(selections)
+                if previous:
+                    selections.remove(previous)
+                if text:
+                    # Keep the existing private role in SQLite. Never change a resource
+                    # shared with an older edition or another activity.
+                    rid = resource(db,'partner','local/live-cues',new_id(),text,None,text)
+                    selections.append(Selection(position,rid,'partner',previous.rank if previous else len(selections)))
+            self.replace_steps(expected_revision,steps,selections)
             return self.draft(lesson)
 
-    def build(self, expected, *, allow_overrun=False):
+    def replace_steps(self,expected,steps,selections):
+        """Save a whole agenda inside the caller's draft transaction."""
+        changed = self.db.execute("""UPDATE lm_revision SET version=version+1
+            WHERE id=? AND status='draft' AND version=?""",(expected.id,expected.version))
+        if not changed.rowcount:
+            raise Conflict()
+        write_steps(self.db,expected.id,steps,selections)
+
+    def build(self, expected, *, allow_overrun=False, for_review=False):
+        """The private review preview may contain pending text. Publication always rebuilds it."""
         lesson,number = self.check(expected)
         draft = self.draft(lesson)
         if draft != expected:
@@ -163,36 +257,58 @@ class Lessons:
         steps = []
         for n,step in enumerate(draft.steps,1):
             try:
-                activity = resolve(self.db,step.activity_id)
-                if activity.kind!='activity' or not activity.eligible:
-                    raise ValueError(activity.key)
-                title,_ = content(self.db,activity)
+                picks = [p for p in draft.selections if p.position==n]
+                steps.append(self.activity_content(step,picks,for_review=for_review))
             except ValueError as exc:
                 raise ValueError(f'{n} · {exc}') from exc
-            items = []
-            for pick in draft.selections:
-                if pick.position != n:
-                    continue
-                try:
-                    r = resolve(self.db,pick.resource_id)
-                    if not r.eligible or (r.kind in ('partner','key') and pick.role != r.kind):
-                        raise ValueError(f'{r.key} · {r.fr}')
-                    fr,en = content(self.db,r)
-                except ValueError as exc:
-                    raise ValueError(f'{n} · {exc}') from exc
-                items.append(dict(id=r.id,digest=r.digest,role=pick.role,fr=fr,en=en))
-            cue, = self.db.execute('SELECT finish FROM lm_activity WHERE resource_id=?',
-                                   (activity.id,)).fetchone()
-            items.append(dict(role='facilitator',fr=cue,en=''))
-            steps.append(dict(title=title,activity=activity.id,digest=activity.digest,
-                              minutes=step.minutes,prompt=step.prompt,
-                              support=step.prompt_en,items=items))
         return dict(schema=1,number=number,minutes=total,steps=steps)
 
-    def publish(self, expected, reviewed_digest, *, allow_overrun=False):
+    def activity_content(self, step, picks, *, for_review=False, preview_template=None):
+        """Use the same wording for one private preview and for a published lesson."""
+        if for_review and preview_template:
+            # Planner templates are installed only on first use. Preview is read-only.
+            (title,title_en),_,_,(cue,cue_en) = PLANNED[preview_template]
+            signature = None
+        else:
+            activity = resolve(self.db,step.activity_id)
+            if activity.kind!='activity' or (self.require_review and not for_review and not activity.eligible):
+                raise ValueError(activity.key)
+            title,_ = content(self.db,activity)
+            signature = activity.digest
+            cue, = self.db.execute('SELECT finish FROM lm_activity WHERE resource_id=?',
+                                   (activity.id,)).fetchone()
+            planned = activity.origin==ORIGIN
+            cue_en = PLANNED[activity.key][3][1] if planned else ''
+            title_en = activity.en if planned else None
+        items = []
+        for pick in picks:
+            r = resolve(self.db,pick.resource_id)
+            if ((self.require_review and not for_review and not r.eligible)
+                    or (r.kind in ('partner','key') and pick.role != r.kind)):
+                raise ValueError(f'{r.key} · {r.fr}')
+            fr,en = content(self.db,r)
+            role = pick.role
+            if step.activity_id==REVIEW and role=='prompt' and r.kind in REVIEW_KINDS:
+                role = 'handout'
+            items.append(dict(id=r.id,digest=r.digest,kind=r.kind,role=role,fr=fr,en=en))
+        items.append(dict(role='facilitator',fr=cue,en=cue_en))
+        result = dict(title=title,activity=step.activity_id,digest=signature,
+                      minutes=step.minutes,prompt=step.prompt,support=step.prompt_en,items=items)
+        if title_en is not None:
+            result['title_en'] = title_en
+        return result
+
+    def publish(self, expected, reviewed_digest, *, allow_overrun=False, reviewed=()):
         """Freeze only a checked preview, then fork a fresh editable revision."""
         with self.db as db:
             db.execute('BEGIN IMMEDIATE')
+            included = {s.activity_id for s in expected.steps} | {p.resource_id for p in expected.selections}
+            for original in reviewed if self.require_review else ():
+                if original.id not in included or resolve(db,original.id)!=original:
+                    raise Conflict()
+                if not original.eligible:
+                    content(db,original)
+                    db.execute("UPDATE lm_resource SET state='approved',release_ok=1 WHERE id=?",(original.id,))
             packet = self.build(expected,allow_overrun=allow_overrun)
             if digest(packet) != reviewed_digest:
                 raise Conflict()
@@ -213,7 +329,9 @@ class Lessons:
             raise ValueError('Missing or invalid published revision.')
         return data
 
-    def start(self, course, rid):
+    def start(self, course, rid, *, details=None, scheduled=False):
+        if details and not self.note_positions:
+            raise ValueError('Upgrade the trial journal with import_atlas.py --journal-only.')
         mid = new_id()
         with self.db as db:
             db.execute('BEGIN IMMEDIATE')
@@ -221,8 +339,14 @@ class Lessons:
                 WHERE course_id=? AND id=?''', (course,rid)).fetchone():
                 raise ValueError('Choose a revision from this course.')
             seconds = self.frozen(rid)['steps'][0]['minutes']*60
-            db.execute("INSERT INTO lm_meeting VALUES (?,?,?,?,'running',1,?)",
-                       (mid,course,rid,int(time.time()),seconds))
+            if scheduled and not details:
+                raise ValueError('Set the meeting date, time, duration and location.')
+            db.execute("INSERT INTO lm_meeting VALUES (?,?,?,?,?,1,?)",
+                       (mid,course,rid,details.starts_at if details else int(time.time()),
+                        'scheduled' if scheduled else 'running',seconds))
+            if details:
+                db.execute("INSERT INTO lm_meeting_details VALUES (?,?,?,?)",
+                           (mid,details.minutes,details.location,details.zone))
         return mid
 
     def record(self, mid, position, seconds, status, *, close=False):
@@ -239,16 +363,41 @@ class Lessons:
             db.execute('UPDATE lm_meeting SET position=?,remaining_sec=?,state=? WHERE id=?',
                        (position,remaining,'closed' if close else 'paused',mid))
 
-    def observe(self, mid, private, prompt=None, links=()):
+    def notes(self, mid):
+        column = 'position' if self.note_positions else 'NULL'
+        return [Note(*row) for row in self.db.execute(f'''SELECT id,meeting_id,{column},private_text,status
+            FROM lm_note WHERE meeting_id=? ORDER BY rowid DESC''',(mid,))]
+
+    def change_note(self, expected, text=None, *, position=None):
+        """Edit the private observation, or delete it and any still-queued rewrite."""
+        if not self.note_positions:
+            raise ValueError('Upgrade the trial journal with import_atlas.py --journal-only.')
+        with self.db as db:
+            db.execute('BEGIN IMMEDIATE')
+            if expected not in self.notes(expected.meeting):
+                raise Conflict()
+            if text is None:
+                db.execute('DELETE FROM lm_note_link WHERE note_id=?',(expected.id,))
+                db.execute('DELETE FROM lm_note WHERE id=?',(expected.id,))
+            else:
+                if not text.strip():
+                    raise ValueError('Write an observation.')
+                db.execute('UPDATE lm_note SET private_text=?,position=? WHERE id=?',
+                           (text.strip(),position if position is not None else expected.position,expected.id))
+
+    def observe(self, mid, private, prompt=None, links=(), *, position=None):
         """Only a distinct, explicitly provided rewrite may enter the course queue."""
         if not private.strip():
             raise ValueError('Write an observation.')
+        if not self.note_positions:
+            raise ValueError('Upgrade the trial journal with import_atlas.py --journal-only.')
         if prompt is not None:
             check_prompt(private, prompt)
         nid = new_id()
         with self.db as db:
-            db.execute("""INSERT INTO lm_note VALUES (?,?,NULL,?,?,?)""",
-                       (nid,mid,private,prompt,'queued' if prompt else 'private'))
+            db.execute("""INSERT INTO lm_note(id,meeting_id,private_text,public_prompt,status,position)
+                          VALUES (?,?,?,?,?,coalesce(?,(SELECT position FROM lm_meeting WHERE id=?)))""",
+                       (nid,mid,private,prompt,'queued' if prompt else 'private',position,mid))
             db.executemany('INSERT INTO lm_note_link VALUES (?,?)',[(nid,i) for i in links])
         return nid
 

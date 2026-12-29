@@ -81,6 +81,7 @@ _PATHS = {
     'image': 'M3 4h18v16H3zM3 17l5-5 3 3 5-6 5 6M8 8a1 1 0 1 0 .01 0Z',
     'nuances': 'M8 5a7 7 0 1 1-.01 0ZM16 5a7 7 0 1 1-.01 0Z',
     'chat': 'M6 4h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H9l-5 3v-4q-1 0-1-2V7a3 3 0 0 1 3-3zM8 9h8M8 13h5',
+    'quotes': 'M4 6h6v7l-4 5H4l3-6H4zM14 6h6v7l-4 5h-2l3-6h-3z',
     'backup': 'M3 8h18V3H3zM5 8v13h14V8M10 12h4',
     'history': 'M3 10a9 9 0 1 1 1 7M3 5v5h5M12 7v5l3 2',
     'refresh': 'M3 10a9 9 0 0 1 17-2M20 3v5h-5M21 14a9 9 0 0 1-17 2M4 21v-5h5',
@@ -91,6 +92,7 @@ _PATHS = {
     'plus': 'M5 12h14M12 5v14',
     'minus': 'M5 12h14',
     'cross': 'M5 5l14 14M19 5L5 19',
+    'check': 'M4 12l5 5L20 6',
     'microphone': 'M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0zM5 10v1a7 7 0 0 0 14 0v-1M12 18v4M8 22h8',
     'cards': 'M3 8h15v12H3zM7 4h14v12M7 12h7M7 16h4',
     'learn': 'M2 9l10-5 10 5-10 5zM6 11v6q6 5 12 0v-6M22 9v7',
@@ -164,3 +166,11 @@ class WordDelegate(QStyledItemDelegate):
         painter.setFont(small)
         painter.drawText(area, Qt.AlignRight | Qt.AlignVCenter, metrics.elidedText(note, Qt.ElideRight, space))
         painter.restore()
+
+
+# Keep portable, pre-suite distributions working with their bundled theme.
+try:
+    from suite_ui.style import THEME, TOOLBAR, caption, decorate, icon, tool
+except ModuleNotFoundError as error:
+    if error.name != 'suite_ui':
+        raise

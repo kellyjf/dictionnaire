@@ -11,13 +11,14 @@ CHECKPOINT = 15
 class Meeting:
     def __init__(self, lessons, mid, *, start=False, clock=time.monotonic):
         self.db, self.id, self.clock = lessons.db, mid, clock
+        self.lessons = lessons
         self.saved = self._snapshot()
         (self.revision, state, self.position, self.left), self.runs = self.saved
         if state == 'closed':
             raise ValueError('Meeting already closed.')
         self.packet = lessons.frozen(self.revision)
         self.steps = self.packet['steps']
-        self.public = projection(self.packet, 'speaker')['steps']
+        self.public = projection(self.packet, 'participant')['steps']
         self.anchor = None
         self.fraction = 0
         self.closed = False
@@ -39,6 +40,10 @@ class Meeting:
     @property
     def running(self):
         return self.anchor is not None
+
+    @property
+    def scheduled(self):
+        return self.saved[0][1]=='scheduled'
 
     @property
     def step(self):
@@ -120,17 +125,17 @@ class Meeting:
         self._save('closed', mark='skipped' if self.current[1]=='skipped' else 'done')
 
     def presentation(self):
-        """Return only the speaker's published text, subject to current clearance."""
+        """Return only shared participant text, subject to current clearance."""
         step = self.step
         activity = resolve(self.db, step['activity'])
-        if (not activity.eligible or activity.digest != step['digest'] or
+        if ((self.lessons.require_review and not activity.eligible) or activity.digest != step['digest'] or
                 content(self.db, activity)[0] != step['title']):
             raise ValueError('Activity requires review.')
         for item in step['items']:
             if item['role'] != 'prompt':
                 continue
             source = resolve(self.db, item['id'])
-            if (source.kind in ('partner','key') or not source.eligible or
+            if (source.kind in ('partner','key') or (self.lessons.require_review and not source.eligible) or
                     source.digest != item['digest'] or content(self.db, source) != (item['fr'],item['en'])):
                 raise ValueError('Prompt requires review.')
         return self.public[self.position-1]

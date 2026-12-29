@@ -5,6 +5,8 @@ from functools import lru_cache
 from unicodedata import normalize
 
 from missions_source import ATLAS
+from mission_pilot import EARLIER_MOOD_KEY, MOOD_KEY, MOOD_GUIDE, ORIGIN as TRAVEL
+from mission_topics import REVIEW_KINDS
 
 
 @dataclass(frozen=True)
@@ -20,6 +22,14 @@ class Resource:
     cleared: bool
     conflict: bool
     source_state: str
+
+    @classmethod
+    def from_row(cls, row):
+        # Use the corrected stock answer in new drafts on older copies.
+        # Do not rewrite stored resources, prior editions or teacher edits.
+        if tuple(row[1:6]) == ('key',TRAVEL,'mood',EARLIER_MOOD_KEY,MOOD_GUIDE):
+            return cls(*row[:4], MOOD_KEY, *row[5:])
+        return cls(*row)
 
     def label(self, language):
         return self.en if language == 'en' and self.en else self.fr
@@ -63,7 +73,7 @@ def resolve(db, rid):
     row = rows(db, 'AND r.id=?', (rid,)).fetchone()
     if not row:
         raise ValueError(f'Resource unavailable · {rid}')
-    r = Resource(*row)
+    r = Resource.from_row(row)
     if r.origin == ATLAS and not r.source_state:
         raise ValueError(f'Missing Atlas source · {r.key}')
     return r
@@ -73,7 +83,7 @@ def content(db, r):
     """Return only the reviewed text fields. Never copy a source record into a packet."""
     if r.kind not in {'mission','use','example','starter','pattern','function','semantic_goal',
                       'conversation_context','goal','situation','theme','vocabulary','activity',
-                      'partner','key','follow_up'}:
+                      'partner','key','follow_up',*REVIEW_KINDS}:
         raise ValueError(f'Unsupported teaching resource · {r.kind}')
     if r.conflict or db.execute('SELECT 1 FROM lm_override WHERE resource_id=?', (r.id,)).fetchone():
         raise ValueError(f'Resolve local edits first · {r.key}')
@@ -91,9 +101,24 @@ def content(db, r):
     return r.fr, r.en
 
 
-def source_details(db, r):
+def example_context(db,r,english):
+    """Identify the connector or sentence pattern behind a model, using the imported copy."""
+    if r.origin==ATLAS:
+        row = db.execute('''SELECT e.use_id,u.connector_fr,u.context_fr FROM lm_atlas_example e
+            LEFT JOIN lm_atlas_usage u ON u.id=e.use_id WHERE e.id=?''',(r.key,)).fetchone()
+    else:
+        row = db.execute('''SELECT f.stem_fr,e.context_fr,e.context_en FROM lm_ending e
+            JOIN lm_frame f ON f.resource_id=e.frame_id WHERE e.example_id=?''',(r.id,)).fetchone()
+        if row:
+            row = row[0],(row[2] if english and row[2] else row[1])
+    return ' · '.join(filter(None,row or ()))
+
+
+def source_details(db, r, *, show_review=True):
     """Local original, including material which must stay off participant pages."""
-    lines = [r.origin + '  /  ' + r.key, r.fr, r.en, r.source_state]
+    lines = [r.origin + '  /  ' + r.key, r.fr, r.en, r.source_state if show_review else '']
+    if r.kind=='example':
+        lines.append(example_context(db,r,False))
     if r.kind == 'mission':
         lines.extend(db.execute('SELECT goal_fr,goal_en,finish FROM lm_mission WHERE resource_id=?',
                                 (r.id,)).fetchone() or ())
@@ -109,7 +134,7 @@ def source_details(db, r):
             FROM lm_atlas_use u JOIN lm_atlas_slot s ON u.construction_id=s.construction_id
             LEFT JOIN lm_atlas_restriction x ON x.use_id=u.id AND x.slot_id=s.slot_id
             WHERE u.id=? ORDER BY s.position""", (r.key,)))
-        lines.extend(' · '.join(row) for row in db.execute(
+        lines.extend(' · '.join(row if show_review else (row[0],row[2])) for row in db.execute(
             'SELECT id,review_status,sentence_fr FROM lm_atlas_example WHERE use_id=?', (r.key,)))
     lines.extend(' · '.join(filter(None, row)) for row in db.execute("""
         SELECT stem_fr,slot_kind,text_fr FROM lm_frame LEFT JOIN lm_ending ON frame_id=resource_id
@@ -144,7 +169,7 @@ class Catalog:
         version, = self.db.execute('SELECT version FROM lm_catalog_revision').fetchone()
         if self.version == version:
             return
-        self.items = {row[0]: Resource(*row) for row in rows(self.db)}
+        self.items = {row[0]: Resource.from_row(row) for row in rows(self.db)}
         self.edges = defaultdict(list)
         for a, b, weight, fr, en in self.db.execute("""
                 SELECT from_id,to_id,weight,reason,reason_en FROM lm_edge
@@ -152,6 +177,21 @@ class Catalog:
             if a in self.items and b in self.items:
                 self.edges[a].append((b,weight,fr,en))
                 self.edges[b].append((a,weight,fr,en))
+        # Find links can also follow explicit source references. These do not
+        # change the curated Link filters or confer approval on either end.
+        self.references = defaultdict(list)
+        for sql,fr,en in (
+            ('SELECT context_id,resource_id FROM lm_mission','Contexte de la mission','Mission context'),
+            ('SELECT DISTINCT mission_id,pattern_id FROM lm_pattern_row','Modèle de la mission','Mission pattern'),
+            ('SELECT frame_id,example_id FROM lm_ending WHERE example_id IS NOT NULL',
+             'Exemple du modèle','Pattern example'),
+            ('''SELECT u.id,x.id FROM lm_atlas_example e JOIN lm_resource u ON u.kind='use' AND u.source_key=e.use_id
+                JOIN lm_resource x ON x.kind='example' AND x.source_key=e.id AND x.origin=u.origin''',
+             'Exemple du connecteur','Connector example')):
+            for a,b in self.db.execute(sql):
+                if a in self.items and b in self.items and not any(row[0]==b for row in self.edges[a]):
+                    self.references[a].append((b,3,fr,en))
+                    self.references[b].append((a,3,fr,en))
         self.version = version
         self.search.cache_clear()
 
@@ -159,9 +199,10 @@ class Catalog:
         self.refresh()
         return self.search(tuple(filters.get('roots', ())), filters.get('kind'), fold(filters.get('query','')),
                            filters.get('language','fr'), filters.get('preview',False), filters.get('all',False),
-                           frozenset(filters.get('gaps', ())), frozenset(filters.get('carry', ())), tuple(pins))
+                           frozenset(filters.get('gaps', ())), frozenset(filters.get('carry', ())), tuple(pins),
+                           bool(filters.get('anchor')))
 
-    def paths(self, root, language, allowed):
+    def paths(self, root, language, allowed, references=False):
         found = defaultdict(list)
 
         def visit(visited, score, reasons):
@@ -177,13 +218,27 @@ class Catalog:
 
         if root in allowed:
             visit((root,), 0, ())
+            if references:
+                # A shared context does not make all its missions interchangeable.
+                # Follow a pattern through to its examples, but do not expand siblings.
+                for other,weight,fr,en in self.references[root]:
+                    if other not in allowed:
+                        continue
+                    reason = en if language=='en' else fr
+                    found[other].append((weight,reason))
+                    if self.items[other].kind!='pattern':
+                        continue
+                    target = {'mission':'example','example':'mission'}.get(self.items[root].kind)
+                    for dest,_,fr,en in self.references[other]:
+                        if dest in allowed and self.items[dest].kind==target:
+                            found[dest].append((weight-1,reason+' → '+(en if language=='en' else fr)))
         return found
 
-    def _find(self, roots, kind, query, language, preview, show_all, gaps, carry, pins):
+    def _find(self, roots, kind, query, language, preview, show_all, gaps, carry, pins, references):
         allowed = {rid for rid,r in self.items.items() if preview or (r.state=='approved' and not r.conflict)}
         # A situation or intention used as a filter is not itself a release selection.
         anchors = set(roots) & self.items.keys()
-        paths = [self.paths(root, language, allowed | anchors) for root in roots]
+        paths = [self.paths(root,language,allowed | anchors,references) for root in roots]
         matches = []
         for rid in allowed:
             r = self.items[rid]
@@ -202,10 +257,18 @@ class Catalog:
                 reasons.append('+1 · ' + ('Follow-up' if language=='en' else 'À reprendre'))
             matches.append(Match(r, r.label(language), tuple(reasons), score, rid in pins))
         matches.sort(key=lambda x: (not x.pinned, -x.score, fold(x.resource.fr), x.resource.id))
+        # An extra path through a pending item can even change a reviewed
+        # item's rank. Keep the actual reviewed shortlist when expanding.
+        reviewed = set()
+        if preview and not show_all:
+            baseline = self.search(roots, kind, query, language, False, False, gaps, carry, pins, references)
+            reviewed = {match.resource.id for match in baseline.rows}
         counts = Counter()
         visible = []
         for match in matches:
-            counts[match.resource.kind] += 1
-            if show_all or match.pinned or counts[match.resource.kind] <= 5:
+            resource = match.resource
+            group = (resource.kind, resource.state == 'approved' and not resource.conflict)
+            counts[group] += 1
+            if show_all or match.pinned or resource.id in reviewed or counts[group] <= 5:
                 visible.append(match)
         return Results(tuple(visible), len(matches), len(self.items), tuple(i for i in pins if i not in allowed))

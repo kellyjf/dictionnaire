@@ -8,14 +8,21 @@ from PyQt5.QtCore import Qt, QSettings, QSignalBlocker
 from PyQt5.QtGui import QKeySequence
 from PyQt5.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QFormLayout, QLabel, QLineEdit,
     QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit, QSpinBox, QSplitter,
-    QTabWidget, QTableWidgetItem, QTextBrowser, QVBoxLayout, QWidget)
+    QSizePolicy, QTabWidget, QTableWidgetItem, QTextBrowser, QVBoxLayout, QWidget)
 
-from desktop_style import THEME, TOOLBAR, caption, icon
-from mission_catalog import content, resolve, review_items
+from desktop_style import THEME, TOOLBAR, caption, icon, tool
+from interface_language import current_language
+from mission_activity import GUIDES, apply_choice, missing, needs
+from mission_activity_dialog import ActivityEditor, ActivityPreview, ResourceGuide, guidance
+from mission_catalog import resolve
 from mission_lessons import Lessons, Selection, Step, check_prompt, move
-from mission_pilot import install_pilot
+from mission_pilot import classroom_text, install_pilot, live_cue
+from mission_planning import (ACTIVITIES, HandoutItem, ORIGIN as PLANNER, REVIEW, WELCOME, CLOSING, FREE,
+                              before_closing, draft_times)
+from mission_schedule import schedules
+from mission_topics import REVIEW_KINDS
 from mission_workshop import ConnectorWorkshop
-from mission_views import (Explorer, Proof, button, check_resource, combo, guarded, kind_name,
+from mission_views import (Explorer, Proof, RelatedPane, button, check_resource, combo, delete_note, explain, guarded, kind_name,
                            row, table, tr)
 from missions_source import digest
 
@@ -62,7 +69,8 @@ class Missions(QMainWindow):
     def __init__(self, db, settings=None, speak=None, silence=None):
         super().__init__()
         self.db = db
-        self.lessons = Lessons(db)
+        required = settings.value('requireReview',False,type=bool) if settings is not None else False
+        self.lessons = Lessons(db,require_review=required)
         self.ids = install_pilot(db)
         self.settings = settings
         self.speak = speak
@@ -73,6 +81,7 @@ class Missions(QMainWindow):
         self.resize(1120,740)
         self.setMinimumSize(800,560)
         self.current = None
+        self.next_expression = None
         self.tabs = QTabWidget()
         self.setCentralWidget(self.tabs)
         self.courses,self.lessons_box = combo(),combo()
@@ -81,7 +90,9 @@ class Missions(QMainWindow):
         self.courses.currentIndexChanged.connect(self.load_plan)
         self.lessons_box.currentIndexChanged.connect(self.load_lesson)
         self.workshop = ConnectorWorkshop(db, speak, silence)
-        self.explorer = Explorer(self,self.ids)
+        self.workshop.require_review = required
+        self.workshop.show_builder()
+        self.explorer = Explorer(self)
         self.proof = Proof(self,settings)
         self.agenda = self.make_agenda()
         self.journal = self.make_journal()
@@ -95,34 +106,94 @@ class Missions(QMainWindow):
             i = self.tabs.addTab(view,icon(name),label)
             action = menu.addAction(label,lambda checked=False,n=i:self.tabs.setCurrentIndex(n))
             action.setShortcut(f'Ctrl+{i+1}')
+            help_text = {
+                self.explorer: tr('Chercher des missions et leurs ressources.','Find speaking goals and related material.'),
+                self.agenda: tr('Modifier les activités et les minutes du brouillon.','Edit the activities and timing of the draft.'),
+                self.journal: tr('Animer une édition publiée et prendre des notes privées.','Run a published lesson and keep private notes.'),
+                self.proof: tr('Prévisualiser et imprimer une édition publiée.','Preview and print a published edition.'),
+                self.workshop: tr('Essayer des connecteurs en privé.','Try connectors privately.')}[view]
+            self.tabs.setTabToolTip(i, help_text+'  ·  '+action.shortcut().toString(QKeySequence.NativeText))
+            action.setStatusTip(help_text)
         bar = self.addToolBar('Missions')
         bar.setStyleSheet(TOOLBAR)
         bar.setMovable(False)
-        bar.addWidget(self.courses)
-        bar.addWidget(self.lessons_box)
+        for field,label,hint in (
+                (self.courses,tr('Cours','Course'),tr('Un cours réunit plusieurs leçons.','A course groups lessons in teaching order.')),
+                (self.lessons_box,tr('Leçon','Lesson'),tr('Une leçon organise les activités pour travailler une ou plusieurs missions.',
+                                                          'A lesson is a timed agenda for practising one or more speaking goals.'))):
+            field.setAccessibleName(label)
+            field.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Fixed)
+            field.setToolTip(hint)
+            field.setStatusTip(hint)
+            bar.addWidget(caption('  '+label+' '))
+            bar.addWidget(field)
         menu.addSeparator()
         self.console_action = menu.addAction(tr('Console de séance', 'Meeting console'),
                                              guarded(self, self.open_console))
         self.console_action.setShortcut('Ctrl+7')
+        preferences = menu.addMenu(tr('Préférences','Preferences'))
+        self.require_review = preferences.addAction(tr('Exiger la vérification des textes et des droits',
+                                                       'Require text and rights review'))
+        self.require_review.setCheckable(True)
+        self.require_review.setChecked(required)
+        self.require_review.setStatusTip(tr('Afficher les états des ressources et la liste de contrôle avant publication.',
+                                            'Show resource statuses and require the checklist before publishing.'))
+        self.require_review.toggled.connect(self.change_review)
+        practice = self.menuBar().addMenu(tr('Entraînement privé','Private practice'))
+        practice.setToolTipsVisible(True)
+        menu.setToolTipsVisible(True)
         for name,label,callback,shortcut in (
-                ('plus',tr('Nouvelle leçon','New lesson'),self.new_lesson,'Ctrl+N'),
-                ('chat',tr('Conversations','Conversations'),self.open_dialogue,'Ctrl+6'),
+                ('plus',tr('Nouvelle leçon…','New lesson…'),self.new_lesson,'Ctrl+N'),
+                ('chat',tr('Répéter une conversation…','Rehearse a conversation…'),self.open_dialogue,'Ctrl+6'),
                 ('back',tr('Leçon plus tôt','Move lesson earlier'),lambda:self.shift_lesson(-1),'Ctrl+Shift+Up'),
                 ('next',tr('Leçon plus tard','Move lesson later'),lambda:self.shift_lesson(1),'Ctrl+Shift+Down'),
                 ('refresh',tr('Recharger','Reload'),self.reload,'Ctrl+R'),
                 ('history',tr('Retour de recherche','Search history'),self.explorer.previous,'Alt+Left'),
                 ('edit',tr('Modifier l’activité','Edit activity'),self.edit_step,'Ctrl+E'),
-                ('book',tr('Voir les fiches','Show handouts'),lambda:self.tabs.setCurrentWidget(self.proof),'Ctrl+P')):
-            action = menu.addAction(icon(name),label,guarded(self,callback))
+                ('pairs',tr('Choisir les ressources…','Choose resources…'),self.choose_resources,'Ctrl+Shift+G'),
+                ('cards',tr('Aperçu de l’activité…','Preview activity…'),self.preview_activity,'Ctrl+Shift+P'),
+                ('book',tr('Voir les fiches','Show handouts'),lambda:self.tabs.setCurrentWidget(self.proof),'Ctrl+P'),
+                ('search','Expressions…',self.browse_expressions,'Ctrl+Shift+E'),
+                ('learn',tr('Aide','Help'),self.lesson_help,'Ctrl+F1')):
+            action = (practice if name=='chat' else menu).addAction(icon(name),label,guarded(self,callback))
             action.setShortcut(shortcut)
-            action.setToolTip(label+'  ·  '+QKeySequence(shortcut).toString(QKeySequence.NativeText))
-            bar.addAction(action)
-            if name in ('plus','chat'):
-                bar.widgetForAction(action).setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+            hint = {
+                'plus':tr('Choisir des missions et prévisualiser les activités avant de créer un brouillon.',
+                          'Choose speaking goals and preview the activities before creating a draft.'),
+                'chat':tr('Essayer un dialogue en privé sans modifier la leçon.','Try a dialogue privately without changing the lesson.'),
+                'search':self.explorer.expressions.toolTip(),
+                'learn':tr('Comprendre les missions, les leçons et les fiches.','How missions, lessons and handouts fit together.'),
+            }.get(name,label)+'  ·  '+action.shortcut().toString(QKeySequence.NativeText)
+            action.setToolTip(hint)
+            action.setStatusTip(hint)
+            if name in ('pairs','cards'):
+                control = self.choose if name=='pairs' else self.preview
+                action.setEnabled(control.isEnabled())
+                control.setToolTip(control.toolTip()+'  ·  '+action.shortcut().toString(QKeySequence.NativeText))
+                control.command = action
+            if name in ('plus','learn'):
+                bar.addAction(action)
+                tool = bar.widgetForAction(action)
+                tool.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+                tool.setToolTip(hint)
+                tool.setStatusTip(hint)
+                if name=='plus':
+                    tool.setIcon(icon('plus','#ffffff'))
+                    tool.setStyleSheet('QToolButton {background:#116d65;color:white;font-weight:bold;padding:7px}')
         self.statusBar().setStyleSheet('QStatusBar {background:#e7eff1; padding:4px; color:#415365}')
         self.tabs.currentChanged.connect(self.on_tab)
         self.load_courses(settings.value('lastCourse') if settings else None,
                           settings.value('lastLesson') if settings else None)
+
+    def change_review(self, required):
+        self.lessons.require_review = self.workshop.require_review = required
+        if self.settings is not None:
+            self.settings.setValue('requireReview',required)
+        self.explorer.review_controls()
+        self.resource_check.setVisible(required)
+        self.show_items()
+        if self.workshop.groups:
+            self.workshop.refresh()
 
     @property
     def course(self):
@@ -159,6 +230,7 @@ class Missions(QMainWindow):
         self.load_courses(self.course,self.lesson)
 
     def load_courses(self, course=None, lesson=None):
+        self.refresh_templates()
         choices(self.courses,self.db.execute('SELECT id,title FROM lm_course ORDER BY rowid DESC'),course)
         self.load_plan(lesson=lesson)
 
@@ -168,6 +240,8 @@ class Missions(QMainWindow):
         self.load_lesson()
 
     def load_lesson(self):
+        for field in (self.courses,self.lessons_box):
+            field.setToolTip(field.currentText()+'  ·  '+field.statusTip())
         self.current = self.lessons.draft(self.lesson) if self.lesson else None
         if self.current and self.settings is not None:
             self.settings.setValue('lastCourse',self.course)
@@ -178,17 +252,20 @@ class Missions(QMainWindow):
         revisions = self.db.execute("""SELECT id,number FROM lm_revision WHERE lesson_id=?
             AND status='published' ORDER BY number DESC""",(self.lesson,)).fetchall()
         choices(self.proof.revision,[(rid,tr('Édition ','Edition ')+str(n)) for rid,n in revisions])
-        self.meet.setEnabled(bool(revisions))
         self.show_steps()
         self.refresh_journal()
         self.on_tab()
 
     def on_tab(self):
-        self.explorer.fill(self.explorer.selected())
+        if self.tabs.currentWidget()==self.explorer:
+            scroll = self.explorer.results.verticalScrollBar()
+            value = scroll.value()
+            self.explorer.fill(self.explorer.selected())
+            scroll.setValue(value)
         if self.tabs.currentWidget() == self.workshop:
             self.statusBar().showMessage(tr(
-                'Atelier privé   ·   ⌥/Alt + ↑ ↓  Déplacer la condition   ·   F1  Aide',
-                'Private workshop   ·   ⌥/Alt + ↑ ↓  Move condition   ·   F1  Help'))
+                'Atelier privé   ·   Vos essais ne modifient pas la leçon.',
+                'Private workshop   ·   Your practice leaves the lesson unchanged.'))
             return
         if self.tabs.currentWidget()==self.proof:
             self.proof.refresh()
@@ -196,26 +273,59 @@ class Missions(QMainWindow):
             (tr('Cours hors ligne','Offline course')+'   ·   '+self.lessons_box.currentText()) if self.current
             else tr('Choisissez Nouvelle leçon pour créer un cours.', 'Choose New lesson to start a course.'))
 
+    def lesson_help(self):
+        QMessageBox.information(self,tr('Préparer une leçon','Planning a lesson'),tr(
+            'Un cours réunit des leçons. Une leçon est une suite d’activités chronométrées. '
+            'Une mission est un objectif oral, par exemple demander de l’aide. Le contexte regroupe les missions proches.\n\n'
+            'Nouvelle leçon propose des activités et une révision à partir de vos choix. '
+            'Dans Leçon, sélectionnez une activité, choisissez ses ressources et vérifiez les deux fiches dans Aperçu de l’activité. '
+            'Dans Leçon, ouvrez Fiche élève pour choisir les expressions et points de langue communs à tous les participants. '
+            'Publiez une édition locale pour les fiches et la séance.\n\n'
+            'Dans l’explorateur, sélectionnez une ressource puis une activité proposée pour les ajouter ensemble. '
+            'L’atelier permet de répéter une construction en privé sans modifier la leçon.',
+            'A course groups lessons. A lesson is a timed agenda of activities. A mission is a speaking goal, '
+            'such as asking for help. A context groups related goals.\n\n'
+            'New lesson suggests activities and a language review. In Lesson, select an activity, choose its resources '
+            'and check both handouts with Preview activity. Open Student handout to choose '
+            'expressions and language points for all participants. Publish a local edition for handouts and meetings.\n\n'
+            'In Explorer, highlight a resource and choose a suggested activity to add both together. '
+            'Workshop lets you practise a connector privately without changing the lesson.'))
+
+    def browse_expressions(self):
+        from mission_expression_browser import ExpressionBrowser
+        from mission_expressions import expressions
+        browser = ExpressionBrowser(self,expressions(self.db),self.next_expression,
+                                    self.lessons_box.currentText() if self.current else None)
+        accepted = browser.exec_()
+        chosen = browser.chosen
+        current = browser.for_lesson and browser.for_lesson.isChecked()
+        browser.deleteLater()
+        if accepted and chosen and current:
+            self.language_review([HandoutItem.phrase(chosen)])
+        elif accepted and chosen:
+            self.next_expression = chosen
+            self.statusBar().showMessage(tr('Prochaine leçon · ','Next lesson · ')+self.next_expression.phrase)
+            self.explorer.expressions.setText('Expressions ✓')
+
     def new_lesson(self):
-        title = QLineEdit('L’année prochaine')
-        course = QLineEdit(self.courses.currentText() or 'Conversation')
-        zone = QLineEdit('America/Denver')
-        new = QCheckBox(tr('Créer un autre cours','Create another course'))
-        new.setChecked(not self.course)
-        new.setEnabled(bool(self.course))
-        for field in (course,zone):
-            field.setEnabled(new.isChecked())
-            new.toggled.connect(field.setEnabled)
-        sample = QCheckBox(tr('Voyage · 8 activités','Travel · 8 activities'))
-        sample.setChecked(True)
-        duration = spin(90)
-        if form(self,tr('Nouvelle leçon','New lesson'),[
-                (tr('Titre','Title'),title),('Minutes',duration),('',sample),('',new),
-                (tr('Cours','Course'),course),('Zone IANA',zone)]):
-            cid,lid = self.lessons.create(title.text(),None if new.isChecked() else self.course,
-                                          zone.text(),sample.isChecked(),duration.value(),course.text())
+        from mission_planner import Planner
+        dialog = Planner(self)
+        if dialog.exec_():
+            cid,lid = dialog.created
+            if dialog.proposal:
+                self.explorer.checked.difference_update(dialog.used)
+                self.next_expression = None
+                self.explorer.expressions.setText('Expressions…')
             self.load_courses(cid,lid)
             self.tabs.setCurrentWidget(self.agenda)
+        dialog.deleteLater()
+
+    def refresh_templates(self):
+        self.explorer.refresh_types()
+        choices(self.template,[(item.id,item.label(current_language()))
+                for item in self.explorer.catalog.items.values() if item.kind=='activity'
+                and item.id not in (REVIEW,WELCOME,CLOSING)],
+                self.template.currentData())
 
     def shift_lesson(self,direction):
         i = self.lessons_box.currentIndex()
@@ -230,13 +340,26 @@ class Missions(QMainWindow):
     def make_agenda(self):
         view = QWidget()
         box = QVBoxLayout(view)
+        review = self.handout_button = button(self,'',self.language_review)
+        explain(review,'Ajouter ou modifier les points de langue, l’expression et les 5 à 10 minutes de discussion.',
+                'Choose expressions, difficulties, nuances and grammar points for the participant handout and set discussion time.')
+        guide = caption(tr('Brouillon · Ajustez les activités, puis publiez pour imprimer ou animer.',
+                           'Draft · Edit the activities, then publish for handouts or a meeting.'))
+        guide.setWordWrap(True)
+        self.host = button(self,tr('Accueil et bilan…','Add host activities…'),self.add_host)
+        row(box,guide,self.host,review).setStretch(0,1)
         self.total = QLabel()
-        self.template = combo([(item.label('fr'),item.id) for item in self.explorer.catalog.items.values()
-                               if item.kind=='activity'])
+        self.template = combo()
         self.template.setMinimumWidth(234)
-        row(box,self.template,button(self,tr('Ajouter','Append'),self.append_step,'plus'),None,self.total,
-            button(self,tr('Droits…','Clearance…'),self.review_lesson),
-            button(self,tr('Publier…','Publish…'),self.publish,'book',True))
+        self.peek = tool('book',tr('Aperçu du modèle avant ajout','Preview the template before adding it'))
+        self.peek.clicked.connect(guarded(self,self.preview_template))
+        add = button(self,tr('Ajouter','Append'),self.append_step,'plus')
+        publish = button(self,tr('Publier…','Publish…'),self.publish,'book',True)
+        explain(add,'Insérer l’activité avant la conversation libre et le bilan.',
+                'Insert the activity before free conversation and the closing.')
+        explain(publish,'Figer une édition locale pour les fiches et la séance.',
+                'Save a fixed local edition for handouts and meetings. The draft remains editable.')
+        row(box,self.template,self.peek,add,None,self.total,publish)
         self.steps = table([tr('Début','Start'),tr('Activité','Activity'),'Min',tr('Liens','Links')],1)
         for n in (0,2,3):
             self.steps.setColumnWidth(n,62)
@@ -250,13 +373,38 @@ class Missions(QMainWindow):
         self.items.setWordWrap(True)
         self.items.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.items.itemDoubleClicked.connect(guarded(self,self.review_pick))
+        self.draft_note = button(self,tr('Note privée…','Private note…'),self.activity_note,'edit')
+        explain(self.draft_note,'Voir, modifier ou effacer la note de préparation de cette activité.',
+                'View, edit or delete the private planning note for this activity.')
         details.addWidget(self.prompt,1)
-        details.addWidget(caption(tr('Ressources · double-clic pour vérifier','Resources · double-click to review')))
+        self.find_links = button(self,tr('Voir les liens','Find links'),self.find_pick)
+        self.view_source = button(self,tr('Voir la source','View source'),self.source_pick)
+        explain(self.find_links,'Voir les liens de cette ressource sans modifier la leçon.',
+                'See related resources here and choose one to add to this activity.')
+        explain(self.view_source,'Lire le texte et sa provenance.','Read the selected resource and its source.')
+        row(details,caption(tr('Ressources','Resources')),None,self.find_links,self.view_source)
+        self.guide_text = caption()
+        self.guide_text.setWordWrap(True)
+        self.choose = button(self,tr('Choisir…','Choose…'),self.choose_resources,'plus')
+        explain(self.choose,'Choisir les ressources de cette activité. Les suggestions sont facultatives.',
+                'Choose resources for this activity. Follow the suggestions or adapt the directions.')
+        row(details,self.guide_text,self.choose).setStretch(0,1)
         details.addWidget(self.items,1)
-        row(details,button(self,tr('Vérifier','Review'),self.review_pick,'edit'),
-            button(self,tr('Retirer','Unlink'),self.unlink,'minus'),None)
+        check = button(self,tr('Texte et droits','Text and rights'),self.review_pick,'edit')
+        self.resource_check = check
+        check.setVisible(self.lessons.require_review)
+        explain(check,'Vérifier le texte et la permission de le distribuer.',
+                'Check the wording and permission to distribute this resource.')
+        unlink = button(self,tr('Retirer','Unlink'),self.unlink,'minus')
+        explain(unlink,'Retirer cette ressource de cette activité uniquement.',
+                'Remove this resource from this activity only.')
+        self.resource_actions = (self.find_links,self.view_source,check,unlink)
+        self.items.currentItemChanged.connect(self.enable_resource_actions)
+        self.enable_resource_actions(None)
+        row(details,check,unlink,self.draft_note)
         split = QSplitter()
-        split.addWidget(self.steps)
+        self.activity_links = RelatedPane(self,self.steps,self.explorer.catalog)
+        split.addWidget(self.activity_links)
         split.addWidget(right)
         split.setSizes([455,490])
         box.addWidget(split,1)
@@ -264,32 +412,69 @@ class Missions(QMainWindow):
         down = button(self,tr('Descendre','Down'),lambda:self.shift(1))
         up.setShortcut('Alt+Up')
         down.setShortcut('Alt+Down')
+        self.preview = button(self,tr('Aperçu de l’activité','Preview activity'),self.preview_activity,'book')
+        explain(self.preview,'Vérifier les fiches participant et animateur du brouillon sans publier.',
+                'See the participant and animator pages for this draft activity before publishing.')
         row(box,up,down,button(self,tr('Modifier','Edit'),self.edit_step,'edit'),
-            button(self,tr('Retirer','Remove'),self.remove_step,'minus'),None,
-            button(self,tr('Transférer 5 min','Move 5 min'),self.transfer),
-            button(self,'Explorer',lambda:self.tabs.setCurrentWidget(self.explorer),'search'))
+            button(self,tr('Retirer','Remove'),self.remove_step,'minus'),
+            button(self,tr('Transférer 5 min','Move 5 min'),self.transfer),None,self.preview)
         return view
 
+    def language_review(self, additions=()):
+        from mission_planner import ReviewEditor
+        dialog = ReviewEditor(self,additions)
+        saved = dialog.exec_()
+        dialog.deleteLater()
+        if saved:
+            self.tabs.setCurrentWidget(self.agenda)
+            self.statusBar().showMessage(tr('Fiche enregistrée dans le brouillon. Publiez pour actualiser les PDF.',
+                                            'Handout saved to draft. Publish to update the PDFs.'))
+        return saved
+
     def show_steps(self,index=0):
+        self.explorer.catalog.refresh()
         self.steps.clearContents()
         self.steps.setRowCount(0)
         self.prompt.clear()
         self.items.clear()
         self.total.clear()
+        self.host.setVisible(bool(self.current and not any(s.activity_id==WELCOME for s in self.current.steps)))
         self.explorer.update_selection()
+        self.handout_ids = []
+        if self.current:
+            for pick in self.current.selections:
+                r = self.explorer.catalog.items.get(pick.resource_id)
+                if (pick.role=='prompt' and r and r.kind in REVIEW_KINDS
+                        and self.current.steps[pick.position-1].activity_id==REVIEW):
+                    self.handout_ids.append(r.id)
+        self.handout_button.setText(tr('Fiche élève','Student handout')+f' ({len(self.handout_ids)})…')
+        self.show_items()
         if not self.current:
             return
         elapsed = 0
         self.steps.setRowCount(len(self.current.steps))
         for i,step in enumerate(self.current.steps):
             try:
-                title = resolve(self.db,step.activity_id).fr
+                activity = resolve(self.db,step.activity_id)
+                title = activity.label(current_language())
+                mission = next((self.explorer.catalog.items[p.resource_id] for p in self.current.selections
+                                if p.position==i+1 and p.resource_id in self.explorer.catalog.items
+                                and self.explorer.catalog.items[p.resource_id].kind=='mission'),None)
+                if mission and activity.key=='round':
+                    title = mission.key+' · '+mission.label(current_language())
             except ValueError:
                 title = tr('Indisponible','Unavailable')
-            count = sum(s.position==i+1 for s in self.current.selections)
+            picks = [p for p in self.current.selections if p.position==i+1]
+            catalog = self.explorer.catalog
+            guide = needs(catalog.items.get(step.activity_id))
+            gaps = missing(guide,picks,catalog)
+            count = str(len(picks))+('  !' if gaps else '')
             for col,value in enumerate([f'{elapsed:02d}',title,step.minutes,count]):
                 item = QTableWidgetItem(str(value))
                 item.setToolTip(str(value))
+                if col==3 and gaps:
+                    item.setToolTip(guidance(guide,picks,catalog))
+                    item.setForeground(Qt.darkRed)
                 self.steps.setItem(i,col,item)
             elapsed += step.minutes
         limit, = self.db.execute('SELECT minutes FROM lm_lesson WHERE id=?',(self.lesson,)).fetchone()
@@ -303,16 +488,41 @@ class Missions(QMainWindow):
         self.items.clear()
         self.prompt.clear()
         i = self.steps.currentRow()
-        if i<0 or not self.current or i>=len(self.current.steps):
+        active = bool(self.current and 0<=i<len(self.current.steps))
+        catalog = self.explorer.catalog
+        guide = needs(catalog.items.get(self.current.steps[i].activity_id)) if active else ()
+        self.draft_note.setEnabled(active)
+        for control,enabled in ((self.preview,active),(self.choose,bool(guide))):
+            control.setEnabled(enabled)
+            if hasattr(control,'command'):
+                control.command.setEnabled(enabled)
+        self.choose.setVisible(bool(guide))
+        self.guide_text.clear()
+        if not active:
             return
         s = self.current.steps[i]
-        self.prompt.setPlainText(s.prompt+'\n\n'+s.prompt_en)
-        for pick in self.current.selections:
-            if pick.position!=i+1:
-                continue
+        picks = [p for p in self.current.selections if p.position==i+1]
+        self.guide_text.setText(guidance(guide,picks,catalog))
+        self.guide_text.setStyleSheet('color:#96451e;font-weight:bold' if missing(guide,picks,catalog) else '')
+        note = (tr('Note privée','Private note')+'\n'+s.notes+'\n\n') if s.notes else ''
+        host = ''
+        if s.activity_id in (WELCOME,CLOSING):
+            cue = tr(*ACTIVITIES['welcome' if s.activity_id==WELCOME else 'closing'][3])
+            host = tr('Animation','Host')+'  ·  '+cue+'\n\n'
+        self.prompt.setPlainText(note+host+s.prompt+'\n\n'+s.prompt_en)
+        for pick in picks:
             try:
                 r = resolve(self.db,pick.resource_id)
-                name = ('✓  ' if r.eligible else '○  ')+kind_name(pick.role)+'  ·  '+r.fr
+                kind = r.kind if pick.role=='prompt' and r.kind in REVIEW_KINDS else pick.role
+                label = r.label(current_language())
+                if r.kind=='example':
+                    label = r.fr
+                elif r.kind=='use' and label!=r.fr:
+                    label = r.fr+' · '+label
+                elif pick.role=='partner':
+                    label = tr(*live_cue(r.fr,r.en)) or r.fr
+                mark = ('✓  ' if r.eligible else '○  ') if self.lessons.require_review else ''
+                name = mark+kind_name(kind)+'  ·  '+label
             except ValueError:
                 name = tr('Indisponible','Unavailable')+' · '+pick.resource_id
             item = QListWidgetItem(name,self.items)
@@ -320,52 +530,157 @@ class Missions(QMainWindow):
             item.setData(Qt.UserRole,pick)
         self.items.setCurrentRow(0)
 
-    def save(self, steps, selections, i):
-        self.current = self.lessons.save_draft(self.current,steps,selections)
+    def choose_resources(self):
+        if self.current.steps[self.steps.currentRow()].activity_id==REVIEW:
+            self.language_review()
+            return
+        dialog = ResourceGuide(self)
+        dialog.exec_()
+        dialog.deleteLater()
+
+    def preview_template(self):
+        if self.template.currentData():
+            self.preview_activity(template=self.template.currentData())
+
+    def preview_activity(self, *, template=None, parent=None):
+        if not self.current:
+            return
+        self.lessons.check(self.current)
+        if template:
+            minutes,text = self.db.execute('SELECT minutes,steps_json FROM lm_activity WHERE resource_id=?',
+                                           (template,)).fetchone()
+            extra = self.lessons.free_questions(self.lesson,self.current.id,self.current.steps) if template==FREE else ''
+            step = Step(template,minutes,*(classroom_text(line)+extra for line in json.loads(text)))
+            picks = []
+            position = before_closing(self.current.steps)+1
+            label = tr('Modèle avant ajout','Template before adding')
+        else:
+            position = self.steps.currentRow()+1
+            if not position:
+                return
+            step = self.current.steps[position-1]
+            picks = [p for p in self.current.selections if p.position==position]
+            label = tr('Aperçu privé du brouillon','Private draft preview')
+        content = self.lessons.activity_content(step,picks,for_review=True)
+        catalog = self.explorer.catalog
+        catalog.refresh()
+        info = guidance(needs(catalog.items.get(step.activity_id)),picks,catalog)
+        dialog = ActivityPreview(parent or self,content,position,self.proof.english.isChecked(),label+'  ·  '+info)
+        dialog.exec_()
+        dialog.deleteLater()
+
+    def save(self, steps, selections, i, *, cue=None):
+        self.current = self.lessons.save_draft(self.current,steps,selections,cue=cue)
+        if cue is not None:
+            self.refresh_templates()
         self.show_steps(i)
         self.statusBar().showMessage(tr('Brouillon enregistré','Draft saved')+f'  ·  v{self.current.version}')
 
-    def add_checked(self):
-        field = self.step_choices(self.steps.currentRow())
-        role = combo([(kind_name(r),r) for r in ('prompt','partner','key','reference')])
-        if not form(self,tr('Ajouter à la leçon','Add to lesson'),[
-                (tr('Activité','Activity'),field),(tr('Rôle','Role'),role)]):
+    def choose_activity(self,choice,*,preview=False):
+        catalog = self.explorer.catalog
+        if preview:
+            self.lessons.check(self.current)
+            steps,selections,position = choice.prepare(self.current)
+            picks = [p for p in selections if p.position==position]
+            origin,key = choice.template
+            template = key if origin==PLANNER and not choice.existing else None
+            packet = self.lessons.activity_content(steps[position-1],picks,for_review=True,
+                                                  preview_template=template)
+            info = guidance(GUIDES[choice.template],picks,catalog)
+            dialog = ActivityPreview(self,packet,position,self.proof.english.isChecked(),info)
+            dialog.exec_()
+            dialog.deleteLater()
             return
-        position = field.currentData()
+        self.current,position = apply_choice(self.lessons,catalog,self.current,choice)
+        self.refresh_templates()
+        self.explorer.related_pane.dismiss()
+        self.show_steps(position-1)
+        self.tabs.setCurrentWidget(self.agenda)
+        for i in range(self.items.count()):
+            pick = self.items.item(i).data(Qt.UserRole)
+            if pick.resource_id==choice.resource.id and pick.role==choice.need.role:
+                self.items.setCurrentRow(i)
+                break
+        message = (tr('Déjà dans la leçon','Already in the lesson') if choice.linked else
+                   tr('Ressource ajoutée','Resource attached') if choice.existing else
+                   tr('Activité ajoutée avec la ressource','Activity added with resource'))
+        self.statusBar().showMessage(message+' · '+tr(*choice.title)+' · '+self.total.text())
+
+    def add_to_step(self,position,resources):
         picks = list(self.current.selections)
-        for rid in sorted(self.explorer.checked):
-            r = resolve(self.db,rid)
-            audience = r.kind if r.kind in ('key','partner') else role.currentData()
+        for r,audience in resources:
+            rid = r.id
             if not any((s.position,s.resource_id,s.role)==(position,rid,audience) for s in picks):
                 picks.append(Selection(position,rid,audience,len(picks)))
-        self.save(self.current.steps,picks,position-1)
-        self.explorer.checked.clear()
-        self.tabs.setCurrentWidget(self.agenda)
+        title = self.steps.item(position-1,1).text()
+        if len(picks)>len(self.current.selections):
+            self.save(self.current.steps,picks,position-1)
+            self.statusBar().showMessage(tr('Ressource liée à ','Attached to ')+title)
+        else:
+            self.statusBar().showMessage(tr('Déjà lié à ','Already attached to ')+title)
 
     def append_step(self):
         rid = self.template.currentData()
         minutes,text = self.db.execute('SELECT minutes,steps_json FROM lm_activity WHERE resource_id=?',
                                        (rid,)).fetchone()
-        self.save([*self.current.steps,Step(rid,minutes,*json.loads(text))],self.current.selections,
-                  len(self.current.steps))
+        steps = [*self.current.steps,Step(rid,minutes,*json.loads(text))]
+        i = before_closing(self.current.steps)
+        self.save(*move(steps,self.current.selections,len(steps),i+1),i)
+
+    def add_host(self):
+        free = QCheckBox(tr('Conversation libre · 30 min','Free conversation · 30 min'))
+        free.setChecked(True)
+        limit, = self.db.execute('SELECT minutes FROM lm_lesson WHERE id=?',(self.lesson,)).fetchone()
+        info = QLabel(wordWrap=True)
+        def describe():
+            a,sizes,b,c = draft_times(limit,self.current.steps,free.isChecked())
+            info.setText(tr('Accueil {} min · échange libre {} min · bilan {} min. Les activités actuelles seront ajustées à {} min au total.',
+                            'Welcome {} min · free conversation {} min · closing {} min. Existing activities will be resized to {} min in total.').format(a,b,c,sum(sizes)))
+        describe()
+        free.toggled.connect(describe)
+        if form(self,tr('Accueil et bilan','Host activities'),[('',info),('',free)]):
+            self.current = self.lessons.add_host_steps(self.current,free.isChecked())
+            self.refresh_templates()
+            self.show_steps()
+            return True
+        return False
 
     def shift(self,delta):
         n = self.steps.currentRow()+1
         if n and 1<=n+delta<=len(self.current.steps):
+            if any(self.current.steps[i-1].activity_id in (WELCOME,CLOSING) for i in (n,n+delta)):
+                return
             self.save(*move(self.current.steps,self.current.selections,n,n+delta),n+delta-1)
 
     def remove_step(self):
         n = self.steps.currentRow()+1
+        if n and self.current.steps[n-1].activity_id in (WELCOME,CLOSING):
+            raise ValueError(tr('Gardez l’accueil et le bilan.','Keep the welcome and closing.'))
         if n and QMessageBox.question(self,'Missions',tr('Retirer cette activité et ses liens ?',
             'Remove this activity and its links?'))==QMessageBox.Yes:
             steps,picks = move(self.current.steps,self.current.selections,n,len(self.current.steps))
             self.save(steps[:-1],[p for p in picks if p.position<len(steps)],n-1)
 
     def review_pick(self):
+        if not self.lessons.require_review:
+            return self.source_pick()
         if self.items.currentItem():
             pick = self.items.currentItem().data(Qt.UserRole)
             check_resource(self,self.db,resolve(self.db,pick.resource_id))
             self.show_items()
+
+    def enable_resource_actions(self,item):
+        if hasattr(self,'activity_links'):
+            self.activity_links.dismiss()
+        for control in self.resource_actions:
+            control.setEnabled(item is not None)
+
+    def find_pick(self):
+        pick = self.items.currentItem().data(Qt.UserRole)
+        self.activity_links.show_links(pick.resource_id)
+
+    def source_pick(self):
+        self.explorer.source(self.items.currentItem().data(Qt.UserRole).resource_id)
 
     def unlink(self):
         if self.items.currentItem():
@@ -378,16 +693,34 @@ class Missions(QMainWindow):
             return
         steps = list(self.current.steps)
         s = steps[i]
-        minutes = spin(s.minutes)
-        prompt,en,note = map(short_text,(s.prompt,s.prompt_en,s.notes))
-        if form(self,tr('Modifier l’activité','Edit activity'),[('Minutes',minutes),
-                (tr('Consigne commune','Shared prompt'),prompt),(tr('Anglais','English'),en),
-                (tr('Note privée','Private note'),note)]):
-            steps[i] = Step(s.activity_id,minutes.value(),prompt.toPlainText(),en.toPlainText(),note.toPlainText())
+        pick = next((p for p in self.current.selections if p.position==i+1 and p.role=='partner'),None)
+        original = ''
+        if pick:
+            r = resolve(self.db,pick.resource_id)
+            original = live_cue(r.fr,r.en)[0]
+        dialog = ActivityEditor(self,self.steps.item(i,1).text(),s,original)
+        try:
+            if dialog.exec_():
+                steps[i] = replace(s,minutes=dialog.minutes.value(),prompt=dialog.prompt.toPlainText(),
+                                   prompt_en=dialog.english.toPlainText(),notes=dialog.note.toPlainText())
+                text = dialog.cue.toPlainText().strip()
+                self.save(steps,self.current.selections,i,cue=(i+1,pick,text) if text!=original else None)
+        finally:
+            dialog.deleteLater()
+
+    def activity_note(self):
+        i = self.steps.currentRow()
+        if i<0:
+            return
+        steps = list(self.current.steps)
+        field = short_text(steps[i].notes)
+        clear = button(self,tr('Effacer la note','Delete note'),field.clear)
+        if form(self,tr('Note privée','Private note'),[('',field),('',clear)]):
+            steps[i] = replace(steps[i],notes=field.toPlainText().strip())
             self.save(steps,self.current.selections,i)
 
     def step_choices(self,index):
-        field = combo([(f'{n} · '+resolve(self.db,s.activity_id).fr,n)
+        field = combo([(f'{n} · '+resolve(self.db,s.activity_id).label(current_language()),n)
                        for n,s in enumerate(self.current.steps,1)])
         field.setMinimumWidth(240)
         field.setCurrentIndex(max(0,min(index,field.count()-1)))
@@ -408,90 +741,40 @@ class Missions(QMainWindow):
             if steps[a].minutes<=5 or a==b:
                 raise ValueError(tr('Choisissez deux activités et laissez au moins une minute.',
                                     'Choose two activities and leave at least one minute.'))
+            if ((steps[a].activity_id==REVIEW and steps[a].minutes<10) or
+                    (steps[b].activity_id==REVIEW and steps[b].minutes>5)):
+                raise ValueError(tr('Gardez 5 à 10 minutes pour les questions de langue.',
+                                    'Keep 5 to 10 minutes for the language review.'))
             steps[a] = replace(steps[a],minutes=steps[a].minutes-5)
             steps[b] = replace(steps[b],minutes=steps[b].minutes+5)
             self.save(steps,self.current.selections,b)
 
-    def review_lesson(self):
-        resources = {}
-        for i,s in enumerate(self.current.steps,1):
-            resources.setdefault(s.activity_id,[]).append(str(i))
-        for pick in self.current.selections:
-            resources.setdefault(pick.resource_id,[]).append(f'{pick.position} · {kind_name(pick.role)}')
-        if not resources:
-            return
-        dialog = QDialog(self)
-        dialog.setWindowTitle(tr('Vérification avant publication','Pre-publication review'))
-        dialog.resize(740,490)
-        box = QVBoxLayout(dialog)
-        info = caption(tr('Vérifiez chaque texte et son droit de diffusion séparément.',
-                          'Check each text and its distribution rights independently.'))
-        box.addWidget(info)
-        review = table([tr('Étape','Step'),tr('Texte','Text'),tr('Approuvé','Approved'),
-                        tr('Droits','Rights')],1)
-        review.setColumnWidth(0,135)
-        review.setRowCount(len(resources))
-        details = QTextBrowser()
-        details.setMaximumHeight(135)
-        originals, previews = [],[]
-        for i,(rid,uses) in enumerate(resources.items()):
-            r = resolve(self.db,rid)
-            originals.append(r)
-            previews.append('\n'.join(filter(None,[r.key,r.source_state,*content(self.db,r)])))
-            for j,label in enumerate([', '.join(uses),r.fr,'','']):
-                item = QTableWidgetItem(label)
-                if j>1:
-                    flag = r.state=='approved' if j==2 else r.cleared
-                    item.setCheckState(Qt.Checked if flag else Qt.Unchecked)
-                review.setItem(i,j,item)
-        review.currentCellChanged.connect(lambda i,*args: details.setPlainText(previews[i]))
-        review.setCurrentCell(0,1)
-        box.addWidget(review,1)
-        box.addWidget(details)
-        buttons = QDialogButtonBox(QDialogButtonBox.Save|QDialogButtonBox.Cancel)
-        buttons.accepted.connect(dialog.accept)
-        buttons.rejected.connect(dialog.reject)
-        box.addWidget(buttons)
-        if dialog.exec_():
-            decisions = []
-            for i,r in enumerate(originals):
-                flags = tuple(review.item(i,j).checkState()==Qt.Checked for j in (2,3))
-                if flags!=(r.state=='approved',bool(r.cleared)):
-                    decisions.append((r,*flags))
-            review_items(self.db,decisions)
-            self.show_items()
-        dialog.deleteLater()
-
     def publish(self):
+        from mission_publication import Publication
+        if not self.current.steps:
+            raise ValueError(tr('Ajoutez une activité avant de publier.','Add an activity before publishing.'))
+        if self.current.steps[0].activity_id!=WELCOME and not self.add_host():
+            return
         if self.overrun and QMessageBox.question(self,'Missions',self.total.text()+' · '+
                 tr('Accepter le dépassement ?','Accept overrun?'))!=QMessageBox.Yes:
             return
-        try:
-            packet = self.lessons.build(self.current,allow_overrun=self.overrun)
-        except ValueError as error:
-            step = str(error).split(' · ')[0]
-            if step.isdecimal():
-                self.steps.setCurrentCell(int(step)-1,1)
-                raise ValueError(tr('Ouvrez Droits pour vérifier les textes de cette activité.',
-                                    'Open Clearance to check the texts for this step.')+
-                                 '\n'+str(error)) from error
-            raise
-        preview = QTextBrowser()
-        preview.setMinimumHeight(265)
-        lines = []
-        for i,s in enumerate(packet['steps'],1):
-            lines.extend([f'{i}  ·  {s["title"]}   /   {s["minutes"]} min',s['prompt'],s['support']])
-            lines.extend(kind_name(x['role'])+'   /   '+x['fr']+'   '+x['en'] for x in s['items'])
-            lines.append('')
-        preview.setPlainText('\n'.join(lines))
-        checked = QCheckBox(tr('J’ai vérifié les consignes, les rôles et les droits de diffusion.',
-                               'I reviewed the instructions, roles and distribution rights.'))
-        if form(self,tr('Publier localement','Publish locally'),[('',preview),('',checked)]):
-            if not checked.isChecked():
-                raise ValueError(tr('Confirmez la vérification.','Confirm the review.'))
-            self.lessons.publish(self.current,digest(packet),allow_overrun=self.overrun)
-            self.load_lesson()
-            self.tabs.setCurrentWidget(self.proof)
+        draft = self.current
+        packet = self.lessons.build(draft,allow_overrun=self.overrun,for_review=True)
+        reviewed = ()
+        if self.lessons.require_review:
+            dialog = Publication(self,packet)
+            try:
+                if not dialog.exec_() or not dialog.master.isChecked():
+                    return
+                reviewed = dialog.originals
+            finally:
+                dialog.deleteLater()
+        self.lessons.publish(draft,digest(packet),allow_overrun=self.overrun,reviewed=reviewed)
+        self.load_lesson()
+        with QSignalBlocker(self.proof.revision):
+            self.proof.revision.setCurrentIndex(0)
+        self.meetings.setCurrentIndex(self.meetings.findData(None))
+        self.tabs.setCurrentWidget(self.proof)
 
     def make_journal(self):
         view = QWidget()
@@ -499,11 +782,17 @@ class Missions(QMainWindow):
         self.meetings = combo()
         self.meetings.setMinimumWidth(255)
         self.meetings.currentIndexChanged.connect(self.meeting_details)
-        self.meet = button(self,tr('Nouvelle séance','Start meeting'),self.start_meeting,'plus')
+        self.meet = button(self,tr('Démarrer','Start scheduled'),lambda:self.open_console(start=True))
+        explain(self.meet,'Ouvrir la console et lancer le minuteur de la séance prévue.',
+                'Open the console and start timing this scheduled meeting.')
         self.live = button(self,tr('Console','Meeting console'),self.open_console,'stats',True)
         self.live.setToolTip(tr('Console de séance','Meeting console') + '  ·  ' +
                              QKeySequence('Ctrl+7').toString(QKeySequence.NativeText))
-        row(box,self.meetings,None,self.live,self.meet)
+        self.schedule = button(self,tr('Planifier…','Schedule…'),self.schedule_meeting)
+        row(box,self.meetings,self.schedule).setStretch(0,1)
+        self.meeting_hint = caption()
+        self.meeting_hint.setWordWrap(True)
+        row(box,self.meeting_hint,self.live,self.meet).setStretch(0,1)
         self.running = combo()
         self.running.setMinimumWidth(212)
         self.running.currentIndexChanged.connect(self.elapsed)
@@ -518,10 +807,14 @@ class Missions(QMainWindow):
         self.notes.setWordWrap(True)
         self.notes.setAccessibleName(tr('Notes privées','Private notes'))
         self.notes.currentItemChanged.connect(self.select_note)
+        self.notes.itemDoubleClicked.connect(guarded(self,self.edit_observation))
+        self.edit_note = button(self,tr('Modifier…','Edit…'),self.edit_observation)
+        self.delete_note = button(self,tr('Supprimer','Delete'),self.delete_observation)
         self.queue = QListWidget()
         self.queue.setWordWrap(True)
         self.queue.setAccessibleName(tr('À reprendre','Next time'))
-        row(box,caption(tr('Notes privées','Private notes')),None,caption(tr('À reprendre','Next time')))
+        row(box,caption(tr('Notes privées','Private notes')),self.edit_note,self.delete_note,None,
+            caption(tr('À reprendre','Next time')))
         split = QSplitter()
         split.addWidget(self.notes)
         split.addWidget(self.queue)
@@ -535,11 +828,23 @@ class Missions(QMainWindow):
     def refresh_journal(self, mid=None):
         if mid is None and self.settings is not None and self.lesson:
             mid = self.settings.value('meeting/'+self.lesson)
-        records = self.db.execute('''SELECT m.id,m.starts_at,m.state,r.number FROM lm_meeting m
+        records = self.db.execute('''SELECT m.id,m.starts_at,m.state,r.number,r.id FROM lm_meeting m
             JOIN lm_revision r ON m.revision_id=r.id WHERE m.course_id=? AND r.lesson_id=?
-            ORDER BY m.starts_at DESC,m.rowid DESC''',(self.course,self.lesson))
-        choices(self.meetings,[(i,datetime.fromtimestamp(t).strftime('%Y-%m-%d %H:%M')+
-                               f'   ·   #{v}   '+('✓' if s=='closed' else '')) for i,t,s,v in records],mid)
+            ORDER BY m.state='closed',m.starts_at DESC,m.rowid DESC''',(self.course,self.lesson))
+        from zoneinfo import ZoneInfo
+        zone = self.db.execute('SELECT zone FROM lm_course WHERE id=?',(self.course,)).fetchone()
+        details = {}
+        entries = []
+        for i,t,state,v,rid in records:
+            if rid not in details:
+                details[rid] = schedules(self.db,rid)
+            info = details[rid].get(i)
+            stamp = (info.label(current_language()=='en') if info else
+                     datetime.fromtimestamp(t,ZoneInfo(zone[0])).strftime('%Y-%m-%d %H:%M'))
+            entries.append((i,f'#{v}   ·   '+stamp+('  ✓' if state=='closed' else '')))
+        if self.proof.revision.count():
+            entries.append((None,tr('Nouvelle séance…','New meeting…')))
+        choices(self.meetings,entries,mid)
         self.meeting_details()
         self.queue.clear()
         for nid,prompt in self.lessons.queue(self.course):
@@ -556,12 +861,48 @@ class Missions(QMainWindow):
             control.setEnabled(bool(record and record[2]!='closed'))
         self.note.setEnabled(bool(mid))
         active = bool(record and record[2]!='closed')
-        self.live.setEnabled(active)
-        self.console_action.setEnabled(active)
+        self.scheduled = bool(record and record[2]=='scheduled')
+        self.has_open_meeting = active and not self.scheduled
+        self.meet.setVisible(self.scheduled)
+        self.meet.setEnabled(self.scheduled)
+        self.live.setEnabled(bool(self.current))
+        self.console_action.setEnabled(bool(self.current))
+        if active:
+            hint = tr('La console reprend la séance sélectionnée en pause.',
+                      'Meeting console opens the selected meeting paused.')
+        elif record:
+            hint = tr('Séance close. La console affiche les activités et les temps enregistrés.',
+                      'Meeting closed. Open the console to review activities and recorded times.')
+        elif self.proof.revision.count():
+            hint = tr('Consultez le déroulé dans la console. Planifiez la séance avant de démarrer.',
+                      'Preview activities in the console. Choose Schedule to set up a meeting.')
+        else:
+            hint = tr('La console affiche le brouillon. Publiez la leçon pour planifier la séance.',
+                      'Preview the draft in the console. Publish the lesson to schedule a meeting.')
+        self.live.setToolTip(hint+'  ·  '+self.console_action.shortcut().toString(QKeySequence.NativeText))
+        self.console_action.setToolTip(self.live.toolTip())
+        self.live.setStatusTip(hint)
+        self.schedule.setEnabled(bool(self.proof.revision.count()))
+        self.schedule.setText(tr('Modifier la séance…','Edit meeting…') if self.scheduled else
+                              tr('Planifier…','Schedule…'))
+        if self.scheduled:
+            explain(self.schedule,'Modifier cette séance. Pour en créer une autre, choisissez Nouvelle séance dans la liste.',
+                    'Edit this meeting. To schedule another, choose New meeting from the list.')
+        else:
+            explain(self.schedule,'Choisir la date, l’heure, la durée et le lieu d’une nouvelle séance.',
+                    'Set the date, time, duration and location for a new meeting.')
+        self.meetings.setToolTip(self.meetings.currentText())
+        if record:
+            with QSignalBlocker(self.proof.revision):
+                self.proof.revision.setCurrentIndex(self.proof.revision.findData(record[0]))
+            if record[2]=='scheduled':
+                hint = tr('Séance prévue · ','Scheduled · ')+hint
+        self.meeting_hint.setText(hint)
         self.promote.setEnabled(False)
         if mid and self.settings is not None:
             self.settings.setValue('meeting/'+self.lesson,mid)
         self.notes.clear()
+        self.select_note(None,None)
         self.running.clear()
         if record:
             rid,pos,_ = record
@@ -569,22 +910,46 @@ class Missions(QMainWindow):
             choices(self.running,[(i,f'{i} · {s["title"]}  /  {s["minutes"]} min')
                                   for i,s in enumerate(packet['steps'],1)],pos)
             self.elapsed()
-            for nid,text,state in self.db.execute(
-                    'SELECT id,private_text,status FROM lm_note WHERE meeting_id=? ORDER BY rowid DESC',(mid,)):
-                item = QListWidgetItem(text,self.notes)
-                item.setData(Qt.UserRole,nid)
-                item.setData(Qt.UserRole+1,state)
+            for note in self.lessons.notes(mid):
+                label = (self.running.itemText(self.running.findData(note.position)) if note.position
+                         else tr('Activité non précisée','Activity unassigned'))
+                item = QListWidgetItem(label+'\n'+note.text,self.notes)
+                item.setData(Qt.UserRole,note)
+                item.setToolTip(item.text())
             self.notes.setCurrentRow(0)
 
     def select_note(self, item, previous):
-        self.promote.setEnabled(bool(item and item.data(Qt.UserRole+1)=='private'))
+        self.promote.setEnabled(bool(item and item.data(Qt.UserRole).status=='private'))
+        for b in (self.edit_note,self.delete_note):
+            b.setEnabled(bool(item))
+
+    def edit_observation(self):
+        item = self.notes.currentItem()
+        if not item:
+            return
+        note = item.data(Qt.UserRole)
+        activity = combo([(self.running.itemText(i),self.running.itemData(i)) for i in range(self.running.count())])
+        activity.setCurrentIndex(activity.findData(note.position) if note.position else -1)
+        activity.setPlaceholderText(tr('Activité non précisée','Activity unassigned'))
+        text = short_text(note.text)
+        if form(self,tr('Modifier la note','Edit private note'),[
+                (tr('Activité','Activity'),activity),(tr('Note privée','Private note'),text)]):
+            self.lessons.change_note(note,text.toPlainText(),position=activity.currentData())
+            self.refresh_journal(note.meeting)
+
+    def delete_observation(self):
+        if self.notes.currentItem():
+            note = self.notes.currentItem().data(Qt.UserRole)
+            if delete_note(self,self.lessons,note):
+                self.refresh_journal(note.meeting)
 
     def promote_note(self):
         item = self.notes.currentItem()
         if not item:
             return
-        mid, nid = self.meetings.currentData(), item.data(Qt.UserRole)
-        original = short_text(item.text())
+        note = item.data(Qt.UserRole)
+        mid,nid = note.meeting,note.id
+        original = short_text(note.text)
         original.setReadOnly(True)
         rewrite = short_text()
         rewrite.setPlaceholderText(tr('Nouvelle consigne sans noms ni détails personnels.',
@@ -606,7 +971,7 @@ class Missions(QMainWindow):
 
         def validate():
             try:
-                check_prompt(item.text(),rewrite.toPlainText())
+                check_prompt(note.text,rewrite.toPlainText())
             except ValueError:
                 queue.setEnabled(False)
             else:
@@ -641,20 +1006,39 @@ class Missions(QMainWindow):
         self.lessons.record(mid,self.running.currentData(),self.seconds.value(),self.state.currentData(),close=close)
         self.refresh_journal(mid)
 
-    def start_meeting(self):
-        versions = combo([(self.proof.revision.itemText(i),self.proof.revision.itemData(i))
-                          for i in range(self.proof.revision.count())])
-        versions.setCurrentIndex(self.proof.revision.currentIndex())
-        if form(self,'Missions',[(tr('Séance','Meeting'),versions)]):
-            self.refresh_journal(self.lessons.start(self.course,versions.currentData()))
-            self.open_console(start=True)
+    def schedule_meeting(self):
+        from mission_schedule_dialog import ScheduleDialog
+        mid = self.meetings.currentData() if self.scheduled else None
+        dialog = ScheduleDialog(self,mid=mid)
+        if not dialog.exec_():
+            dialog.deleteLater()
+            return False
+        self.refresh_journal(dialog.mid)
+        dialog.deleteLater()
+        return True
 
     def open_console(self, *, start=False):
         from mission_console import MeetingConsole
         mid = self.meetings.currentData()
-        if self.console or not mid:
+        if self.console:
+            self.console.raise_()
+            self.console.activateWindow()
             return
-        self.console = MeetingConsole(self.lessons, mid, self, start=start)
+        preview = None
+        if not self.has_open_meeting and not self.scheduled:
+            if mid:
+                rid, = self.db.execute('SELECT revision_id FROM lm_meeting WHERE id=?',(mid,)).fetchone()
+                preview = self.lessons.frozen(rid)
+            elif self.proof.revision.count():
+                preview = self.lessons.frozen(self.proof.revision.currentData())
+            elif self.current and self.current.steps:
+                preview = self.lessons.build(self.current,allow_overrun=True,for_review=True)
+            else:
+                self.tabs.setCurrentWidget(self.agenda)
+                self.statusBar().showMessage(tr('Ajoutez une activité pour ouvrir la console.',
+                                                'Add an activity to preview this lesson in the console.'))
+                return
+        self.console = MeetingConsole(self.lessons, mid, self, start=start,preview=preview)
         self.console.setAttribute(Qt.WA_DeleteOnClose)
         self.console.finished.connect(self.console_closed)
         if self.settings is not None:
@@ -675,11 +1059,12 @@ class Missions(QMainWindow):
         links = QCheckBox(tr('Lier les ressources cochées dans Explorer','Link checked Explorer resources'))
         links.setEnabled(bool(self.explorer.checked))
         if form(self,tr('Note anonyme','Anonymous note'),[
+                (tr('Activité','Activity'),QLabel(self.running.currentText())),
                 (tr('Note privée','Private note'),private),('',links),('',queue),
                 (tr('Reformulation','New prompt'),prompt)]):
             mid = self.meetings.currentData()
             self.lessons.observe(mid,private.toPlainText(),prompt.toPlainText() if queue.isChecked() else None,
-                                 self.explorer.checked if links.isChecked() else ())
+                                 self.explorer.checked if links.isChecked() else (),position=self.running.currentData())
             self.refresh_journal(mid)
 
     def take_note(self):

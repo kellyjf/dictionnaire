@@ -1,4 +1,7 @@
 .venv
+/dictionnaire.egg-info/
+/build/
+/dist/
 src/voyelles/*.egg-info/
 src/voyelles/build/
 src/voyelles/dist/

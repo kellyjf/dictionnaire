@@ -1,13 +1,16 @@
-"""French dictionary browser. Run with python src/gui.py."""
-from interface_language import configure, ui
+"""French dictionary browser. Run with dictionnaire or python src/gui.py."""
+from interface_language import configure, current_language, ui
 import argparse
 from html import escape
 import os
 from urllib.parse import quote
 from card_media import start_clip
 from desktop_style import THEME, TOOLBAR, WordDelegate, caption, decorate, icon, tool
+import dictionary_expressions
+from expression_browser import ExpressionBrowser, ExpressionEditor, expression_panel, open_source
 from speech import VOICE_KEY, command
-from sense_view import GlossDelegate, SensePane, RelationStrip, render, valence
+from sense_view import (ExampleDelegate, GlossDelegate, SensePane, SenseTabs, RelationStrip,
+                        pronominal_uses, render, valence)
 from dictionary_links import Passage, Relationships, ReviewRequired, key as link_key
 from relationship_dialogs import RuleDialog, SenseDialog, review_message, warn
 import families
@@ -114,6 +117,7 @@ class Dictionary(QMainWindow):
         self.relationships = Relationships(db)
         self.trial = self.relationships.enabled and self.relationships.path != DB
         self.missions = None
+        self.expression_browser = None
         self.study = Study(study_path)
         self.fold = fold
         self.grammar = None
@@ -183,6 +187,7 @@ class Dictionary(QMainWindow):
         left.setMinimumWidth(214)
         split.setChildrenCollapsible(False)
         nav, main = QVBoxLayout(left), QVBoxLayout(right)
+        self.entry_layout = main
         nav.setContentsMargins(14, 12, 2, 10)
         main.setContentsMargins(2, 12, 14, 10)
         nav.setSpacing(9)
@@ -237,7 +242,7 @@ class Dictionary(QMainWindow):
         self.visual_view = None
         self.visual_button.clicked.connect(self.open_first_visual)
         bar.addWidget(self.visual_button)
-        self.listen = tool('sound', ui('Écouter'))
+        self.listen = tool('sound', ui('Écouter le mot'))
         self.stop = tool('stop', ui('Arrêter'), 'Esc')
         bar.addWidget(self.listen)
         bar.addWidget(self.stop)
@@ -268,11 +273,14 @@ class Dictionary(QMainWindow):
         main.addWidget(self.related)
         self.synonyms = RelationStrip(self.follow_related)
         main.addWidget(self.synonyms)
+        self.table = QTableWidget(0, 4)
+        self.sense_tabs = SenseTabs(self.table)
+        main.addWidget(self.sense_tabs)
         panes = QSplitter(Qt.Vertical)
         main.addWidget(panes)
-        self.table = QTableWidget(0, 4)
         self.table.setHorizontalHeaderLabels([ui('N°'), ui('Définition'), ui('Exemple'), ui('Registre · CECR')])
         self.table.setItemDelegateForColumn(1, GlossDelegate(self.table))
+        self.table.setItemDelegateForColumn(2, ExampleDelegate(self.table, lambda text: self.speak(text)))
         self.table.horizontalHeaderItem(3).setToolTip(ui('Registre et niveau CECR estimé'))
         self.table.verticalHeader().hide()
         header = self.table.horizontalHeader()
@@ -301,6 +309,7 @@ class Dictionary(QMainWindow):
         self.list.itemClicked.connect(self.choose)
         self.list.itemActivated.connect(self.choose)
         self.table.currentCellChanged.connect(self.describe)
+        self.sense_tabs.currentChanged.connect(self.describe)
         self.detail.anchorClicked.connect(self.detail_link)
         self.back.clicked.connect(self.previous)
         self.refresh_button.clicked.connect(self.refresh)
@@ -337,6 +346,15 @@ class Dictionary(QMainWindow):
                             (self.review,ui('Révision')), (self.stats,ui('Statistiques')), (self.settings,ui('Paramètres'))]:
             self.tabs.addTab(page, title)
         self.setup_navigation()
+        try:
+            from suite_ui.applications import applications
+        except ModuleNotFoundError as error:
+            if error.name != 'suite_ui':
+                raise
+        else:
+            from lesson_pack import export_dictionary
+            applications(self, 'dictionnaire', french=current_language() == 'fr',
+                         exporter=lambda dest: export_dictionary(self.db, dest))
         self.tabs.currentChanged.connect(self.tab_changed)
         for key, method in [('Space','flip'), ('Left','no'), ('Right','yes'), ('P','listen')]:
             shortcut = QShortcut(QKeySequence(key), self)
@@ -388,6 +406,9 @@ class Dictionary(QMainWindow):
                 self.back_action = action
                 action.setEnabled(False)
         self.word_menu = self.menuBar().addMenu(ui('Mot'))
+        self.add_expression_action = self.word_menu.addAction(
+            icon('plus'), ui('Ajouter une expression') + '…', self.add_expression)
+        self.add_expression_action.setShortcut('Ctrl+Alt+E')
         self.compare_action = self.word_menu.addAction(
             icon('grammar'), ui('Comparer avec une règle')+'…', lambda: self.open_difficulty_match(compare=True))
         self.compare_action.setShortcut('Alt+R')
@@ -404,7 +425,11 @@ class Dictionary(QMainWindow):
         for name, control in (('sound', self.listen), ('pairs', self.combinations),
                               ('image', self.visual_button), ('plus', self.suggestion)):
             action = self.word_menu.addAction(icon(name), control.accessibleName(), control.click)
-            if control is self.visual_button:
+            if control is self.listen:
+                self.example_action = self.word_menu.addAction(
+                    icon('sound'), ui('Écouter l’exemple'), self.play_example)
+                self.example_action.setShortcut('Ctrl+L')
+            elif control is self.visual_button:
                 self.visual_action = action
             elif control is self.suggestion:
                 self.card_action = action
@@ -413,6 +438,7 @@ class Dictionary(QMainWindow):
                 ('diagram', ui('Diagrammeur'), self.show_diagram),
                 ('usage', ui('Difficultés'), self.show_difficulties),
                 ('pairs', 'Collocations', lambda: self.present(self.robert)),
+                ('quotes', 'Expressions', self.show_expressions),
                 ('image', ui('Dictionnaire visuel'), lambda: self.open_visual(1)),
                 ('nuances', 'Nuances', lambda: self.show_nuances()),
                 ('chat', 'Questions', self.show_questions),
@@ -422,6 +448,11 @@ class Dictionary(QMainWindow):
                 library.addSeparator()
             action = library.addAction(icon(name), label, slot)
             action.setStatusTip(label)
+            if name == 'quotes':
+                action.setShortcut('Ctrl+Shift+E')
+                action.setToolTip(ui('Parcourir les expressions') + '  ·  ' +
+                                  action.shortcut().toString(QKeySequence.NativeText))
+                self.expressions_action = action
             if name == 'image':
                 action.setIconText(ui('Visuel'))
                 action.setToolTip(label)
@@ -442,12 +473,18 @@ class Dictionary(QMainWindow):
         if hasattr(self, 'backup_tool'):
             self.tools.setToolButtonStyle(Qt.ToolButtonTextBesideIcon if self.width() >= 1110 else Qt.ToolButtonIconOnly)
             self.backup_tool.setToolButtonStyle(Qt.ToolButtonIconOnly)
+            self.entry_layout.setSpacing(4 if self.height() < 650 else 9)
+            self.synonyms.arrange()
 
     def update_hints(self):
         find = QKeySequence(QKeySequence.Find).toString(QKeySequence.NativeText)
         page = self.tabs.currentWidget()
+        self.example_action.setEnabled(self.tabs.currentIndex() == 0 and bool(self.current_example()))
         if page is self.library or self.tabs.currentIndex() == 0:
             text = f"{find}  {ui('Rechercher')}     Esc  {ui('Arrêter')}"
+            if self.example_action.isEnabled():
+                shortcut = self.example_action.shortcut().toString(QKeySequence.NativeText)
+                text = f"{shortcut}  {self.example_action.text()}     " + text
         else:
             shortcut = QKeySequence("Ctrl+1").toString(QKeySequence.NativeText)
             text = f"{shortcut}–6  Navigation"
@@ -533,6 +570,62 @@ class Dictionary(QMainWindow):
         self.present(self)
         self.tabs.setCurrentIndex(0)
         self.follow(term)
+
+    def show_expressions(self):
+        if self.expression_browser is None:
+            self.expression_browser = ExpressionBrowser(self)
+        self.present(self.expression_browser)
+        self.expression_browser.query.setFocus()
+        self.expression_browser.query.selectAll()
+
+    def add_expression(self):
+        lid = self.current if self.current in self.entries else None
+        self.edit_expression(lid=lid, phrase='' if lid else self.search.text().strip())
+
+    def edit_expression(self, entry=None, *, lid=None, parent=None, phrase=''):
+        editor = ExpressionEditor(parent or self, self, entry, lid, phrase)
+        if editor.exec_():
+            self.expressions_changed(editor.saved)
+        editor.deleteLater()
+
+    def expressions_changed(self, saved=None, *, restored=None):
+        self.personal_expressions = dictionary_expressions.personal(self.db)
+        entry = self.personal_expressions.get(saved)
+        if restored is not None:
+            entry = next((e for e in dictionary_expressions.entries(self.db, self.personal_expressions)
+                          if not e.personal and e.id == restored), None)
+        self.filter()
+        if self.expression_browser:
+            self.expression_browser.reload(entry)
+        if entry:
+            self.view_expression(entry, self.current if self.current in entry.words else None)
+        elif self.current in self.entries:
+            self.describe()
+        elif self.current:
+            self.follow(self.current)
+
+    def view_expression(self, entry, lid=None):
+        self.tabs.setCurrentIndex(0)
+        if lid is None and entry.words:
+            lid = entry.words[0]
+        if lid is not None:
+            if lid != self.current:
+                self.search.setText(self.entries[lid][1])
+                self.filter()
+                self.open_entry(lid)
+            else:
+                self.describe()
+            self.sense_pane.nav.setCurrentIndex(2)
+            self.detail.moveCursor(QTextCursor.Start)
+            self.detail.find(entry.phrase)
+        else:
+            self.search.setText(entry.phrase)
+            self.follow(entry.phrase, expression=entry)
+
+    def match_expression(self, text):
+        key = fold(text.strip())
+        if key:
+            return next((e for e in self.personal_expressions.values() if fold(e.phrase) == key), None)
 
     def ensure_books(self):
         if not self.books:
@@ -942,7 +1035,8 @@ class Dictionary(QMainWindow):
             row = self.table.currentRow()
         if row < 0:
             return
-        sid, _, gloss, example, _ = self.senses[row]
+        sid, _, gloss, _, _ = self.senses[row]
+        example = self.table.item(row, 2).text()
         english = ' · '.join(t[0] for t in self.db.execute(
             'SELECT anglais FROM traductions WHERE sens_id=? ORDER BY id', (sid,)))
         lemma = self.title.text()
@@ -954,7 +1048,8 @@ class Dictionary(QMainWindow):
             self.table.item(row,0).setText('★ '+str(self.senses[row][1]))
 
     def flag_example(self, row):
-        sid, _, gloss, example, _ = self.senses[row]
+        sid, _, gloss, _, _ = self.senses[row]
+        example = self.table.item(row, 2).text()
         lemma = self.title.text()
         data = dict(kind='Vocabulaire', sentence=example, front=example,
                     back=lemma+' · '+gloss, source='Dictionnaire · '+lemma)
@@ -1010,6 +1105,9 @@ class Dictionary(QMainWindow):
         self.sounds = None
         self.entries = {r[0]: r for r in self.db.execute(
             'SELECT id,lemme,categorie,genre,requete FROM lexemes ORDER BY lemme,id')}
+        self.personal_expressions = dictionary_expressions.personal(self.db)
+        if self.expression_browser:
+            self.expression_browser.reload()
         self.aliases = {}
         for lid, lemma, _, _, query in self.entries.values():
             for name in (lemma, query):
@@ -1018,6 +1116,12 @@ class Dictionary(QMainWindow):
             self.aliases.setdefault(form.casefold(), set()).add(lid)
         for query, lid in self.db.execute('SELECT requete,lexeme_id FROM variantes_requetes'):
             self.aliases.setdefault(query.casefold(), set()).add(lid)
+        self.pronominal = pronominal_uses(self.db)
+        for lid, uses in self.pronominal.items():
+            for use in uses.values():
+                form = use.form.casefold()
+                self.aliases.setdefault(form, set()).add(lid)
+                self.aliases.setdefault(form.replace('’', "'"), set()).add(lid)
         self.synonym_targets = {}
         for alias, ids in self.aliases.items():
             name = link_key(alias)
@@ -1041,7 +1145,7 @@ class Dictionary(QMainWindow):
             else:
                 self.follow(self.words[0][1] if self.words else '')
         elif isinstance(self.current, int) and self.current in self.entries:
-            self.open_entry(self.current, self.table.currentRow())
+            self.open_entry(self.current, self.table.currentRow(), filtered=self.sense_tabs.currentIndex() == 1)
         else:
             self.follow(str(self.current))
         self.refreshing = False
@@ -1057,9 +1161,19 @@ class Dictionary(QMainWindow):
                     matches.update(ids)
         for lid, lemma, cat, _, query in self.entries.values():
             if not key or lid in matches:
+                if key.startswith(('se ', "s'")) and lid in self.pronominal:
+                    form = next((use.form for use in self.pronominal[lid].values()
+                                 if fold(use.form).startswith(key)), None)
+                    if form:
+                        self.add(f'{form}  ·  {cat} · {lemma}', lid, form)
+                        continue
                 suffix = f' · {query}' if query != lemma else ''
                 self.add(f'{lemma}  ·  {cat}{suffix}', lid)
         if key:
+            for entry in self.personal_expressions.values():
+                if fold(entry.phrase).startswith(key) or fold(entry.example).startswith(key):
+                    self.add(entry.phrase + '  ·  ' + ui('Mes expressions'), entry.phrase)
+                    self.list.item(self.list.count()-1).setData(Qt.UserRole + 2, entry.id)
             for normalized, word in self.visual_index:
                 if normalized.startswith(key):
                     self.add(word + '  ·  ' + ui('Visuel'), word)
@@ -1072,7 +1186,7 @@ class Dictionary(QMainWindow):
                 self.add(f'{w}  ·  ' + ui('à charger'), w)
         total = len(self.entries)
         if key:
-            total += len(self.visual_index) + len(self.words)
+            total += len(self.visual_index) + len(self.words) + len(self.personal_expressions)
         elif not self.entries:
             total = len(self.words)
         self.result_count.setText(ui('Résultats  {} / {}').format(self.list.count() + extra, total))
@@ -1081,16 +1195,18 @@ class Dictionary(QMainWindow):
         if self.list.count():
             self.list.setCurrentRow(0)
 
-    def add(self, label, target):
+    def add(self, label, target, form=None):
         item = QListWidgetItem(label, self.list)
         item.setData(Qt.UserRole, target)
+        if form:
+            item.setData(Qt.UserRole + 1, form)
         item.setToolTip(label)
 
     def enter(self):
         self.filter()
         term = self.search.text().strip()
         key = term.casefold()
-        if key in self.aliases or key in self.known or key in self.done:
+        if key in self.aliases or key in self.known or key in self.done or self.match_expression(term):
             self.follow(self.known.get(key, term))
         elif (visual_catalog.matches(self.db,term) or self.nuances.panel(term)
               or difficulty_entries.matches(self.difficulties.index, term)):
@@ -1102,8 +1218,10 @@ class Dictionary(QMainWindow):
 
     def choose(self, item):
         target = item.data(Qt.UserRole)
-        if isinstance(target, int):
-            self.open_entry(target)
+        if entry := self.personal_expressions.get(item.data(Qt.UserRole + 2)):
+            self.follow(entry.phrase, expression=entry)
+        elif isinstance(target, int):
+            self.open_entry(target, term=item.data(Qt.UserRole + 1))
         else:
             self.follow(target)
 
@@ -1139,16 +1257,17 @@ class Dictionary(QMainWindow):
         row = self.table.currentRow()
         sid = self.senses[row][0] if self.current in self.entries and row >= 0 else None
         lookup = self.lookup_term if self.current in self.entries else self.current
-        self.history.append((self.current, sid, lookup, self.sense_pane.nav.currentIndex(),
+        self.history.append((self.current, sid, lookup, self.sense_tabs.currentIndex() == 1,
+                             self.sense_pane.nav.currentIndex(),
                              self.detail.verticalScrollBar().value()))
 
     def previous(self):
-        target, sid, lookup, section, scroll = self.history.pop()
+        target, sid, lookup, filtered, section, scroll = self.history.pop()
         self.current = None
         self.search.setText(lookup)
         self.filter()
         if target in self.entries:
-            self.open_entry(target, term=lookup)
+            self.open_entry(target, term=lookup, filtered=filtered)
             for row, sense in enumerate(self.senses):
                 if sense[0] == sid:
                     self.table.setCurrentCell(row, 1)
@@ -1183,16 +1302,20 @@ class Dictionary(QMainWindow):
         self.visual_view.locate(page,word)
         self.present(self.visual_view)
 
-    def follow(self, term):
+    def follow(self, term, *, expression=None):
         key = term.casefold()
         ids = sorted(self.aliases.get(key, ()))
-        if ids:
+        if ids and not expression:
             self.search.setText(term)
             self.filter()
             if self.current == term:
                 self.current = None
             self.open_entry(ids[0], term=term)
             return
+        expression = expression or self.match_expression(term)
+        if expression:
+            term = expression.phrase
+            self.search.setText(term)
         self.remember(term)
         self.title.setText(term)
         self.update_visual(term)
@@ -1200,24 +1323,31 @@ class Dictionary(QMainWindow):
         self.ipa.clear()
         self.table.setRowCount(0)
         self.table.hide()
+        self.sense_tabs.hide()
+        self.update_hints()
         self.suggestion.hide()
         self.card_action.setEnabled(False)
-        self.offer.setVisible(bool(term) and key not in self.done and not self.trial)
+        self.offer.setVisible(bool(term) and not expression and key not in self.done and not self.trial)
         self.offer.setText(ui('Charger « {} » avec {}…').format(term, DEFAULT_MODEL))
+        self.show_reference_sections(term, expression)
+
+    def show_reference_sections(self, term, expression):
         panel = self.nuances.panel(term)
-        if panel or self.difficulty_matches:
+        if panel or self.difficulty_matches or expression:
             sections = [''] * self.sense_pane.nav.count()
             sections[-1] = panel
+            if expression:
+                sections[2] = expression_panel([expression], self.entries)
             if self.difficulty_matches:
                 sections[4] = self.difficulty_panel
             # Preserve the Nuances landing page for reference-only matches.
-            self.sense_pane.show_sections(sections, True, preferred=len(sections)-1)
+            self.sense_pane.show_sections(sections, True, preferred=2 if expression else len(sections)-1)
             return
         self.sense_pane.hide_navigation()
         self.detail.setPlainText(ui('Aucun lexème trouvé lors de la recherche précédente.')
-                                 if key in self.done else ui('Ce mot ne figure pas encore dans la base locale.'))
+                                 if term.casefold() in self.done else ui('Ce mot ne figure pas encore dans la base locale.'))
 
-    def open_entry(self, lid, row=0, term=None):
+    def open_entry(self, lid, row=0, term=None, *, filtered=None):
         self.remember(lid, term)
         _, lemma, cat, genre, query = self.entries[lid]
         self.lookup_term = term or lemma
@@ -1235,6 +1365,12 @@ class Dictionary(QMainWindow):
             FROM sens s LEFT JOIN details_sens d ON d.sens_id=s.id
             WHERE s.lexeme_id=? ORDER BY s.numero,s.id""", (lid,)).fetchall()
         self.senses = [row[:5] for row in rows]
+        uses = self.pronominal.get(lid, {})
+        if filtered is None and term and uses:
+            for i, sense in enumerate(self.senses):
+                if sense[0] in uses and fold(uses[sense[0]].form) == fold(term):
+                    row, filtered = i, True
+                    break
         self.update_relationships(lemma, self.lookup_term, lid)
         self.table.setRowCount(len(self.senses))
         self.suggestion.setVisible(bool(self.senses))
@@ -1250,9 +1386,9 @@ class Dictionary(QMainWindow):
                     self.table.item(r,c).setData(Qt.UserRole, english)
                 if c == 2 and self.flagged(('exemple',str(sense[0]))):
                     self.table.item(r,c).setToolTip(ui('★ Dans mes cartes'))
-        self.table.resizeRowsToContents()
         if self.senses:
             self.table.setCurrentCell(max(0, min(row, len(self.senses)-1)), 1)
+        self.sense_tabs.load(lemma, self.senses, uses, filtered)
         self.table.blockSignals(False)
         self.describe(reset=True)
         if not self.loading:
@@ -1267,8 +1403,17 @@ class Dictionary(QMainWindow):
             return
         row = self.table.currentRow()
         sense = self.senses[row] if 0 <= row < len(self.senses) else None
+        if sense and self.table.isRowHidden(row):
+            # A direct link can cross tabs in either direction. The tab change
+            # updates the example before calling describe again.
+            self.sense_tabs.setCurrentIndex(1 - self.sense_tabs.currentIndex())
+            return
+        self.update_hints()
         self.synonyms.highlight(sense[0] if sense else None)
-        sections, self.targets = render(self.db, self.entries[lid], sense, self.aliases, self.done)
+        form = self.table.item(row, 1).data(Qt.UserRole + 1) if sense else None
+        expressions = dictionary_expressions.entries(self.db, self.personal_expressions, lid)
+        sections, self.targets = render(self.db, self.entries[lid], sense, self.aliases, self.done, form or '',
+            expression_section=expression_panel(expressions, self.entries, current_word=True))
         sections.append(self.difficulty_panel if self.difficulty_matches else '')
         _, lemma, category, _, _ = self.entries[lid]
         sections[1] = dictionary_combinations(self.db, lemma, sections[1])
@@ -1280,6 +1425,14 @@ class Dictionary(QMainWindow):
                         if accounts or related else '')
         sections.append(self.nuances.panel(lemma, self.lookup_term))
         self.sense_pane.show_sections(sections, reset)
+
+    def current_example(self):
+        item = self.table.item(self.table.currentRow(), 2)
+        return item.text().strip() if item else ''
+
+    def play_example(self):
+        if sentence := self.current_example():
+            self.speak(sentence)
 
     def sound_page(self, lid, lemma):
         if self.sounds is None:
@@ -1309,8 +1462,23 @@ class Dictionary(QMainWindow):
     def detail_link(self, url):
         if url.isRelative() and url.hasFragment():
             self.detail.scrollToAnchor(url.fragment())
+        elif url.scheme() == 'expressions':
+            if url.path() == 'add':
+                self.add_expression()
+            else:
+                self.show_expressions()
+        elif url.scheme() == 'edit-original':
+            visible = dictionary_expressions.entries(self.db, self.personal_expressions, self.current)
+            entry = next((e for e in visible if not e.personal and e.id == int(url.path())), None)
+            if entry:
+                self.edit_expression(entry)
+        elif url.scheme() == 'edit-expression':
+            if entry := self.personal_expressions.get(int(url.path())):
+                self.edit_expression(entry)
         elif url.scheme() == 'robert':
             self.jump(QUrl('robert/' + url.path()))
+        elif url.scheme() == 'example':
+            self.speak(url.path(QUrl.FullyDecoded))
         elif url.scheme() == 'nuance':
             self.show_nuances(int(url.path()))
         elif url.scheme() in ('linkgroup', 'linked'):
@@ -1321,12 +1489,17 @@ class Dictionary(QMainWindow):
             number,page = map(int,url.path().split('/'))
             self.open_passage(self.passages[number],page)
         elif url.scheme() == 'lexeme':
-            self.open_entry(int(url.path()))
+            if self.sense_pane.nav.currentIndex() == 2 and (entry := self.match_expression(str(self.current))):
+                self.view_expression(entry, int(url.path()))
+            else:
+                self.open_entry(int(url.path()))
         elif url.scheme() == 'word':
             self.search.setText(url.path())
             self.follow(url.path())
         elif url.scheme() == 'https' and url.host() == 'fr.wiktionary.org':
             QDesktopServices.openUrl(url)
+        elif url.scheme() in ('http', 'https') and self.sense_pane.nav.currentIndex() == 2:
+            open_source(url)
         elif url.scheme() == 'sense':
             for i, sense in enumerate(self.senses):
                 if sense[0] == int(url.path()):
@@ -1340,14 +1513,14 @@ class Dictionary(QMainWindow):
     def menu(self, widget, pos):
         selected = ''
         if isinstance(widget, QTextBrowser):
-            selected = widget.textCursor().selectedText().replace('\u2029', '\n')
+            selected = widget.textCursor().selectedText().replace('\u2029', '\n').replace('\ufffc\xa0', '')
             cursor = widget.cursorForPosition(pos)
             table = cursor.currentTable()
             if table is not None:
                 cell = table.cellAt(cursor)
                 cursor = cell.firstCursorPosition()
                 cursor.setPosition(cell.lastCursorPosition().position(), QTextCursor.KeepAnchor)
-                field = cursor.selection().toPlainText().strip()
+                field = cursor.selection().toPlainText().strip().removeprefix('\ufffc').strip()
             else:
                 field = cursor.block().text().strip().split('\xa0', 1)[-1]
             field = field.split('· ' + ui('à charger'))[0].strip()
@@ -1366,7 +1539,7 @@ class Dictionary(QMainWindow):
         row = widget.rowAt(pos.y()) if widget is self.table else -1
         if widget is self.table and row >= 0:
             menu.addAction(ui('★ Marquer ce sens comme carte'), lambda: self.from_sense(row=row,flag=True))
-            if self.senses[row][3]:
+            if self.table.item(row, 2).text():
                 menu.addAction(ui('★ Marquer cet exemple comme carte'), lambda: self.flag_example(row))
         if field or selected:
             menu.addAction(ui('Créer une carte'), lambda: self.capture(widget, field, selected, row))
@@ -1489,7 +1662,8 @@ class Dictionary(QMainWindow):
         if self.books:
             self.books.d_phrase.close()
             self.books.d_search.close()
-        for window in (self.visual_view,self.books,self.grammar_page,self.robert,self.difficulties,self.nuances,self.questions):
+        for window in (self.visual_view,self.books,self.grammar_page,self.robert,self.difficulties,
+                       self.nuances,self.questions,self.expression_browser):
             if window:
                 window.close()
         self.review.timer.stop()
@@ -1522,7 +1696,9 @@ def open_trial(path, language):
     return db, Dictionary(db, grammar_path=path, language=language)
 
 
-if __name__ == '__main__':
+def main():
+    if '-h' in sys.argv[1:] or '--help' in sys.argv[1:]:
+        startup_options(sys.argv[1:])  # Help also works without a display.
     configure_platform(sys.platform, os.environ)
     app = QApplication(sys.argv)
     options = startup_options(app.arguments()[1:])
@@ -1550,4 +1726,8 @@ if __name__ == '__main__':
         window.recent_settings.sync()
         # A one-launch language override must not mask the saved preference.
         os.execv(sys.executable, [sys.executable, str(Path(__file__).resolve())])
-    sys.exit(result)
+    return result
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -24,7 +24,7 @@ snapshot(DB, copy)' "$target"
 cat "$trial/preview.json"
 ```
 
-Check for migrations 2, 3 and 4 in the preview. They require the lexical,
+Check for migrations 2 through 5 in the preview. They require the lexical,
 Nuances, Difficultés and grammar tables. Migration 2 adds dictionary links.
 The later scripts support the [offline lesson and handouts](lesson.md).
 An empty Atlas target lacks the reference tables and remains at version 1.

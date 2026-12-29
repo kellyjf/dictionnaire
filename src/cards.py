@@ -1,6 +1,7 @@
 """Card creation and grammar browsing. Sources are optional, cards are self-contained."""
 from interface_language import ui
 from desktop_style import THEME, caption, decorate
+from dictionary_expressions import entries as expression_entries
 from html import escape
 import sqlite3
 from PyQt5.QtCore import Qt, QTimer
@@ -50,7 +51,8 @@ def selected_card(widget):
     front, back = cut(text, start-block.position(), end-block.position())
     def clean(value):
         return value.split('\xa0', 1)[-1].strip() if '\n' not in value else value
-    return dict(kind=TYPES[0], front=clean(front), back=back, sentence=clean(text))
+    # A selection starting at a dictionary speaker can include its inline image.
+    return dict(kind=TYPES[0], front=clean(front), back=back.removeprefix('\ufffc\xa0'), sentence=clean(text))
 
 
 class Editor(QDialog):
@@ -359,24 +361,34 @@ class Suggestions(QDialog):
         self.refresh()
         self.search.setFocus()
 
-    def refresh(self):
-        self.timer.stop()
-        self.results.clear()
+    def rows(self):
+        mode = self.category.currentIndex()
+        if mode == 0:
+            rows = []
+            for e in expression_entries(self.app.db, self.app.personal_expressions):
+                names = ', '.join(self.app.entries[i][1] for i in e.words)
+                rows.append((names, e.words, e.phrase, e.example, e.definition, e.source))
+            yield from sorted(rows, key=lambda row: row[0])
+            return
         sql = [
-            """SELECT l.lemme,l.id,e.expression,e.exemple,e.definition FROM expressions e
-               JOIN lexemes l ON l.id=e.lexeme_id ORDER BY l.lemme,e.id""",
             """SELECT l.lemme,s.id,c.construction,c.exemple,s.definition FROM constructions c
                JOIN sens s ON c.sens_id=s.id JOIN lexemes l ON s.lexeme_id=l.id ORDER BY l.lemme,c.id""",
             """SELECT l.lemme,s.id,l.categorie,s.exemple,s.definition FROM sens s JOIN lexemes l
                ON l.id=s.lexeme_id LEFT JOIN frequencies f ON f.word=l.lemme
                ORDER BY s.numero,coalesce(f.rank,999999),l.lemme"""
-        ][self.category.currentIndex()]
+        ][mode - 1]
+        for lemma, sid, pattern, example, gloss in self.app.db.execute(sql):
+            yield lemma, (sid,), pattern, example, gloss, ''
+
+    def refresh(self):
+        self.timer.stop()
+        self.results.clear()
         key = self.app.fold(self.search.text().strip())
         total = 0
-        for row in self.app.db.execute(sql):
+        for row in self.rows():
             total += 1
-            lemma, _, pattern, example, _ = row
-            label = f'{lemma} · {pattern}\n{example}'
+            lemma, _, pattern, example, _, _ = row
+            label = (lemma + ' · ' if lemma else '') + pattern + '\n' + example
             if not key or key in self.app.fold(label):
                 item(self.results, label, row)
         self.count.setText(ui('Résultats  {} / {}').format(self.results.count(), total))
@@ -386,11 +398,11 @@ class Suggestions(QDialog):
 
     def prepare(self, *_):
         mode = self.category.currentIndex()
-        lemma, ref, pattern, example, gloss = self.results.currentItem().data(Qt.UserRole)
+        lemma, refs, pattern, example, gloss, source = self.results.currentItem().data(Qt.UserRole)
         entity = 'lexeme' if mode == 0 else 'sens'
-        links = [(entity, str(ref), f'{lemma} · {pattern}')]
+        links = [(entity, str(ref), f'{lemma} · {pattern}') for ref in refs]
         kind = ['Expression','Construction','Vocabulaire'][mode]
-        data = dict(kind=kind, sentence=example, front=example, back=gloss,
-                    source='Dictionnaire · '+lemma, notes=pattern if mode != 2 else lemma)
+        data = dict(kind=kind, sentence=example, front=example or pattern, back=gloss,
+                    source=source or 'Dictionnaire · '+(lemma or pattern), notes=pattern if mode != 2 else lemma)
         if self.app.edit_card(data, links):
             self.accept()

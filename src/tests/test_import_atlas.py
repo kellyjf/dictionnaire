@@ -201,10 +201,10 @@ class MissionsImport(unittest.TestCase):
         before = self.target.read_bytes()
         preview = importer.import_atlas(self.root, self.target)
         self.assertEqual(self.target.read_bytes(), before)
-        self.assertEqual([m['status'] for m in preview['migrations']], ['current','planned','planned','planned'])
+        self.assertEqual([m['status'] for m in preview['migrations']], ['current']+['planned']*4)
         second = self.apply()
         self.assertEqual(second['counts']['unchanged'], first['counts']['added'])
-        self.assertEqual(self.query('SELECT version FROM lm_migration'), [(1,), (2,), (3,), (4,)])
+        self.assertEqual(self.query('SELECT version FROM lm_migration'), [(1,), (2,), (3,), (4,), (5,)])
         self.edit(self.target, """
             INSERT INTO lm_sense_nuance VALUES (1,1,'assister','evidence');
             INSERT INTO lm_difficulty_rule VALUES ('book','entrée',0,'excerpt',1253,'rule','approved');

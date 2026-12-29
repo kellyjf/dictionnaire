@@ -14,19 +14,56 @@ the project Python, replacing `$target` with that copy’s path.
 
 Choose **Library → Missions → Workshop** or **Bibliothèque → Missions →
 Atelier**. From Missions you can press Command+5 on a Mac or Ctrl+5 on
-Ubuntu. You can start before creating a course. In **Explorer**, search for
-a pilot use ID with pending material included and choose **Try in workshop**
-to inspect that connector in the current exercise.
+Ubuntu. You can start before creating a course.
 
-The footer identifies the Atlas use, construction and source review state.
-This is a private teacher preview. The sentences are authored exercises.
-A source approval applies only to the indicated Atlas use. Practising
-grants no distribution rights and leaves the agenda, journal, approvals
-and handouts unchanged.
+To try a specific connector, open **Explorer**. If **Find links** is open,
+click **Done**. Clear any link filters, choose **Connector**, type
+`use-0088` and press Return. Click **Si · If**. In the right
+pane, look just above **Source** for the underlined **Try in workshop** link.
+Scroll down in that pane if needed.
+
+The link opens the selected connector in its own family. To use it
+in the lesson, return to [Suggested activities](lesson.md#suggested-activities)
+in Explorer.
+
+The footer identifies the Atlas use and construction. The source status
+appears only if you enable [text and rights review](lesson.md#optional-text-and-rights-review).
+This is private practice. Your wording, corrections and undo history
+stay in memory. Practising leaves the agenda, journal and handouts unchanged.
+
+## Build two clauses
+
+1. Open **Workshop**. If the diagram is already visible, choose **Build
+   clauses**. Choose an **Objective** such as **Set a condition** or
+   **Give a reason**. The two blocks show the jobs the ideas will do.
+2. Choose an **Example** pair, click one quick example in each block,
+   or select a starter and finish it yourself. Leave out the connector.
+   Type in either field or use **Dictate…**. On a Mac with the optional
+   helper, choose **Record**, **Stop**, then **Transcribe**. Correct
+   the transcript before choosing **Use text**. You can also use system
+   dictation in the selected field.
+3. Choose **Connect clauses**. The arrow shows which idea leads to the
+   other. Use **All** or **Change** to see the whole family. Green
+   indicates grammatical fit. A red choice opens the correction on the
+   affected block. Amber flags an order change or usage advice. Other
+   patterns can be inspected with an example when available. Unknown
+   wording is ungraded. Read the meaning before accepting a new version.
+4. Try **Give a reason** with *il pleut beaucoup* and *on prend la voiture*.
+   Compare *On prend la voiture parce qu’il pleut beaucoup* with
+   *Comme il pleut beaucoup, on prend la voiture*. The second construction
+   puts the reason first. Under **Defy an expectation**, compare *même si*,
+   *bien que* and *pourtant*. Which one makes the obstacle most noticeable?
+
+For the illustrated walkthrough, open `Find links.pdf` in the
+[Mac trial folder](lesson.md#start-a-private-trial) at page 6.
 
 ## Try one change at a time
 
-1. Start with *Si je peux partir, je réserverai.* Drag the orange condition
+1. Choose **Set a condition** and the first pair, then **Connect clauses**.
+   Start with *Si je peux partir, je réserverai.* Hover over the grey
+   **à condition que**. Both actions have the same subject, so the
+   workshop suggests **à condition de**. In the example list above the
+   diagram choose *je peux partir · tu réserveras*. Drag the orange condition
    across the blue result or choose **Swap order**. The connector moves with
    the condition. The arrow always points to the result. The controls
    on each block move with it, even during an edit.
@@ -41,14 +78,15 @@ and handouts unchanged.
    navy block explains the requirements, shortcuts and source IDs.
    Asking for a hint, a completion or an explanation marks the exercise
    as assisted. Moving a block and trying an answer are unaided.
-4. Compare *Je réserverai à condition que je puisse partir.* with the
+4. Compare *Tu réserveras à condition que je puisse partir.* with the
    original ideas. The speaker on the blue block reads it with the dictionary’s local
    French voice. **peux → puisse** plays just the two forms. **Accept** keeps
    the proposed version if the condition still means what you intended.
    **Cancel** discards the preview.
-5. **Undo** once to recover *Je réserverai si je peux partir.* Undo again to
+5. **Undo** once to recover *Tu réserveras si je peux partir.* Undo again to
    put the condition first. Undoing a change preserves the help indicator.
-6. Try **à condition de**. Type *pouvoir partir* and choose **Check**,
+6. Choose the first pair again. Try **à condition de**.
+   Type *pouvoir partir* and choose **Check**,
    or use **Hints → Show completion** immediately. The preview asks
    whether the same person does both actions. Choose **Yes, accept** if
    so. Otherwise cancel and choose *si* or *à condition que*. Known
@@ -56,9 +94,18 @@ and handouts unchanged.
    the orange block to change the result to *nous réserverons*
    and the condition to *je peux partir*. Inspect why this exercise needs
    an explicit subject with those two ideas.
-7. Switch to **Avoir**. Compare *j’ai assez d’argent*, *j’aie assez d’argent*
-   and *d’avoir assez d’argent*. Each exercise keeps its own current wording,
+7. Try *j’ai assez d’argent* with *tu partiras* to practise *à condition
+   que j’aie assez d’argent*. Switch to *je partirai* for *à condition
+   d’avoir assez d’argent*. Each exercise keeps its own current wording,
    help indicator and undo history in memory.
+
+The workshop checks each construction separately. *Bien que* and *pourvu
+que* can still take the subjunctive with a shared subject. See the
+[grammar comparison in Bonne continuation, pp. 171–172](https://www.pearsonhighered.com/assets/samplechapter/0/1/3/1/0131597205.pdf#page=55).
+The examples supply subject information. For typed or dictated clauses,
+the workshop also recognizes an initial *je*, *j’*, *tu*, *nous* or *vous*.
+It leaves ambiguous references open. Two occurrences of *elle* could
+refer to different people.
 
 Use **My ideas** to enter original clauses or carry over the words you
 just typed. Unrecognized wording stays ungraded. Advice and unknown wording
@@ -136,13 +183,15 @@ media controls, use Fn+F1 for help.
 
 The pure function `check_binding(use, variant, clauses)` in
 `src/mission_binding.py` checks the imported slot order and returns a reason
-and source IDs for each slot. The pilot covers *si* (use-0088) and
-*à condition que* (use-0090) with con-004, plus *à condition de*
-(use-0089) with con-008 when available. Rejected, retired and locally
-overridden uses are excluded. Only the small authored phrase pairs can
-be converted. The present condition and future result are the pattern
-for this exercise. Other tense pairs exist. A typical preference gives
-advice. Missing evidence calls for review. The learner judges the meaning.
+and source IDs for each slot. The current trial has 16 objectives and 241
+connector uses. The board supports 172 uses with two-part constructions.
+The other 69 are available for inspection, including noun complements,
+split markers and patterns requiring additional clauses. Rejected,
+retired and locally overridden uses are excluded. Only the authored
+phrases in `src/mission_objectives.py` have automatic conversions.
+The present condition and future result are the pattern for the *si*
+exercise. Other tense pairs exist. Typical usage gives advice.
+The learner judges the meaning.
 
 No new migration, online service, automatic grade or paid API is involved.
 Restart on the same trial to clear a rehearsal. For a missing use, check

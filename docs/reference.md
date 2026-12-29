@@ -415,11 +415,35 @@ Adjust the copied filters without changing the browser.
   selection separately or export to save it automatically.
 - **Tous les résultats** prints all visible matches, including the text
   search, without changing the saved Livret selection.
+- **Groupe actuel** (**Current group**) prints the group open in the
+  browser. It temporarily ignores the dialog filters and leaves the
+  saved selection intact.
 
-In either mode, narrow the selection by chapter, tag, CECR or **Avec illustration uniquement**.
+In the first two modes, narrow the selection by chapter, tag, CECR or **Avec illustration uniquement**.
 For example, choose **Tous les résultats**, select your conversation tag
 and check the illustration filter to print illustrated conversation groups.
 
+For a handout, select **Current group**, leave **1 page per sheet** selected
+and uncheck **Cover, contents and index** (**Couverture, sommaire et index**).
+For any single group at 1-up the dialog now shows the handout page count.
+The exporter tries a compact layout and a smaller illustration when needed.
+Long groups can continue onto another page. Adjust the options below or
+turn off the English translation to shorten the result. Handouts keep
+group bookmarks and omit navigation to the removed pages.
+
+Two independent options add French dictionary material after **À retenir**.
+Both start unchecked and remember the last successful export.
+
+- **Expressions** lists the expression, meaning and example. The words
+  beneath each expression show which group members it belongs to. A
+  shared entry prints once. Personal additions and corrections are
+  included. The private source field stays in the dictionary.
+- **Collocations** lists complete phrases separated by commas under each
+  matching member. Word-level and sense-level phrases are combined and
+  duplicates removed. Le Robert's separate construction fragments remain
+  in the article browser.
+
+The cover, contents and index are enabled each time the dialog opens.
 The cover names the selected collection. With no tag filter it lists each
 collection represented in the final selection once. An entirely untagged
 selection reads **Sans étiquette**. The cover uses the first illustrated
@@ -450,7 +474,7 @@ The dialog reports the actual size and remembers the last successful preset.
 
 Choose Letter or A4. **Inclure l’anglais** and **Afficher l’anglais** both
 default to on for the English interface and off for French. Each remembers
-its own override per interface language. Each PDF contains a cover,
+its own override per interface language. A full booklet contains a cover,
 a clickable **Sommaire**, bookmarks and return links. Each group starts
 with the browser’s **Mot**, **Nuance** and **Exemple en contexte** table,
 followed by its illustration

@@ -32,7 +32,7 @@ def dictation_pcm(fmt, data):
 class SentenceRecorder(QDialog):
     """Keep the microphone, the student's playback and the model mutually exclusive."""
 
-    def __init__(self, prompt, example, speak, silence, parent):
+    def __init__(self, prompt, example, speak, silence, parent, *, single_clause=False):
         super().__init__(parent)
         self.example, self.speak, self.silence = example, speak, silence
         self.revealed = False
@@ -105,6 +105,13 @@ class SentenceRecorder(QDialog):
                            'Compare plays your voice, then the example. Closing erases the take.'))
         guide.setWordWrap(True)
         row(box, guide, close)
+        if single_clause:
+            self.setWindowTitle(tr('Dicter une proposition', 'Dictate a clause'))
+            self.status.setText(tr('Micro coupé. Enregistrez une proposition puis choisissez Transcrire.',
+                                   'Microphone off. Record one clause, then choose Transcribe.'))
+            self.use_text.show()
+            guide.setText(tr('Relisez la transcription. Utiliser la copie dans votre brouillon privé.',
+                             'Review the transcript. Use text copies it into your private draft.'))
         self.controls()
         self.resize(625, 350 if available else 310)
 

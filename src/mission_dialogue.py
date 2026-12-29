@@ -101,17 +101,20 @@ class Dialogue(QDialog):
         self.pages.addWidget(self.play)
         self.pages.addWidget(self.review)
 
+        self.back = button(self, tr('Retour à Missions', 'Back to Missions'), self.reject, 'back')
         self.results = button(self, '', self.show_results,'stats')
         self.privacy = caption(tr('Session privée · Aucun envoi ni enregistrement audio.',
                                   'Private session · Nothing sent or recorded as audio.'))
-        row(outer, self.privacy, None, self.results)
+        self.privacy.setWordWrap(True)
+        self.privacy.setAlignment(Qt.AlignCenter)
+        row(outer, self.back, self.privacy, self.results).setStretch(1,1)
         # Keep Return in the editable response and avoid a dialog-wide default action.
         for control in self.findChildren(QPushButton):
             control.setAutoDefault(False)
         for control, keys in ((self.next,'Ctrl+Return'), (self.change,'Ctrl+E'),
                               (self.restore,'Ctrl+Z'), (self.open_file,'Ctrl+O'),
                               (self.save_file,'Ctrl+S'), (self.help,'F1'),
-                              (self.cues,'Ctrl+J'), (self.hear,'Ctrl+L')):
+                              (self.cues,'Ctrl+J'), (self.hear,'Ctrl+L'), (self.back,'Ctrl+W')):
             action = QAction(control.toolTip() or control.text(), self)
             action.setShortcut(keys)
             action.triggered.connect(control.click)
@@ -378,9 +381,11 @@ class Dialogue(QDialog):
     def show_help(self):
         text = tr('Choisissez votre intention. Parlez librement ou affichez les débuts de phrase. '
                   'Masquer les choix ne retire pas l’aide déjà utilisée. Modifiez une réponse puis '
-                  'rétablissez le parcours pour retrouver la première version.',
+                  'rétablissez le parcours pour retrouver la première version. '
+                  'Retour à Missions ou Échap permet de quitter à tout moment.',
                   'Choose your intention. Speak freely or show openings. Hiding the choices keeps '
-                  'the help already used. Change an answer and use Restore path to recover your original.')
+                  'the help already used. Change an answer and use Restore path to recover your original. '
+                  'Choose Back to Missions or press Esc to leave at any time.')
         keys = [a.shortcut().toString(QKeySequence.NativeText)+'   '+a.text() for a in self.actions()]
         QMessageBox.information(self,self.windowTitle(), text+'\n\n'+'\n'.join(keys))
 

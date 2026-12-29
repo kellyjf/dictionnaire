@@ -4,9 +4,9 @@
 
 ## Start a private rehearsal
 
-In an existing Phase 5 or 6 trial, choose **Library → Missions → Conversations**.
+In the trial, choose **Library → Missions**, then **Private practice → Rehearse a conversation**.
 The shortcut inside Missions is Command+6 on macOS and Ctrl+6 on Ubuntu.
-In Explorer, open mission 15.1 or 15.4 and choose **Try this conversation**.
+In Explorer, open mission 15.1 or 15.4 and choose **Rehearse privately**.
 No new migration is needed.
 
 The speaker window shows the goal, the current reply and your own turns.
@@ -14,6 +14,12 @@ The travel scenes combine imported Atlas goals and questions with local
 practice choices. The hotel scene is a separate exercise from the handbook.
 The teacher’s key, the partner’s private card and future replies stay off
 the screen. This is a private desktop preview. There is no online delivery.
+
+**Leave at any time** with **Back to Missions** at the bottom left, Esc,
+Command+W on macOS or Ctrl+W on Ubuntu. This works during a turn and on
+the final review. If there are unsaved changes, choose **Save** for a
+private file, **Discard** to leave without saving or **Cancel** to stay.
+You can leave without finishing the exchange or rating it.
 
 1. Select an intention. Say your answer aloud and choose **I said it**.
    Typing your own words is optional. The program does not listen, record
