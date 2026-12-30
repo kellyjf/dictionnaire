@@ -83,6 +83,8 @@ language index. Preserve both full and compact readers.
 Group body vocabulary around the diagrams. Repeat a visual entry when it
 adds vocabulary or a distinct context, as in the shops section. Set text-only
 words in compact lists.
+Keep visual dictionary PDFs free of embedded audio. Include the cover,
+contents and both indexes by default and let users omit them for handouts.
 
 Consult docs/VOYELLES_HANDOFF.md for the trainer. Keep the sidebar and
 recording controls in place during the user's trial. Show calibration timing
@@ -110,8 +112,10 @@ Denver sync includes reference artwork, manuals and the exercise pack
 even with --skip-db. Leave personal practice profiles and preferences local.
 
 For Missions, read docs/missions/README.md before starting a milestone.
-Keep the Phase 8 prototype available on disposable copies. New planning,
-handout, meeting and journal work belongs in the sibling Missions app.
+Keep the Phase 8 prototype available on disposable copies. A mission is
+a conversational goal. Use Meetings for the organizer's app in new
+designs and Meeting Prep for learner practice. New planning, handout,
+meeting and journal work belongs in the sibling `missions` checkout.
 Use versioned offline packs for exchange. Snapshot selected wording in
 lessons. Keep specialist practice in Connecteurs and Phonique, and shared
 desktop and PDF components in the sibling French Suite repository.

@@ -1,7 +1,7 @@
 """Editor for imported and personal comparisons."""
 from interface_language import ui
 from nuance_chapters import CHAPTERS, assign
-from contextlib import closing
+from contextlib import closing, ExitStack
 import sqlite3
 import re
 
@@ -19,11 +19,12 @@ from nuances import MODEL, TRANSLATOR, SCHEMA, draft_group, key, save_english, s
 
 
 class DraftWorker(QThread):
-    def __init__(self, terms=None, summary=None, suggest=False):
+    def __init__(self, terms=None, summary=None, suggest=False, context=None):
         super().__init__()
         self.suggest = suggest
         self.terms = terms
         self.summary = summary
+        self.context = context
         self.result = None
         self.error = None
 
@@ -33,6 +34,8 @@ class DraftWorker(QThread):
                 self.result = suggest_members(self.terms)
             elif self.summary:
                 self.result = translate_summary(self.summary)
+            elif self.context is not None:
+                self.result = draft_group(self.terms, context=self.context)
             else:
                 self.result = draft_group(self.terms)
         except ValueError:
@@ -132,9 +135,12 @@ class GroupEditor(QDialog):
         super().__init__(parent)
         self.path = path
         self.suggestions = []
+        self.fills = []
         self.job = self.draft = self.translation = None
         self.gid = group.id if group else None
+        self.original_image = group.picture if group and group.picture.is_file() else None
         self.pending_image = None
+        self.image_changed = False
         self.collections = []
         self.setWindowTitle(ui('Modifier le groupe') if group else ui('Nouveau groupe'))
         self.resize(940, 560)
@@ -218,18 +224,28 @@ class GroupEditor(QDialog):
         buttons.rejected.connect(self.reject)
         buttons.accepted.connect(self.accept)
         footer = QHBoxLayout()
-        if group is None:
-            self.illustrate = QPushButton(ui('Illustrer avec OpenAI…'))
-            self.illustrate.setAutoDefault(False)
-            self.illustrate.clicked.connect(self.generate_image)
-            footer.addWidget(self.illustrate)
-            self.thumbnail = QLabel()
-            footer.addWidget(self.thumbnail)
-            self.discard_image = QPushButton(ui('Retirer l’image'))
-            self.discard_image.setAutoDefault(False)
-            self.discard_image.clicked.connect(self.clear_image)
-            self.discard_image.hide()
-            footer.addWidget(self.discard_image)
+        images = footer if group is None else QHBoxLayout()
+        self.thumbnail = QLabel()
+        images.addWidget(self.thumbnail)
+        self.illustrate = QPushButton()
+        self.illustrate.setToolTip(ui('Créer et prévisualiser une illustration à partir des termes actuels. Génération payante.'))
+        self.discard_image = QPushButton(ui('Retirer l’image'))
+        self.discard_image.setToolTip(ui('Retirer l’illustration lors de l’enregistrement.'))
+        self.undo_image = QPushButton(ui('Rétablir l’image'))
+        for button, action in ((self.illustrate, self.generate_image), (self.discard_image, self.clear_image),
+                               (self.undo_image, self.reset_image)):
+            button.setAutoDefault(False)
+            button.clicked.connect(action)
+            images.addWidget(button)
+        self.reset_image()
+        if group is not None:
+            images.addStretch()
+            layout.addLayout(images)
+            self.fill = QPushButton(ui('Compléter les cases vides avec OpenAI · payant'))
+            self.fill.setToolTip(ui('Envoyer les lignes du groupe à {} pour compléter les nuances et exemples manquants.').format(MODEL))
+            self.fill.setAutoDefault(False)
+            self.fill.clicked.connect(self.fill_missing)
+            footer.addWidget(self.fill)
         footer.addStretch()
         footer.addWidget(buttons)
         layout.addLayout(footer)
@@ -311,6 +327,20 @@ class GroupEditor(QDialog):
             self.terms.clear()
         picker.deleteLater()
 
+    def fill_missing(self):
+        if self.job:
+            return
+        rows = [row for row in self.rows() if any(row)]
+        if len(rows) < 2 or not all(r[0] for r in rows) or len({key(r[0]) for r in rows}) != len(rows):
+            self.error.setText(ui('Saisissez au moins deux termes distincts, sans doublons.'))
+            return
+        missing = [term for term, nuance, example in rows if not nuance or not example]
+        if not missing:
+            self.error.setText(ui('Toutes les nuances et tous les exemples sont déjà renseignés.'))
+            return
+        self.fill.setText(ui('Comparaison en cours…'))
+        self.start_job(DraftWorker(missing, context=rows))
+
     def generate(self):
         if self.job:
             return
@@ -330,14 +360,32 @@ class GroupEditor(QDialog):
 
     def clear_image(self):
         self.pending_image = None
+        self.image_changed = self.original_image is not None
+        self.show_image(None)
+
+    def reset_image(self):
+        self.pending_image = None
+        self.image_changed = False
+        self.show_image(QImage(str(self.original_image)) if self.original_image else None)
+
+    def show_image(self, image):
         self.thumbnail.clear()
-        self.discard_image.hide()
-        self.illustrate.setText(ui('Illustrer avec OpenAI…'))
+        if image is not None:
+            if image.isNull():
+                self.thumbnail.setText(ui('Image illisible.'))
+            else:
+                self.thumbnail.setPixmap(QPixmap.fromImage(image).scaled(
+                    96, 48, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        elif self.image_changed:
+            self.thumbnail.setText(ui('Image retirée'))
+        self.illustrate.setText(ui('Régénérer avec OpenAI…') if image is not None else ui('Illustrer avec OpenAI…'))
+        self.discard_image.setVisible(image is not None)
+        self.undo_image.setVisible(self.image_changed and self.original_image is not None)
 
     def generate_image(self):
         from nuance_view import Group
         rows = [row for row in self.rows() if any(row)]
-        terms = [row[0] for row in rows] if rows else self.seed_terms()
+        terms = [row[0] for row in rows] if rows or self.gid is not None else self.seed_terms()
         if len(terms) < 2 or not all(terms) or len({key(w) for w in terms}) != len(terms):
             self.error.setText(ui('Saisissez au moins deux termes distincts, sans doublons.'))
             return
@@ -360,10 +408,8 @@ class GroupEditor(QDialog):
                     self.append(term)
                 self.terms.clear()
             self.pending_image = image
-            self.thumbnail.setPixmap(QPixmap.fromImage(image).scaled(
-                96, 48, Qt.KeepAspectRatio, Qt.SmoothTransformation))
-            self.discard_image.show()
-            self.illustrate.setText(ui('Régénérer avec OpenAI…'))
+            self.image_changed = True
+            self.show_image(image)
         finally:
             dialog.deleteLater()
 
@@ -390,7 +436,9 @@ class GroupEditor(QDialog):
         job, self.job = self.job, None
         job.deleteLater()
         self.setEnabled(True)
-        if job.suggest:
+        if job.context is not None:
+            self.fill.setText(ui('Compléter les cases vides avec OpenAI · payant'))
+        elif job.suggest:
             self.suggest.setText(ui('Suggérer des termes · payant'))
         elif job.summary:
             self.translate.setText(ui('Traduire en anglais · payant'))
@@ -398,6 +446,20 @@ class GroupEditor(QDialog):
             self.prefill.setText(ui('Préremplir avec OpenAI · payant'))
         if job.error:
             self.error.setText(job.error)
+            return
+        if job.context is not None:
+            rows, record = job.result
+            values = {r[0]: r for r in rows}
+            self.fills.append((job.terms, record))
+            first = None
+            for i, row in enumerate(self.rows()):
+                if row[0] in values:
+                    for j in (1, 2):
+                        if not row[j]:
+                            self.table.item(i, j).setText(values[row[0]][j])
+                            first = first or (i, j)
+            if first:
+                self.table.setCurrentCell(*first)
             return
         if job.suggest:
             candidates, record = job.result
@@ -429,7 +491,12 @@ class GroupEditor(QDialog):
             return
         rows = self.rows()
         try:
-            with closing(sqlite3.connect(self.path)) as db:
+            with closing(sqlite3.connect(self.path)) as db, ExitStack() as rollback:
+                def save_image(gid):
+                    if self.image_changed:
+                        from nuance_view import write_picture
+                        write_picture(db, gid, self.pending_image, rollback)
+
                 summary = self.summary.toPlainText()
                 english = self.english.toPlainText()
                 if self.gid is not None and (rows, summary) == self.original:
@@ -440,11 +507,13 @@ class GroupEditor(QDialog):
                             assign(db, self.gid, self.chapter.currentIndex())
                         if english != self.original_english or self.translation:
                             save_english(db, self.gid, english, self.translation)
+                        save_image(self.gid)
                 else:
                     self.gid = save_group(db, self.gid, rows, summary, self.draft, english, self.translation,
                                           self.suggestions, chapter=self.chapter.currentIndex(),
-                                          collections=self.collections)
-        except (sqlite3.Error, ValueError) as exc:
+                                          collections=self.collections, fills=self.fills, on_save=save_image)
+                rollback.pop_all()
+        except (OSError, sqlite3.Error, ValueError) as exc:
             self.error.setText(str(exc))
             return
         super().accept()

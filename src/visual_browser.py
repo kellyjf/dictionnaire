@@ -6,7 +6,7 @@ from pathlib import Path
 import sqlite3
 import unicodedata
 
-from PyQt5.QtCore import QSize, Qt, QThread, QTimer, pyqtSignal
+from PyQt5.QtCore import QSize, Qt, QThread, QTimer
 from PyQt5.QtGui import QPixmap
 from PyQt5.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QFileDialog,
     QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow,
@@ -37,7 +37,7 @@ class Writer(QThread):
         try:
             self.pages = export(self.path,self.topics,**self.options)
         except Exception as exc:
-            self.error = str(exc)
+            self.error = str(exc) or type(exc).__name__
 
 
 class VisualBrowser(QMainWindow):
@@ -98,6 +98,8 @@ class VisualBrowser(QMainWindow):
         header = QHBoxLayout()
         layout.addLayout(header)
         self.title = QLabel()
+        self.title.setWordWrap(True)
+        self.title.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Preferred)
         self.title.setStyleSheet('font-size:17px;font-weight:bold;color:#14675f')
         header.addWidget(self.title,1)
         self.diagrams = QCheckBox(tr('Planches légendées','Labeled scenes'))
@@ -123,8 +125,9 @@ class VisualBrowser(QMainWindow):
         layout.addWidget(self.table)
         line = QHBoxLayout()
         layout.addLayout(line)
-        for label,state in [(ui('Cocher les résultats'),True),(ui('Décocher les résultats'),False)]:
+        for label,state in [(tr('Cocher','Check'),True),(tr('Décocher','Uncheck'),False)]:
             b = QPushButton(label)
+            b.setToolTip(ui('Cocher les résultats') if state else ui('Décocher les résultats'))
             b.clicked.connect(lambda _,v=state:self.mark_rows(v))
             line.addWidget(b)
         line.addStretch()
@@ -178,11 +181,18 @@ class VisualBrowser(QMainWindow):
         self.cut.setEnabled(False)
         self.up.currentIndexChanged.connect(lambda i:self.cut.setEnabled(i>0))
         self.quality = QComboBox()
+        self.quality.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.quality.setMinimumContentsLength(12)
+        self.quality.setAccessibleName(ui('Qualité des images'))
         for value,label in [('smallest','Compression maximale · 432 px'),('subcompact','Ultra-compact · 576 px'),
                             ('compact','Compact · 768 px'),('standard','Standard · 1 024 px'),
                             ('high','Haute qualité · 1 550 px')]:
             self.quality.addItem(ui(label),value)
         self.quality.setCurrentIndex(3)
+        self.full_booklet = QCheckBox(tr('Couverture, sommaire et index','Cover, contents and index'))
+        self.full_booklet.setChecked(True)
+        self.full_booklet.setToolTip(tr('Décochez pour exporter uniquement les pages de vocabulaire.',
+                                        'Uncheck to export only the vocabulary pages.'))
         if self.settings is not None:
             for name,control in [('paper',self.paper),('up',self.up),('quality',self.quality)]:
                 control.setCurrentIndex(self.settings.value('visual/'+name,control.currentIndex(),type=int))
@@ -190,10 +200,14 @@ class VisualBrowser(QMainWindow):
         self.write = QPushButton(tr('Exporter en PDF…','Export PDF…'))
         self.write.clicked.connect(self.generate)
         self.write.setShortcut('Ctrl+P')
-        for w in [self.paper,self.up,self.cut,QLabel(ui('Qualité des images')),self.quality]:
+        for w in [self.paper,self.up,self.cut,QLabel('Images'),self.quality]:
             bottom.addWidget(w)
-        bottom.addStretch()
-        bottom.addWidget(self.write)
+        bottom.setStretchFactor(self.quality,1)
+        options = QHBoxLayout()
+        box.addLayout(options)
+        options.addWidget(self.full_booklet)
+        options.addStretch()
+        options.addWidget(self.write)
         self.sections.itemChanged.connect(self.select_topic)
         self.sections.currentRowChanged.connect(self.show_topic)
         self.diagrams.toggled.connect(self.toggle_scenes)
@@ -252,6 +266,7 @@ class VisualBrowser(QMainWindow):
             return
         self.topic = t = self.topics[i]
         self.title.setText(t.title)
+        self.title.setToolTip(t.title)
         self.diagrams.blockSignals(True)
         self.diagrams.setChecked(t.diagrams)
         self.diagrams.blockSignals(False)
@@ -485,7 +500,7 @@ class VisualBrowser(QMainWindow):
         job.path = path
         job.topics = deepcopy(self.topics)
         job.options = dict(up=self.up.currentData(),cut=self.cut.isChecked(),paper=self.paper.currentText(),
-                           quality=self.quality.currentData())
+                           quality=self.quality.currentData(),full_booklet=self.full_booklet.isChecked())
         job.finished.connect(self.complete)
         self.bar.setEnabled(False)
         self.centralWidget().setEnabled(False)

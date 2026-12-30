@@ -1,6 +1,10 @@
 # Missions • Start here
 
-**29 December 2026** · [Standalone Missions and French Suite](suite.md).
+**29 December 2026** · [Meetings and French Suite](suite.md).
+The organizer's repository is `meetings`. The installed app still says
+**Missions**. A mission is a conversational goal. See the
+[personal practice proposal](suite.md#personal-practice-proposal) for
+the distinction between Meetings and Meeting Prep.
 For the new lesson planner open **Open Missions trial.command** in
 `~/src/missions`. Its imported trial has independent data and offline
 packs. Continue development of planning and meetings in that repository.

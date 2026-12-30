@@ -648,8 +648,8 @@ guarantee that a phrase is suitable for example generation.
 Open **Tools → Visual dictionary** or use **Visual** beside a dictionary entry.
 The left checkboxes select whole topics for export. Click a topic name to
 browse it, even when its box is clear. Use **None** then check one topic
-for a short booklet. Search filters the current table. **Check results**
-and **Uncheck results** change the matching rows. Export uses the checked
+for a short booklet. Search filters the current table. **Check**
+and **Uncheck** change the matching rows. Export uses the checked
 rows across all checked topics, including rows hidden by the search.
 
 - Double-click French, English, IPA or example text to edit it. Use **+**
@@ -662,6 +662,9 @@ rows across all checked topics, including rows hidden by the search.
   opens the file chooser.
 - Select a row to preview its page. Use the arrows to browse, double-click
   to enlarge, or use the book icon to open the source PDF.
+- **Cover, contents and index** starts checked. Clear it to export just
+  the vocabulary pages. For a one-page handout, try six illustrated cards
+  from one topic with **Labeled scenes** off and one page per sheet.
 - Choose Letter or A4, pages per sheet and image quality. For a consecutive
   reader leave **Cut and stack** clear. For cut-and-stack, print single-sided
   at actual size, cut on the marks and stack piles left to right, top row

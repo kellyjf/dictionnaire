@@ -259,6 +259,136 @@ class NuanceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 save_group(self.db, None, invalid, '')
 
+    def test_edit_fills_only_blanks_and_keeps_provenance(self):
+        import json
+        from nuance_editor import GroupEditor, DraftWorker
+        from nuances import MODEL
+        with self.db:
+            self.db.execute("INSERT INTO contrastes VALUES(1,'arrêté','Texte','Exemple.',1)")
+            self.db.execute("INSERT INTO contrastes VALUES(1,'arrêt','Décision','',1)")
+            self.db.execute("INSERT INTO explications_en VALUES(1,'English notes',1)")
+        cat = Catalogue(self.path)
+        cat.reload()
+        dialog = GroupEditor(None, self.path, cat.groups[1])
+        self.addCleanup(dialog.close)
+        dialog.append('verdict')
+        dialog.append()
+        with patch.object(DraftWorker, 'start') as start, patch('nuances.api_key', return_value='offline'), \
+                patch('openai.OpenAI') as client:
+            create = client.return_value.__enter__.return_value.responses.create
+            reply = create.return_value
+            reply.status = 'completed'
+            reply.model = MODEL
+            reply.usage = None
+            reply.output_text = json.dumps(dict(lignes=[
+                dict(mot=word, nuance='Sens ' + word, exemple='Exemple ' + word)
+                for word in ('arrêt', 'verdict')]))
+            reply.model_dump_json.return_value = reply.output_text
+            dialog.fill.click()
+            dialog.job.run()
+            dialog.complete()
+            request = json.loads(create.call_args.kwargs['input'])
+            self.assertEqual(request['à compléter'], ['arrêt', 'verdict'])
+            self.assertEqual(request['contexte'][0], ['arrêté','Texte','Exemple.'])
+            self.assertEqual(dialog.rows()[1], ['arrêt','Décision','Exemple arrêt'])
+            self.assertEqual(dialog.rows()[2], ['verdict','Sens verdict','Exemple verdict'])
+            self.assertEqual(dialog.summary.toPlainText(), 'Explication du groupe.')
+            self.assertEqual(dialog.english.toPlainText(), 'English notes')
+            self.assertEqual(dialog.rows()[3], ['', '', ''])
+            self.assertEqual(self.db.execute('SELECT count(*) FROM contrastes').fetchone()[0], 2)
+            dialog.fill.click()
+            start.assert_called_once()
+        dialog.accept()
+        self.assertTrue(dialog.result())
+        self.assertEqual(dict(self.db.execute('SELECT mot,appel_id FROM contrastes WHERE groupe_id=1')),
+                         {'arrêté':1, 'arrêt':2, 'verdict':2})
+        for table in ('explications','explications_en'):
+            self.assertEqual(self.db.execute(f'SELECT appel_id FROM {table} WHERE groupe_id=1').fetchone(), (1,))
+
+    def test_invalid_fill_preserves_draft_and_cancel(self):
+        from nuance_editor import GroupEditor, DraftWorker
+        cat = Catalogue(self.path)
+        cat.reload()
+        dialog = GroupEditor(None, self.path, cat.groups[1])
+        self.addCleanup(dialog.close)
+        dialog.append('ARRÊT')
+        with patch.object(DraftWorker, 'start') as start, patch('nuance_editor.draft_group', side_effect=ValueError):
+            dialog.fill.click()
+            start.assert_not_called()
+            dialog.remove()
+            before = dialog.rows()
+            dialog.fill.click()
+            dialog.job.run()
+            dialog.complete()
+            self.assertEqual(dialog.rows(), before)
+            self.assertTrue(dialog.fill.isEnabled())
+            self.assertTrue(dialog.error.text())
+        dialog.reject()
+        self.assertEqual(self.db.execute('SELECT count(*) FROM appels').fetchone(), (1,))
+
+    def test_remove_hide_and_restore(self):
+        from nuances import save_group, remove_group
+        from PyQt5.QtWidgets import QMessageBox
+        from study_collections import Organization
+        from booklet_dialog import selection
+        gid = save_group(self.db, None, [('porter','',''),('apporter','','')], 'Résumé',
+                         english='Notes', collections=['Cours'], chapter=6)
+        self.db.executescript(f"""
+            CREATE TABLE cards(id INTEGER PRIMARY KEY);
+            CREATE TABLE links(card,entity,ref,label);
+            INSERT INTO cards VALUES (42);
+            INSERT INTO links VALUES (42,'nuance','{gid}','porter');
+            CREATE TABLE lm_sense_nuance(group_id INTEGER REFERENCES groupes);
+            INSERT INTO lm_sense_nuance VALUES ({gid});
+        """)
+        db = sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        initialize_schema(db)
+        app = Dictionary(db)
+        self.addCleanup(app.close)
+        w = app.nuances
+        w.catalogue = Catalogue(self.path)
+        w.refresh(gid)
+        w.include.click()
+        self.assertTrue(w.group.created_here)
+        target = w.index.currentItem()
+        w.index.setCurrentItem(w.index.topLevelItem(0))
+        with patch.object(w.manage_menu, 'popup') as popup:
+            w.index.customContextMenuRequested.emit(w.index.visualItemRect(target).center())
+            popup.assert_called_once()
+        self.assertEqual(w.group.id, gid)
+        with patch.object(QMessageBox, 'exec_', side_effect=[QMessageBox.No,QMessageBox.Yes]):
+            w.manage.click()
+            self.assertIn(gid, w.catalogue.groups)
+            w.remove_action.trigger()
+        self.assertNotIn(gid, w.catalogue.groups)
+        self.assertNotIn(gid, selection(self.path))
+        self.assertFalse(Organization.load(self.path).labels(gid))
+        self.assertEqual(self.db.execute('SELECT * FROM cards').fetchall(), [(42,)])
+        for table in ('links','lm_sense_nuance'):
+            self.assertFalse(self.db.execute(f'SELECT * FROM {table}').fetchall())
+        self.assertFalse(self.db.execute('PRAGMA foreign_key_check').fetchall())
+        new = save_group(self.db, None, [('rire','',''),('sourire','','')], '')
+        self.assertGreater(new, gid)
+        save_group(self.db, 1, [('arrêté','',''), ('arrêt','','')], 'Mes notes')
+        with self.assertRaises(ValueError):
+            remove_group(self.db, 1, 'arrêté', delete=True)
+        w.catalogue.stamp = None
+        w.refresh(1)
+        app.follow('arrêté')
+        self.assertFalse(w.group.created_here)
+        with patch.object(QMessageBox, 'exec_', return_value=QMessageBox.Yes):
+            w.manage.click()
+        self.assertNotIn(1, w.catalogue.groups)
+        self.assertFalse(w.catalogue.matching('arrêté'))
+        self.assertFalse(app.nuance_matches)
+        self.assertEqual(w.catalogue.hidden, {1:'arrêté'})
+        w.restore_menu.actions()[0].trigger()
+        self.assertEqual(w.group.id, 1)
+        self.assertEqual(w.group.explanation, 'Mes notes')
+        self.assertEqual(w.group.pages, {1})
+        self.assertTrue(app.nuance_matches)
+
     def test_restore_group_and_follow_explicit_link(self):
         from PyQt5.QtCore import QSettings
         db = sqlite3.connect(':memory:')
@@ -396,6 +526,98 @@ class NuanceTests(unittest.TestCase):
                 browser.edit_group(None)
             self.assertEqual(browser.group.title, 'marcher')
             self.assertEqual(QImage(str(browser.group.picture)), image)
+
+    def illustrated_group(self):
+        from library_db import store_file
+        from PyQt5.QtGui import QImage
+        root = self.path.parent
+        folder = root / 'exports/nuances'
+        folder.mkdir(parents=True)
+        for name, value in [('ROOT', root), ('PICTURES', folder)]:
+            override = patch('nuance_view.' + name, value)
+            override.start()
+            self.addCleanup(override.stop)
+        catalogue = Catalogue(self.path)
+        catalogue.reload()
+        group = catalogue.groups[1]
+        image = QImage(90, 45, QImage.Format_RGB32)
+        image.fill(0xff224466)
+        self.assertTrue(image.save(str(group.picture)))
+        with self.db:
+            self.db.execute('CREATE TABLE library_files(name TEXT PRIMARY KEY,stamp,sha256,content)')
+            store_file(self.db, group.picture, root)
+        return group
+
+    def test_remove_illustration_undo_cancel_and_restart(self):
+        from library_db import restore_files
+        from nuance_editor import GroupEditor
+        group = self.illustrated_group()
+        original = group.picture.read_bytes()
+        editor = GroupEditor(None, self.path, group)
+        self.assertFalse(editor.thumbnail.pixmap().isNull())
+        editor.discard_image.click()
+        self.assertTrue(editor.image_changed)
+        self.assertFalse(editor.undo_image.isHidden())
+        self.assertEqual(group.picture.read_bytes(), original)
+        editor.undo_image.click()
+        self.assertFalse(editor.image_changed)
+        self.assertFalse(editor.thumbnail.pixmap().isNull())
+        editor.discard_image.click()
+        editor.reject()
+        self.assertEqual(group.picture.read_bytes(), original)
+        self.assertEqual(self.db.execute('SELECT content FROM library_files').fetchone(), (original,))
+        editor = GroupEditor(None, self.path, group)
+        editor.discard_image.click()
+        editor.accept()
+        self.assertTrue(editor.result(), editor.error.text())
+        self.assertFalse(self.db.execute('SELECT * FROM library_files').fetchall())
+        restore_files(self.path, self.path.parent)
+        self.assertFalse(group.picture.exists())
+        self.assertEqual([p.read_bytes() for p in (group.picture.parent/'originals').glob('*.png')], [original])
+        self.assertEqual(self.db.execute('SELECT appel_id FROM explications WHERE groupe_id=1').fetchone(), (1,))
+        editor = GroupEditor(None, self.path, group)
+        self.assertTrue(editor.discard_image.isHidden())
+        editor.table.setRowCount(0)
+        with patch('nuance_editor.GenerationDialog') as generate:
+            editor.illustrate.click()
+            generate.assert_not_called()
+        editor.reject()
+
+    def test_regenerate_illustration_uses_edits_and_recovers_from_save_failure(self):
+        from library_db import restore_files
+        from nuance_editor import GroupEditor
+        from PyQt5.QtGui import QImage
+        group = self.illustrated_group()
+        original = group.picture.read_bytes()
+        editor = GroupEditor(None, self.path, group)
+        editor.append('interruption', 'Pause', 'Une courte interruption.')
+        image = QImage(90, 45, QImage.Format_RGB32)
+        image.fill(0xffaa4433)
+        sample = self.path.with_name('replacement.png')
+        self.assertTrue(image.save(str(sample)))
+        with patch('nuance_editor.GenerationDialog') as generate:
+            dialog = generate.return_value
+            dialog.file = ('sample.png', sample.read_bytes())
+            dialog.exec_.return_value = True
+            editor.illustrate.click()
+            self.assertIn('interruption', generate.call_args.args[1])
+            dialog.exec_.return_value = False
+            editor.illustrate.click()
+            self.assertEqual(editor.pending_image, image)
+        self.assertEqual(group.picture.read_bytes(), original)
+        with patch('nuance_view.store_file', side_effect=sqlite3.OperationalError('disk full')):
+            editor.accept()
+        self.assertFalse(editor.result())
+        self.assertIn('disk full', editor.error.text())
+        self.assertEqual(group.picture.read_bytes(), original)
+        self.assertFalse(self.db.execute("SELECT 1 FROM mots WHERE mot='interruption'").fetchone())
+        editor.accept()
+        self.assertTrue(editor.result(), editor.error.text())
+        self.assertEqual(QImage(str(group.picture)), image)
+        self.assertTrue(self.db.execute("SELECT 1 FROM mots WHERE mot='interruption'").fetchone())
+        self.assertEqual([p.read_bytes() for p in (group.picture.parent/'originals').glob('*.png')], [original])
+        restore_files(self.path, self.path.parent/'restored')
+        self.assertEqual(QImage(str(self.path.parent/'restored/exports/nuances/1.png')), image)
 
     def test_prefill_new_group(self):
         import json

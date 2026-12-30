@@ -46,8 +46,9 @@ Run offline tests with `PYTHONPATH=src python -m unittest discover -s src/tests`
 
 The standard install includes dictionary browsing, example playback,
 expression editing, Nuances PDFs and the [Phase 8 prototype on a copy](docs/missions/lesson.md).
-Standalone Missions and the [shared suite packages](docs/missions/suite.md)
-live in separate repositories.
+The standalone planner lives in the **Meetings** repository. It still
+opens as **Missions**. See the [suite setup and handoff](docs/missions/suite.md)
+for repository names, local folders and the private trial.
 
 With the suite installed, use **Applications → Export data pack…** to
 refresh teaching material for Missions. On the development Mac, open the
@@ -198,8 +199,24 @@ Open **Nuances** on the toolbar to search groups, words and French examples.
 Each row pairs a word with its distinguishing nuance and an example sentence.
 When creating a group, choose collections and preview an illustration before
 saving. AI prefill suggests a chapter if you have not assigned one.
-Use **Image…** to attach an illustration below the table. Choose one of 12
-thematic chapters in the editor. The footer counts matching rows and groups.
+To extend a group, choose **Edit → Add term**, enter the new word and
+click **Fill blanks with OpenAI · paid**. This sends the group rows for
+context and fills only empty distinctions and examples. Review the result
+before saving. Cancel discards the draft. The API request is still billable.
+
+**Delete group** permanently removes a group you created after confirmation.
+Cards and illustration files are kept. For imported groups, including ones
+you have edited, use **Hide group**. Choose **Remove or restore → Restore
+hidden group** to bring one back. You can also right-click a group in
+the index to open this menu.
+
+Use **Image…** to attach an illustration below the table. In **Edit**,
+choose **Remove image** or **Regenerate with OpenAI…**. Preview the
+replacement and choose **Use this image**. You can undo the image change
+until you save. Each generation is billable even if you cancel. Saving
+archives the previous PNG locally in `exports/nuances/originals/`.
+
+Choose one of 12 thematic chapters in the editor. The footer counts matching rows and groups.
 [Booklet export](docs/reference.md#nuances-booklets) copies the browser filters
 and offers chapter or alphabetical ordering. The continuous contents list
 all members together. The compact word index links to each group.
@@ -273,6 +290,8 @@ Use **Visual** beside a matching word or open the visual dictionary from
 Tools. In the [visual editor](docs/reference.md#everyday-visual-guides),
 select topics, edit vocabulary, choose pictures and preview labeled scenes.
 Export a linked bilingual reader or a 2-up or 4-up cut-and-stack booklet.
+Clear **Cover, contents and index** for vocabulary pages only. Visual PDFs
+keep the printed IPA and omit audio.
 The original reader remains available from the book icon.
 
 Start [Voyelles](docs/vowel_lab.md) with `.venv/bin/python src/vowel_lab.py`

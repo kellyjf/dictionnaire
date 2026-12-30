@@ -140,6 +140,12 @@ ENGLISH = {
     'Monter': 'Move up',
     'Descendre': 'Move down',
     'Retirer l’image': 'Remove image',
+    'Rétablir l’image': 'Undo image change',
+    'Image retirée': 'Image removed',
+    'Créer et prévisualiser une illustration à partir des termes actuels. Génération payante.':
+        'Create and preview an illustration using the current terms. Generation is paid.',
+    'Retirer l’illustration lors de l’enregistrement.': 'Remove the illustration when you save.',
+    'Groupe introuvable ou modifié.': 'Group missing or changed.',
     'Qualité des images': 'Image quality',
     'Compression maximale · 432 px': 'Maximum compression · 432 px',
     'Ultra-compact · 576 px': 'Subcompact · 576 px',
@@ -405,6 +411,19 @@ ENGLISH = {
     'Cochez les termes à ajouter à la comparaison.': 'Check the terms to add to the comparison.',
     'Ajouter la sélection': 'Add selection',
     'Modifier le groupe': 'Edit group',
+    'Compléter les cases vides avec OpenAI · payant': 'Fill blanks with OpenAI · paid',
+    'Envoyer les lignes du groupe à {} pour compléter les nuances et exemples manquants.':
+        'Send the group rows to {} to fill missing distinctions and examples.',
+    'Toutes les nuances et tous les exemples sont déjà renseignés.': 'All distinctions and examples are filled in.',
+    'Supprimer, masquer ou restaurer un groupe': 'Delete, hide or restore a group',
+    'Supprimer le groupe…': 'Delete group…',
+    'Masquer le groupe…': 'Hide group…',
+    'Restaurer un groupe masqué': 'Restore hidden group',
+    'Retirer ou restaurer': 'Remove or restore',
+    'Supprimer définitivement le groupe « {} » ? Les cartes seront conservées.':
+        'Permanently delete the group “{}”? Your cards will be kept.',
+    'Masquer le groupe « {} » ? Vous pourrez le restaurer depuis ce menu.':
+        'Hide the group “{}”? You can restore it from this menu.',
     'Nouveau groupe': 'New group',
     'Le premier terme donne son titre au groupe.': 'The first term is the group title.',
     'Mot ou expression': 'Word or expression',

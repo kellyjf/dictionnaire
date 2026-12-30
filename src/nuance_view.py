@@ -1,8 +1,9 @@
 """Nuances browser and dictionary panel."""
 from interface_language import current_language, english_checkbox, ui
 from collections import defaultdict
-from contextlib import closing
+from contextlib import closing, ExitStack
 from dataclasses import dataclass, field
+from datetime import datetime
 from html import escape
 from math import ceil
 import sqlite3
@@ -20,14 +21,45 @@ from nuance_levels import LEVELS, VARIABLE, DIFFERENT, LevelDialog, group_tags, 
 from cards import button
 from booklet_dialog import BookletDialog, selection, save_selection
 from media_generation import GenerationDialog
-from library_db import consolidated, store_file
+from library_db import store_file
 from nuance_format import lemma, summary_runs
-from nuances import DB, ROOT, key, personal
+from nuances import DB, ROOT, hidden_groups, key, personal, remove_group
 from reference import PageView
 from sense_view import table
 
 PDF = ROOT / 'sources/Nuances.pdf'
 PICTURES = ROOT / 'exports/nuances'
+
+
+def write_picture(db, gid, image, rollback):
+    """Keep the visible PNG and its library copy in sync through the caller's commit."""
+    if not db.in_transaction:
+        db.execute('BEGIN IMMEDIATE')
+    if not db.execute('SELECT 1 FROM groupes WHERE id=?', (gid,)).fetchone():
+        raise ValueError(ui('Groupe introuvable ou modifié.'))
+    path = PICTURES / f'{gid}.png'
+    if path.is_file():
+        archive = PICTURES / 'originals'
+        archive.mkdir(exist_ok=True)
+        stamp = datetime.now().strftime('%Y%m%d-%H%M%S')
+        previous = archive / f'{gid}-{stamp}.png'
+        sequence = 1
+        while previous.exists():
+            previous = archive / f'{gid}-{stamp}-{sequence:04d}.png'
+            sequence += 1
+        path.rename(previous)
+        rollback.callback(previous.replace, path)
+    if image is not None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        out = QSaveFile(str(path))
+        if not out.open(QIODevice.WriteOnly) or not image.save(out, 'PNG') or not out.commit():
+            raise OSError(out.errorString())
+        rollback.callback(path.unlink, missing_ok=True)
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name='library_files'").fetchone():
+        if image is None:
+            db.execute('DELETE FROM library_files WHERE name=?', (str(path.relative_to(ROOT)),))
+        else:
+            store_file(db, path, ROOT)
 
 
 def summary_html(text, terms, english=False, compact=False):
@@ -75,6 +107,7 @@ class Group:
     cecr: dict = field(default_factory=dict)
     provisional: set = field(default_factory=set)
     chapter: int = 0
+    created_here: bool = False
 
     def level_label(self, word):
         prefix = '≈' if word in self.provisional else ''
@@ -163,6 +196,7 @@ class Catalogue:
     def __init__(self, path=DB):
         self.path = path
         self.groups = {}
+        self.hidden = {}
         self.by_word = defaultdict(list)
         self.stamp = None
         self.error = ''
@@ -175,11 +209,14 @@ class Catalogue:
             groups = {}
             with closing(sqlite3.connect(self.path.resolve().as_uri() + '?mode=ro',
                                          uri=True, timeout=0.3)) as db:
+                hidden = hidden_groups(db)
                 for gid, title, text, model, word, page in db.execute("""
                     SELECT g.id,g.titre,e.texte,a.modele,m.mot,m.page
                     FROM groupes g JOIN mots m ON m.groupe_id=g.id
                     LEFT JOIN explications e ON e.groupe_id=g.id
                     LEFT JOIN appels a ON a.id=e.appel_id ORDER BY m.position"""):
+                    if gid in hidden:
+                        continue
                     if gid not in groups:
                         groups[gid] = Group(gid, title, text, model)
                     groups[gid].words.append(word)
@@ -193,7 +230,12 @@ class Catalogue:
                     for gid, chapter in db.execute('SELECT groupe_id,chapitre FROM chapitres_nuances'):
                         if gid in groups:
                             groups[gid].chapter = chapter
-                for gid, pages in personal(db).items():
+                edits = personal(db)
+                if edits:
+                    for gid, in db.execute('SELECT groupe_id FROM nuances_personnelles WHERE titre_source IS NULL'):
+                        if gid in groups:
+                            groups[gid].created_here = True
+                for gid, pages in edits.items():
                     if gid in groups:
                         groups[gid].pages.update(pages)
                         groups[gid].model = 'Édition personnelle'
@@ -205,7 +247,7 @@ class Catalogue:
         except (OSError, sqlite3.Error) as exc:
             self.error = ui('Index des nuances indisponible · {}').format(exc)
             return
-        self.groups, self.stamp, self.error = groups, stamp, ''
+        self.groups, self.stamp, self.error, self.hidden = groups, stamp, '', hidden
         self.by_word.clear()
         for group in groups.values():
             for name in {key(lemma(w)) for w in group.terms()}:
@@ -313,13 +355,22 @@ class Nuances(QWidget):
         tools.addWidget(button(ui('Nouveau groupe…'), lambda: self.edit_group(None)))
         self.edit = button(ui('Modifier…'), lambda: self.edit_group(self.group))
         tools.addWidget(self.edit)
+        self.manage = QPushButton()
+        self.manage.setAccessibleName(ui('Supprimer, masquer ou restaurer un groupe'))
+        self.manage.setToolTip(self.manage.accessibleName())
+        self.manage_menu = QMenu(self.manage)
+        self.remove_action = self.manage_menu.addAction(ui('Supprimer le groupe…'), self.remove_current)
+        self.restore_menu = self.manage_menu.addMenu(ui('Restaurer un groupe masqué'))
+        self.manage.clicked.connect(self.manage_groups)
+        tools.addWidget(self.manage)
         tools.addStretch()
         self.organization = study.Organization()
         self.tag_filter = QComboBox()
         self.tag_filter.setMinimumWidth(180)
         self.tag_filter.setMaximumWidth(270)
         self.tag_filter.currentIndexChanged.connect(lambda: self.filter())
-        tools.addWidget(self.tag_filter)
+        filters = QHBoxLayout()
+        filters.addWidget(self.tag_filter, 1)
         self.sync_tags()
         self.level_filter = QComboBox()
         self.level_filter.addItem(ui('Tous niveaux'))
@@ -327,9 +378,8 @@ class Nuances(QWidget):
             self.level_filter.addItem(ui(level), level)
         self.level_filter.currentIndexChanged.connect(lambda: self.filter())
         self.level_filter.setToolTip(ui('Niveaux des mots du groupe ou du mot affiché en mode Tous les mots'))
-        tools.addWidget(self.level_filter)
-        tools.addWidget(button(ui('CECR…'), self.tag_levels))
-        tools.addStretch()
+        filters.addWidget(self.level_filter)
+        filters.addWidget(button(ui('CECR…'), self.tag_levels))
         self.marked = set()
         self.include = QCheckBox(ui('Livret'))
         self.include.setToolTip(ui('Inclure ce groupe dans le prochain livret PDF'))
@@ -340,6 +390,8 @@ class Nuances(QWidget):
         layout.addLayout(tools)
         panes = QSplitter()
         self.index = QTreeWidget()
+        self.index.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.index.customContextMenuRequested.connect(self.group_menu)
         self.index.setHeaderLabels([ui('Mot'), 'Nuance', ui('Autres mots'), ui('Étiquettes'), ui('CECR')])
         self.index.headerItem().setToolTip(2, ui('Autres membres du groupe'))
         self.index.setRootIsDecorated(False)
@@ -380,7 +432,8 @@ class Nuances(QWidget):
         for chapter, name in enumerate(CHAPTERS):
             self.chapter_filter.addItem(ui(name), chapter)
         self.chapter_filter.currentIndexChanged.connect(lambda: self.filter())
-        column.addWidget(self.chapter_filter)
+        filters.insertWidget(0, self.chapter_filter, 1)
+        layout.addLayout(filters)
         column.addWidget(self.index, 1)
         self.count = QLabel()
         self.count.setStyleSheet('font-weight:600; padding:3px 6px')
@@ -491,6 +544,11 @@ class Nuances(QWidget):
 
     def refresh(self, gid=None):
         self.catalogue.reload()
+        self.restore_menu.clear()
+        for hidden, title in self.catalogue.hidden.items():
+            self.restore_menu.addAction(title.replace('&', '&&'),
+                                        lambda checked=False, i=hidden: self.restore_group(i))
+        self.restore_menu.setEnabled(bool(self.catalogue.hidden))
         try:
             word_levels(self.app.db, self.catalogue.groups.values())
             self.organization = study.Organization.load(self.catalogue.path)
@@ -614,19 +672,66 @@ class Nuances(QWidget):
         return (term in self.app.fold(group.explanation or '') or term in self.app.fold(group.english) or
                 any(term in self.app.fold(value) for row in group.contrasts.values() for value in row))
 
+    def group_menu(self, pos):
+        item = self.index.itemAt(pos)
+        if item is not None:
+            self.index.setCurrentItem(item)
+            self.manage_menu.popup(self.index.viewport().mapToGlobal(pos))
+
+    def manage_groups(self):
+        if self.catalogue.hidden:
+            self.manage_menu.popup(self.manage.mapToGlobal(self.manage.rect().bottomLeft()))
+        else:
+            self.remove_action.trigger()
+
+    def remove_current(self):
+        group = self.group
+        if not group:
+            return
+        question = (ui('Supprimer définitivement le groupe « {} » ? Les cartes seront conservées.')
+                    if group.created_here else
+                    ui('Masquer le groupe « {} » ? Vous pourrez le restaurer depuis ce menu.'))
+        box = QMessageBox(QMessageBox.Question, self.remove_action.text(), '', parent=self)
+        box.setTextFormat(Qt.PlainText)
+        box.setText(question.format(group.title))
+        box.setInformativeText(' · '.join(group.terms()))
+        box.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
+        box.setDefaultButton(QMessageBox.No)
+        if box.exec_() != QMessageBox.Yes:
+            return
+        try:
+            with closing(sqlite3.connect(self.catalogue.path)) as db:
+                remove_group(db, group.id, group.title, delete=group.created_here)
+        except (sqlite3.Error, ValueError) as exc:
+            QMessageBox.warning(self, 'Nuances', str(exc))
+            return
+        self.refresh_groups()
+
+    def restore_group(self, gid):
+        try:
+            with closing(sqlite3.connect(self.catalogue.path)) as db, db:
+                db.execute('DELETE FROM nuances_masquees WHERE groupe_id=?', (gid,))
+        except sqlite3.Error as exc:
+            QMessageBox.warning(self, 'Nuances', str(exc))
+            return
+        self.refresh_groups(gid)
+
+    def refresh_groups(self, gid=None):
+        self.catalogue.stamp = None
+        self.refresh(gid)
+        if self.app.current in self.app.entries:
+            self.app.update_relationships(self.app.title.text(), self.app.lookup_term, self.app.current)
+            self.app.describe()
+        elif self.app.title.text():
+            term = self.app.title.text()
+            self.app.update_relationships(term, term)
+            self.app.show_reference_sections(term, self.app.match_expression(term))
+
     def edit_group(self, group):
         from nuance_editor import GroupEditor
         dialog = GroupEditor(self, self.catalogue.path, group)
         if dialog.exec_():
-            self.catalogue.stamp = None
-            self.refresh(dialog.gid)
-            if dialog.pending_image is not None and self.group and self.group.id == dialog.gid:
-                self.save_picture(dialog.pending_image)
-            if self.app.current in self.app.entries:
-                self.app.update_relationships(self.app.title.text(), self.app.lookup_term, self.app.current)
-                self.app.describe()
-            elif self.app.title.text():
-                self.app.refresh_nuance_panel()
+            self.refresh_groups(dialog.gid)
             self.tabs.setCurrentIndex(0)
             self.app.present(self)
             self.index.setFocus()
@@ -659,14 +764,11 @@ class Nuances(QWidget):
                 self, 'Image', ui('Remplacer l’illustration de ce groupe ?')) != QMessageBox.Yes:
             return
         try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            out = QSaveFile(str(path))
-            if not out.open(QIODevice.WriteOnly) or not image.save(out, 'PNG') or not out.commit():
-                raise OSError(out.errorString())
-            if consolidated(self.catalogue.path):
-                with closing(sqlite3.connect(self.catalogue.path)) as db, db:
-                    store_file(db, path)
-        except (OSError, sqlite3.Error) as exc:
+            with closing(sqlite3.connect(self.catalogue.path)) as db, ExitStack() as rollback:
+                with db:
+                    write_picture(db, self.group.id, image, rollback)
+                rollback.pop_all()
+        except (OSError, sqlite3.Error, ValueError) as exc:
             QMessageBox.warning(self, 'Image', str(exc))
             return
         self.tabs.setCurrentIndex(0)
@@ -686,6 +788,11 @@ class Nuances(QWidget):
         self.card.setEnabled(bool(self.group and (self.group.explanation or self.group.english or self.group.contrasts)))
         self.show_marks()
         self.edit.setEnabled(bool(self.group))
+        self.remove_action.setEnabled(bool(self.group))
+        self.remove_action.setText(ui('Supprimer le groupe…') if self.group and self.group.created_here
+                                   else ui('Masquer le groupe…'))
+        self.manage.setText(ui('Retirer ou restaurer') + ' ▾' if self.catalogue.hidden else self.remove_action.text())
+        self.manage.setEnabled(bool(self.group or self.catalogue.hidden))
         self.attach.setEnabled(bool(self.group))
         self.generate_action.setText(ui('Régénérer avec OpenAI…') if self.group and self.group.picture.is_file()
                                      else ui('Illustrer avec OpenAI…'))

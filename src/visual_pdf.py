@@ -422,14 +422,14 @@ def cards_page(c,cards,quality):
             text(c,x+235,y+207+15*j,a.en,10,BLUE,'VI',104,'right')
 
 
-def plan(topics, scenes=True):
+def plan(topics, scenes=True, *, full_booklet=True):
     chosen = {t.id:t for t in topics if t.included and any(w.included for w in t.terms)}
     if not chosen:
         raise ValueError('Sélection vide / Empty selection')
-    pages = [('cover','',None,None,None),('toc','Sommaire',[],None,None)]
-    toc = pages[1][2]
+    toc = []
+    pages = [('cover','',None,None,None),('toc','Sommaire',toc,None,None)] if full_booklet else []
     indexes = [[],[]]
-    marks = [('Sommaire',1,0)]
+    marks = [('Sommaire',1,0)] if full_booklet else []
     starts = set()
     offset = 1
     for chapter,english,ids,tint in CHAPTERS:
@@ -446,6 +446,8 @@ def plan(topics, scenes=True):
             for kind,title,data in topic_pages(topic,[t for t in topic.terms if t.included],scenes):
                 n = len(pages)
                 pages.append((kind,title,data,topic,tint))
+                if not full_booklet:
+                    continue
                 terms = page_terms(kind,data)
                 for t in terms:
                     for index,word in zip(indexes,(t.fr,t.en)):
@@ -491,8 +493,10 @@ def draw(c,n,pages,quality,up,cut,preview_mode=False):
     box(c,0,0,W,65,tint or '#DEEFEB')
     text(c,25,23,topic.title if topic else 'D I C T I O N N A I R E    V I S U E L',11,TEAL,'VB')
     text(c,24,50,title,20,INK,'VB',624)
-    text(c,765,39,'Sommaire',11,TEAL,'VB',95,'right')
-    link(c,1,0,0,W,65)
+    full_booklet = not preview_mode and pages[0][0]=='cover'
+    if full_booklet:
+        text(c,765,39,'Sommaire',11,TEAL,'VB',95,'right')
+        link(c,1,0,0,W,65)
     if kind=='toc':
         for i,(fr,en,num,major,color) in enumerate(data):
             x,y = 19+i//17*380,83+i%17*28
@@ -516,28 +520,30 @@ def draw(c,n,pages,quality,up,cut,preview_mode=False):
             text(c,x,y,word,9.4,INK,'VR',151)
             text(c,x+177,y,str(num+1),9,TEAL,'VB',22,'right')
             link(c,num,x,y-10,180,14)
-    if preview_mode:
+    if preview_mode or len(pages)==1:
         return
     box(c,24,573,744,1,'#D8E3E2')
-    for label,x,target in [('‹',24,n-1),('Sommaire',65,1),('›',743,n+1)]:
-        if target < len(pages):
+    for label,x,target in [('‹',24,n-1),('Sommaire',65,1 if full_booklet else -1),('›',743,n+1)]:
+        if 0 <= target < len(pages):
             text(c,x,596,label,16 if len(label)==1 else 10,TEAL,'VB')
             link(c,target,x-5,578,70 if len(label)>1 else 26,28)
-    for i,(label,_,num,_,_) in enumerate([item for item in pages[1][2] if item[0] in ('Index français','English index')]):
+    toc = pages[1][2] if full_booklet else []
+    for i,(label,_,num,_,_) in enumerate([item for item in toc if item[0] in ('Index français','English index')]):
         text(c,180+110*i,596,label,10,TEAL,'VB')
         link(c,num,176+110*i,578,105,28)
     text(c,700,596,f'{n+1} / {len(pages)}',11,GRAY,'VR',80,'right')
 
 
-def export(path, topics, up=1, cut=False, quality='standard', paper='Letter', scenes=True):
+def export(path, topics, up=1, cut=False, quality='standard', paper='Letter', scenes=True, *,
+           full_booklet=True):
     fonts()
-    pages,marks,starts = plan(topics,scenes)
+    pages,marks,starts = plan(topics,scenes,full_booklet=full_booklet)
     cut = cut and up>1
     sw,sh = PAPERS[paper]
     if up!=2:
         sw,sh = sh,sw
     cols,rows = (2,2) if up==4 else (1,up)
-    layout = sheets(len(pages),up) if cut else reader_sheets(len(pages),up,starts)
+    layout = sheets(len(pages),up) if cut else reader_sheets(len(pages),up,starts,cover=full_booklet)
     path = Path(path)
     with TemporaryDirectory(dir=path.parent) as tmp:
         target = Path(tmp)/'reader.pdf'
@@ -547,7 +553,7 @@ def export(path, topics, up=1, cut=False, quality='standard', paper='Letter', sc
             for slot,n in enumerate(slots):
                 if n is None:
                     continue
-                full = not cut and n==0
+                full = full_booklet and not cut and n==0
                 w,h = (sw,sh) if full else (sw/cols,sh/rows)
                 x,y = (slot%cols)*w, sh-(1+slot//cols)*h
                 scale = min(w/W,h/H)

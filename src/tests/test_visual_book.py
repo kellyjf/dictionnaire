@@ -2,7 +2,9 @@ import sqlite3
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
+from PIL import Image
 import pymupdf
 
 from storage import initialize_schema
@@ -74,6 +76,46 @@ class VisualEditionTests(unittest.TestCase):
         bike = Topic(25,'Vélo','Cycling',parts+[word],[])
         pages = topic_pages(bike,bike.terms)
         self.assertEqual(pages,[('bike','',parts),('glossary','Vélo',[word])])
+
+    def test_illustrated_booklet_and_single_page_handout(self):
+        self.topic.diagrams = False
+        with TemporaryDirectory() as folder, patch('visual_pdf.thumbnail',return_value=Image.new('RGB',(100,100),'teal')):
+            path = Path(folder)/'visual.pdf'
+            self.assertEqual(export(path,[self.topic]),5)
+            with pymupdf.open(path) as doc:
+                self.assertIn('Sommaire',doc[1].get_text())
+                self.assertIn('Index français',doc[3].get_text())
+                self.assertIn('English index',doc[4].get_text())
+                self.assertTrue(doc[2].get_links())
+                self.assertNotIn(b'/Sound',path.read_bytes())
+            self.assertEqual(export(path,[self.topic],full_booklet=False),1)
+            with pymupdf.open(path) as doc:
+                self.assertEqual(len(doc),1)
+                page = doc[0]
+                self.assertTrue(page.get_images())
+                self.assertFalse(page.annot_xrefs())
+                self.assertIn('ongle',page.get_text())
+                self.assertNotIn('Sommaire',page.get_text())
+                self.assertNotIn('1 / 1',page.get_text())
+
+    def test_handout_glossary_on_multiple_sheets(self):
+        terms = [Term(i,0,'',f'mot{i:04}','word',illustrated=False) for i in range(121)]
+        topic = Topic(1,'Corps','Body',terms,[])
+        with TemporaryDirectory() as folder:
+            path = Path(folder)/'handout.pdf'
+            for up in (2,4):
+                for cut in (False,True):
+                    with self.subTest(up=up,cut=cut):
+                        self.assertEqual(export(path,[topic],up,cut,paper='A4',full_booklet=False),5)
+                        with pymupdf.open(path) as doc:
+                            self.assertEqual(len(doc),(5+up-1)//up)
+                            labels = []
+                            for page in doc:
+                                self.assertNotIn('Sommaire',page.get_text())
+                                labels.extend(w[4] for w in page.get_text('words') if w[4].startswith('mot'))
+                                for link in page.get_links():
+                                    self.assertIn(link['page'],range(len(doc)))
+                            self.assertCountEqual(labels,[t.fr for t in terms])
 
     def test_reader_and_uneven_piles(self):
         self.topic.terms[0].illustrated = False

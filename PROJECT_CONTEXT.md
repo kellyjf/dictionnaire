@@ -15,15 +15,25 @@ of *penser à*. Keep direct links between these tools.
 
 ## Current handoff · 2026-12-29
 
+- **Suite handoff** · Start with the [shared handoff](https://github.com/kellyjf/french-suite/blob/main/HANDOFF.md)
+  and [local setup](docs/missions/suite.md). GitHub names changed while
+  checkout names, launchers and profile locations stayed in place.
+  The organizer's repository is `meetings`. Meeting Prep is a proposal.
+  Atlas already supplies missions and starters. Checked all 57 goals,
+  285 turns, 93 pattern links and 400 starter endings against a disposable
+  copy of the imported trial. The full catalog is absent from a fresh
+  installation. Keep the original Atlas sources and import keys intact.
+
 - **Dictionnaire release check** · This checkout contains the dictionary,
   expression editor, Nuances handout export and Phase 8 prototype. The
   standalone lesson app and shared packages are separate checkouts.
   After pulling, run `.venv/bin/python -m pip install -e .` and restart.
   No live library migration is required. Use the [suite setup](docs/missions/suite.md)
   for pack export and [full library backups](docs/library.md) for personal
-  expressions. Tested the release files on disposable copies with 448
-  offline tests and 186 focused checks at 2×. With the suite packages
-  unavailable, 90 checks passed and the pack-only test skipped.
+  expressions. All 455 offline tests and dependency checks passed on a
+  temporary checkout with a copy of the grammar database. The new tests
+  cover Nuances editing and visual handouts. No paid calls, deployment or
+  live data migration were needed.
 
 - **Nuances handouts** · In Export PDF, choose Current group and clear
   Cover, contents and index. At 1-up the dialog shows the layout page count.
@@ -44,6 +54,15 @@ of *penser à*. Keep direct links between these tools.
   offline pack refresh, publication, restore and 112 pilot PDF combinations.
   No live migration. Physical printing, an independent lesson, extended
   display, audio and Ubuntu checks remain open before any Phase 9 rollout.
+
+- **Nuances** · Edit → Fill blanks with OpenAI uses the group's rows as
+  context and leaves filled cells and summaries intact. Confirm deletion
+  for personal groups or hide and restore imports from the toolbar or
+  index menu. Deleted IDs stay reserved to avoid reusing artwork.
+  The editor stages image removal and regeneration until Save. Keep the
+  previous PNG in `exports/nuances/originals/` and update the library copy.
+  Passed 77 targeted tests including rollback and restart, plus 35 at 2×
+  with disposable databases and mocked OpenAI. Checked both languages at 800 × 560.
 
 - **Expressions** · Open Library → Expressions or add a phrase from a
   word’s Expressions tab. Edit any entry, including its optional source
@@ -293,6 +312,12 @@ of *penser à*. Keep direct links between these tools.
   budget before starting a paid run.
   [Generation and recovery](docs/reference.md#missing-robert-examples)
   explains the separate table, interruption handling and source checks.
+- **Visual PDFs** (2026-12-29) no longer embed pronunciation clips or
+  open a dedicated audio reader. Sound links were unreliable across PDF
+  viewers. Clear **Cover, contents and index** for a vocabulary handout.
+  Existing exports and cached recordings are unchanged. Passed 34 focused
+  tests. Verified sound-free booklets and handouts with the old audio
+  preference enabled in both languages at 800 × 560 on an in-memory library.
 - **Visual editor** (2026-12-24) opens from Tools and dictionary hits.
   `visual_browser.py` previews `visual_pdf.py` layouts. `visual_book.py` adds
   ten labels and saves an SQLite overlay per category on first edit.
@@ -351,6 +376,15 @@ Transfer teaching content through replaceable offline packs. Keep saved
 lessons self-contained and preserve existing Phase 8 workflows on copies.
 Launch specialist practice in Connecteurs or Phonique.
 
+Use **Meetings** for the organizer's packet app in new designs and
+**Meeting Prep** for the learner's private practice. The current planner
+and Phase 8 prototype still use the name Missions. A **mission** is a
+conversational goal, distinct from the theme, situation and strategy.
+Plan a Starters catalog of easy sentence openings and meeting-specific
+vocabulary packs for flashcards. In conversation and vocabulary review,
+track independent recall, assistance and recurring errors by skill.
+See the [personal practice proposal](docs/missions/suite.md#personal-practice-proposal).
+
 Use a light, full-page original scene for both unified visual reader covers.
 Keep chapter lists and sample plates off the cover. Link the whole cover to
 the contents. Keep one bilingual divider per major category with topic links.
@@ -359,6 +393,8 @@ entry when it teaches extra vocabulary or a different context, as in the
 shops section. Use compact lists for words without their own pictures.
 In visual previews and PDFs, group each word, IPA, translation, example
 and related vocabulary in a pale yellow box with a fine rounded border.
+Keep visual PDFs free of embedded audio. Default to including the cover,
+contents and both indexes, with a single checkbox to omit them for a handout.
 
 - Use PyQt5 on macOS and Ubuntu. Prefer one SQLite library and relative
   paths for large external media. Keep local settings, recent searches
@@ -409,6 +445,10 @@ and related vocabulary in a pale yellow box with a fine rounded border.
   Offer separate optional expression tables with meanings and examples
   and comma-separated collocations per member. Omit private source notes.
 - Keep the Nuances index resizable and remember local column widths.
+  Allow paid OpenAI completion of blank nuances and examples when editing.
+  Let users remove or regenerate illustrations in the group editor.
+  Preserve filled cells and both summaries. Confirm permanent deletion of
+  personal groups and allow imported groups to be hidden and restored.
   Let the tag column fill the remaining width.
   Show the other group members in place of the count. Use smaller type
   for member lists and CECR levels, with full details available on hover.
