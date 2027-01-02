@@ -1,5 +1,6 @@
 import sqlite3
 import unittest
+from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -7,9 +8,10 @@ from unittest.mock import patch
 from PIL import Image
 import pymupdf
 
+from booklet import PAPERS
 from storage import initialize_schema
 from visual_book import Scene, Term, Topic, load_topics
-from visual_pdf import export, page_terms, plan, topic_pages
+from visual_pdf import export, page_terms, plan, preview, topic_pages
 
 
 class VisualEditionTests(unittest.TestCase):
@@ -23,6 +25,48 @@ class VisualEditionTests(unittest.TestCase):
         db.execute("INSERT INTO mots_visuels VALUES(10,1,'ongle','nail','ongle')")
         db.commit()
         self.topic, = load_topics(db)
+
+    def assert_portrait(self,page,paper):
+        width,height = PAPERS[paper]
+        self.assertEqual(page.rotation,0)
+        self.assertLess(page.rect.width,page.rect.height)
+        self.assertAlmostEqual(page.rect.width,width,places=2)
+        self.assertAlmostEqual(page.rect.height,height,places=2)
+
+    def test_portrait_cards_and_panel_preview(self):
+        terms = [Term(i,0,'',f'mot{i}','word',file='test.png') for i in range(6)]
+        topic = Topic(1,'Corps','Body',terms,[])
+        page, = topic_pages(topic,terms)
+        with TemporaryDirectory() as folder, patch('visual_pdf.thumbnail',return_value=Image.new('RGB',(80,80),'teal')):
+            path = Path(folder)/'cards.pdf'
+            export(path,[topic],full_booklet=False)
+            with pymupdf.open(path) as doc:
+                self.assert_portrait(doc[0],'Letter')
+                words = [w for w in doc[0].get_text('words') if w[4].startswith('mot')]
+                self.assertEqual([w[4] for w in words],[t.fr for t in terms])
+                self.assertEqual(len({w[0] for w in words}),2)
+                self.assertEqual(len({w[1] for w in words}),3)
+            for up in (1,2,4):
+                with Image.open(BytesIO(preview(topic,page,up))) as image:
+                    self.assertEqual(image.width>image.height,up==2)
+
+    def test_portrait_scene_labels_surround_picture(self):
+        terms = [Term(i,0,'',f'mot{i}','word') for i in range(8)]
+        points = [(t,i%2,60+120*(i%4),120+240*(i//4)) for i,t in enumerate(terms)]
+        topic = Topic(8,'Commerces','Shops',terms,[Scene(9,'Rue',points)])
+        art = Image.new('RGB',(512,512),'teal'),0,0,512
+        with TemporaryDirectory() as folder, patch('visual_pdf.scene_art',return_value=art):
+            path = Path(folder)/'scene.pdf'
+            self.assertEqual(export(path,[topic],paper='A4',full_booklet=False),1)
+            with pymupdf.open(path) as doc:
+                page = doc[0]
+                self.assert_portrait(page,'A4')
+                picture, = page.get_image_info()
+                rect = pymupdf.Rect(picture['bbox'])
+                labels = [w for w in page.get_text('words') if w[4].startswith('mot')]
+                self.assertCountEqual([w[4] for w in labels],[t.fr for t in terms])
+                self.assertEqual(sum(w[3]<rect.y0 for w in labels),4)
+                self.assertEqual(sum(w[1]>rect.y1 for w in labels),4)
 
     def test_scene_edits(self):
         topic = self.topic
@@ -103,14 +147,15 @@ class VisualEditionTests(unittest.TestCase):
         topic = Topic(1,'Corps','Body',terms,[])
         with TemporaryDirectory() as folder:
             path = Path(folder)/'handout.pdf'
-            for up in (2,4):
-                for cut in (False,True):
+            for up in (1,2,4):
+                for cut in ((False,True) if up>1 else (False,)):
                     with self.subTest(up=up,cut=cut):
                         self.assertEqual(export(path,[topic],up,cut,paper='A4',full_booklet=False),5)
                         with pymupdf.open(path) as doc:
                             self.assertEqual(len(doc),(5+up-1)//up)
                             labels = []
                             for page in doc:
+                                self.assert_portrait(page,'A4')
                                 self.assertNotIn('Sommaire',page.get_text())
                                 labels.extend(w[4] for w in page.get_text('words') if w[4].startswith('mot'))
                                 for link in page.get_links():
@@ -129,6 +174,7 @@ class VisualEditionTests(unittest.TestCase):
                         self.assertEqual(len(doc),count)
                         self.assertIn('thumb',doc[4 % count].get_text())
                         for page in doc:
+                            self.assert_portrait(page,'Letter')
                             self.assertNotIn('ongle',page.get_text())
                             self.assertFalse(page.get_images())
                             self.assertTrue(page.get_links())

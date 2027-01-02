@@ -1,6 +1,6 @@
 # Dictionnaire project context
 
-Last updated 2026-12-29. Read this first when resuming work. See [AGENTS.md](AGENTS.md)
+Last updated 2027-01-02. Read this first when resuming work. See [AGENTS.md](AGENTS.md)
 for the standing instruction to update this file with every GitHub push.
 
 ## Purpose
@@ -13,7 +13,37 @@ checks its meaning and construction, then makes a card about the part worth
 remembering. For example, hiding *y* in *J’y pense* practices the complement
 of *penser à*. Keep direct links between these tools.
 
-## Current handoff · 2026-12-29
+## Current handoff · 2027-01-02
+
+- **Suite compatibility** · Dictionnaire and the bundled Voyelles command
+  now require Python 3.12 or newer. Reinstall both editable packages when
+  replacing an older environment, then refresh the shared command links.
+  No data migration is needed. All 467 offline tests and dependency checks
+  passed on macOS, including conjugations and portrait visual handouts.
+  Ubuntu, audible output and physical printing remain to verify.
+
+- **Verb conjugations** · Restart and use **Word → Conjugate** (Command/Ctrl+J)
+  on the selected verb or pronominal sense. The Mac library now has 7,695
+  cached tables covering all 4,314 dictionary verbs and the top 1,000
+  by book and film frequency. The CC0 catalog supplied 7,561 tables
+  directly. A further 133 use labeled patterns and *quérir* has only
+  its infinitive. [Setup and recovery](docs/reference.md#verb-conjugations)
+  covers bulk import and on-demand HTTPS lookup. The pre-import snapshot
+  is `data/before-conjugations-20261231-172743.db`. Verified all original
+  data and index pages matched it, plus SQLite integrity and foreign keys.
+  All 467 offline tests passed on macOS and ten focused tests passed at 2×.
+  Checked both languages, six live lookups on an empty copy and offline reuse.
+  Agreement can depend on context. Ubuntu and audible output remain untested.
+  No paid calls or Denver transfer.
+
+- **Visual dictionary printing** · The editor exports portrait Letter and A4
+  sheets at 1-, 2- and 4-up. `visual_pdf.py` reflows vocabulary, diagrams
+  and navigation for portrait pages. The preview follows the selected
+  layout. Re-export older selections to use it. Source PDFs and the catalog
+  are unchanged. Passed 30 visual, booklet and browser tests. Checked the
+  247-page default reader, 2-up reader, 4-up cut stacks and a vocabulary
+  handout for sheet size, links, text bounds and box overlaps. Physical
+  printing remains untested.
 
 - **Suite handoff** · Start with the [shared handoff](https://github.com/kellyjf/french-suite/blob/main/HANDOFF.md)
   and [local setup](docs/missions/suite.md). GitHub names changed while
@@ -393,6 +423,8 @@ entry when it teaches extra vocabulary or a different context, as in the
 shops section. Use compact lists for words without their own pictures.
 In visual previews and PDFs, group each word, IPA, translation, example
 and related vocabulary in a pale yellow box with a fine rounded border.
+Print visual dictionary exports on portrait Letter and A4 sheets at every
+page count per sheet. Stack two wide panels vertically for 2-up.
 Keep visual PDFs free of embedded audio. Default to including the cover,
 contents and both indexes, with a single checkbox to omit them for a handout.
 
@@ -424,6 +456,9 @@ contents and both indexes, with a single checkbox to omit them for a handout.
   tabs with only the verb form and count, e.g. *laver (3)* and *se laver (1)*.
   Keep original sense numbers and links. Use the matching example for
   playback and cards.
+  Show conjugation tables for dictionary verbs. Preload a bulk catalog
+  when possible, cover the 1,000 most common verbs and fetch missing
+  tables when requested.
   Browse and add expressions from the dictionary. Allow edits to every
   expression, including an optional source URL or written reference.
   Show a saved expression under each chosen word and retain the original

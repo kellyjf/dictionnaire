@@ -20,6 +20,7 @@ data/tessdata/
 sources/*.db*
 data/voices/
 sources/difficultes/
+/sources/conjugaisons/
 
 data/books/
 data/grammar-work/

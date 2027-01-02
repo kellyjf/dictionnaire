@@ -2,6 +2,8 @@
 from collections import defaultdict
 from functools import lru_cache
 from io import BytesIO
+from itertools import permutations
+from math import hypot
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -16,7 +18,7 @@ from booklet import IMAGE_PRESETS, PAPERS, reader_sheets, sheets, sort_key
 from visual_book import ROOT, Scene
 from visual_guides import CHAPTERS, cell_box
 
-W,H = 792,612
+PORTRAIT = PAPERS['Letter']
 INK,TEAL,BLUE,GRAY,WHITE = '#193647','#096C61','#426E98','#526978','#FFFFFF'
 SCENES = ROOT/'exports/visuals/scenes'
 
@@ -106,7 +108,7 @@ def variant_picture(c,t,rect,quality):
     c.saveState()
     path = c.beginPath()
     for i,(a,b) in enumerate(top+bottom[::-1]):
-        (path.lineTo if i else path.moveTo)(ox+a*scale,H-oy-b*scale)
+        (path.lineTo if i else path.moveTo)(ox+a*scale,-oy-b*scale)
     path.close()
     c.clipPath(path,stroke=0)
     picture(c,artwork(ROOT/t.file),(ox,oy,600*scale,900*scale),quality,True)
@@ -114,7 +116,7 @@ def variant_picture(c,t,rect,quality):
     return ox,oy,scale
 
 
-def bike_marker(c,t,im,x,y,variant=None):
+def bike_marker(c,t,im,rect,variant=None):
     if t.custom or t.image < 90000 or not t.file:
         return
     from cycling_reference import FRAME, WHEELS, DRIVE, VARIANTS
@@ -124,9 +126,10 @@ def bike_marker(c,t,im,x,y,variant=None):
         if idx >= len(labels):
             return
         _,_,a,b,*_ = labels[idx]
-        scale = min(235/im.width,105/im.height)
-        mx = x+121.5+(a/800-.5)*im.width*scale
-        my = y+53.5+(b/533.33-.5)*im.height*scale
+        x,y,w,h = rect
+        scale = min(w/im.width,h/im.height)
+        mx = x+w/2+(a/800-.5)*im.width*scale
+        my = y+h/2+(b/533.33-.5)*im.height*scale
     elif variant and idx < 6:
         top,bottom,*_ = VARIANTS[page-7]
         a,b,*_ = (top+bottom)[idx]
@@ -136,7 +139,7 @@ def bike_marker(c,t,im,x,y,variant=None):
         return
     c.setFillColor(HexColor('#CE472F'))
     c.setStrokeColor(HexColor(WHITE))
-    c.circle(mx,H-my,3,fill=1)
+    c.circle(mx,-my,3,fill=1)
 
 
 def picture(c, im, rect, quality, large=False):
@@ -146,7 +149,7 @@ def picture(c, im, rect, quality, large=False):
     im.thumbnail((cap,cap),Image.Resampling.LANCZOS)
     buf = BytesIO()
     im.save(buf,'JPEG',quality=q,optimize=True)
-    c.drawImage(ImageReader(buf),x,H-y-h,w,h,preserveAspectRatio=True,anchor='c')
+    c.drawImage(ImageReader(buf),x,-y-h,w,h,preserveAspectRatio=True,anchor='c')
 
 
 def text(c,x,y,s,size=12,color=INK,font='VR',width=None,align='left'):
@@ -157,12 +160,12 @@ def text(c,x,y,s,size=12,color=INK,font='VR',width=None,align='left'):
         size = min(size,size*width/max(1,pdfmetrics.stringWidth(s,font,size)))
     c.setFillColor(HexColor(color))
     c.setFont(font,size)
-    {'left':c.drawString,'center':c.drawCentredString,'right':c.drawRightString}[align](x,H-y,s)
+    {'left':c.drawString,'center':c.drawCentredString,'right':c.drawRightString}[align](x,-y,s)
 
 
 def box(c,x,y,w,h,color):
     c.setFillColor(HexColor(color))
-    c.rect(x,H-y-h,w,h,stroke=0,fill=1)
+    c.rect(x,-y-h,w,h,stroke=0,fill=1)
 
 
 def vocabulary_box(c, x, y, width, height):
@@ -170,52 +173,98 @@ def vocabulary_box(c, x, y, width, height):
     c.setFillColor(HexColor('#FFFBE9'))
     c.setStrokeColor(HexColor('#E5DCB7'))
     c.setLineWidth(.55)
-    c.roundRect(x, H-y-height, width, height, 6, stroke=1, fill=1)
+    c.roundRect(x, -y-height, width, height, 6, stroke=1, fill=1)
 
 
 def link(c,n,x,y,w,h):
-    c.linkRect('',f'p{n}',(x,H-y-h,x+w,H-y),relative=1,thickness=0)
+    c.linkRect('',f'p{n}',(x,-y-h,x+w,-y),relative=1,thickness=0)
 
 
 def leader(c,x,y,px,py):
     for color,weight in [(WHITE,2.8),(TEAL,1.05)]:
         c.setLineWidth(weight)
         c.setStrokeColor(HexColor(color))
-        c.line(x,H-y,px,H-py)
+        c.line(x,-y,px,-py)
     c.setFillColor(HexColor(TEAL))
     c.setStrokeColor(HexColor(WHITE))
-    c.circle(px,H-py,3.6,stroke=1,fill=1)
+    c.circle(px,-py,3.6,stroke=1,fill=1)
 
 
-def diagram(c,scene,quality):
+def scene_rows(c,points,w,h):
+    """Use the space above and below a portrait illustration for up to four labels each."""
+    points.sort(key=lambda p:p[2])
+    half = (len(points)+1)//2
+    for row,y in ((points[:half],89),(points[half:],h-113)):
+        if not row:
+            continue
+        step = (w-36)/len(row)
+        room = min(192,step-24)
+        xs = [18+(j+.5)*step for j in range(len(row))]
+        edge = y+52 if y<h/2 else y
+        # The shortest assignment avoids crossed leaders even for clustered points.
+        def length(order):
+            return sum(hypot(x-px,edge-py) for x,(_,px,py) in zip(xs,order))
+        for x,(t,px,py) in zip(xs,min(permutations(row),key=length)):
+            leader(c,x,edge,px,py)
+            vocabulary_box(c,x-room/2-7,y,room+14,52)
+            text(c,x,y+16,t.fr,14,INK,'VB',room,'center')
+            text(c,x,y+31,t.en,11,BLUE,'VI',room,'center')
+            if t.ipa:
+                text(c,x,y+45,f'/{t.ipa}/',10,GRAY,'VR',room,'center')
+
+
+def diagram(c,scene,quality,w,h):
+    portrait = w<h
+    center = h/2+7
     im,ox,oy,height = scene_art(scene)
-    width = 396 if scene.related else 446
-    scale = width/max(height,512)
-    left = (W-512*scale)/2
-    top = 313-height*scale/2
-    picture(c,im,((W-width)/2,313-width/2,width,width),quality,True)
-    margin = (W-width)/2-9
+    source_width = 512  # Scene coordinates are measured on the original sheet.
+    # Keep side labels on the full figures (Saluer and the two Tenue plates)
+    # so leaders stay clear of faces. Only trim the blank side gutters.
+    figure = scene.number in (3,6,7)
+    rows = portrait and not figure and not scene.related and len(scene.points)<=8
+    if rows:
+        width = 490
+    elif portrait:
+        width,gap,floor = (278,104,667) if scene.related else (336,100,690)
+        if figure:
+            trim = round(80*im.width/source_width)
+            im = im.crop((trim,0,im.width-trim,im.height))
+            ox += 80
+            source_width -= 160
+    else:
+        width,gap,floor = (396,81,497) if scene.related else (446,65,520)
+    scale = min(width/source_width,(490 if portrait else width)/height)
+    left = (w-source_width*scale)/2
+    top = center-height*scale/2
+    picture(c,im,(left,top,source_width*scale,height*scale),quality,True)
+    if rows:
+        points = [(t,left+(x-ox)*scale,top+(y-oy)*scale) for t,_,x,y in scene.points]
+        scene_rows(c,points,w,h)
+        return
+    margin = (w-width)/2-9
     for side in (0,1):
         points = sorted([p for p in scene.points if p[1]==side],key=lambda p:p[-1])
-        start = W-margin if side else margin
+        start = w-margin if side else margin
         tx,align = (start+7,'left') if side else (start-7,'right')
         room = margin-23
         # Stay close to the object while reserving room for the remaining labels.
-        gap = 81 if scene.related else 65
-        floor = 497 if scene.related else 520
         next_y = 90
         for j,(t,_,x,y) in enumerate(points):
             px,py = left+(x-ox)*scale,top+(y-oy)*scale
             latest = floor-(len(points)-1-j)*gap
-            ideal = py*.72 + .28*(300+(j-(len(points)-1)/2)*gap)
+            ideal = py*.72 + .28*(center-13+(j-(len(points)-1)/2)*gap)
             line_y = max(next_y,min(ideal,latest))
             next_y = line_y+gap
             leader(c,start,line_y,px,py)
             related = scene.related.get(t.uid,())
             if scene.related:
-                bottom = 31 if t.example else 17
+                lines = simpleSplit(t.example,'VR',10,room) if portrait else [t.example]
+                if len(lines)>2:
+                    lines = [lines[0],' '.join(lines[1:])]
+                extra = 11 if len(lines)>1 else 0
+                bottom = 31+extra if t.example else 17
                 if related:
-                    bottom = 45+12*(len(related)-1)
+                    bottom = 45+extra+12*(len(related)-1)
             else:
                 bottom = 32 if t.ipa else 18
             vocabulary_box(c, start if side else 9, line_y-12, room+14, bottom+19)
@@ -228,9 +277,10 @@ def diagram(c,scene,quality):
                 ipa_width = min(room*.49,pdfmetrics.stringWidth(sound,'VR',10))
                 text(c,tx,line_y+17,t.en,11,BLUE,'VI',room-ipa_width-4,align)
                 text(c,other,line_y+17,sound,10,GRAY,'VR',ipa_width,other_align)
-                text(c,tx,line_y+31,t.example,10,INK,'VR',room,align)
+                for row,line in enumerate(lines):
+                    text(c,tx,line_y+31+row*11,line,10,INK,'VR',room,align)
                 for row,a in enumerate(related):
-                    yy = line_y+45+row*12
+                    yy = line_y+45+extra+row*12
                     label = f'{a.fr}  /{a.ipa}/' if a.ipa else a.fr
                     fr_width = pdfmetrics.stringWidth(label,'VB',10)
                     en_width = pdfmetrics.stringWidth(a.en,'VI',10)
@@ -314,23 +364,25 @@ def topic_pages(topic, terms, scenes=True):
     return pages
 
 
-def glossary_page(c,terms):
+def glossary_page(c,terms,w,h):
     # Text-only entries share a dense bilingual list, with no empty picture area.
-    cols = (len(terms)+9)//10
-    width = (W-48)/cols
+    rows,step = (15,44) if w<h else (10,49)
+    cols = (len(terms)+rows-1)//rows
+    width = (w-48)/cols
     for i,t in enumerate(terms):
-        x,y = 24+(i//10)*width,76+(i%10)*49
-        vocabulary_box(c,x,y,width-5,45)
-        text(c,x+7,y+15,t.fr,12,INK,'VB',width-18)
-        text(c,x+7,y+28,t.en,11,BLUE,'VI',width-18)
+        x,y = 24+(i//rows)*width,76+(i%rows)*step
+        vocabulary_box(c,x,y,width-5,step-4)
+        text(c,x+7,y+13,t.fr,12,INK,'VB',width-18)
+        text(c,x+7,y+25,t.en,11,BLUE,'VI',width-18)
         if t.ipa:
-            text(c,x+7,y+40,'/'+t.ipa+'/',10,GRAY,'VR',width*.43 if t.example else width-18)
-        text(c,x+width-11,y+40,t.example,10,INK,'VR',width*.48 if t.ipa else width-18,'right')
+            text(c,x+7,y+36,'/'+t.ipa+'/',10,GRAY,'VR',width*.43 if t.example else width-18)
+        text(c,x+width-11,y+36,t.example,10,INK,'VR',width*.48 if t.ipa else width-18,'right')
 
 
-def bike_page(c,terms,quality):
+def bike_page(c,terms,quality,w,h):
     """One illustration per original plate, with editable labels at its measured points."""
     from cycling_reference import FRAME, WHEELS, DRIVE, VARIANTS
+    portrait = w<h
     first = terms[0]
     plate = first.cell//100
     if plate<3:
@@ -340,14 +392,16 @@ def bike_page(c,terms,quality):
         crop = tuple(v/d for v,d in zip(bounds,(800,533.33,800,533.33)))
         im = artwork(ROOT/first.file,crop)
         # Leave a gutter between the wheels and the side labels.
-        scale = min(496/(bounds[2]-bounds[0]),330/(bounds[3]-bounds[1]))
-        ox = (W-(bounds[0]+bounds[2])*scale)/2
-        oy = 309-(bounds[1]+bounds[3])*scale/2
-        picture(c,im,(148,144,496,330),quality,True)
+        width,height,center = (394,262,385) if portrait else (496,330,309)
+        scale = min(width/(bounds[2]-bounds[0]),height/(bounds[3]-bounds[1]))
+        ox = (w-(bounds[0]+bounds[2])*scale)/2
+        oy = center-(bounds[1]+bounds[3])*scale/2
+        picture(c,im,((w-width)/2,center-height/2,width,height),quality,True)
     else:
         top,bottom,*_ = VARIANTS[plate-7]
         labels = [('T' if i<3 else 'B',0,x,y) for i,(x,y,*_) in enumerate(top+bottom)]
-        ox,oy,scale = variant_picture(c,first,(87,143,618,304),quality)
+        rect = (28,220,w-56,300) if portrait else (87,143,618,304)
+        ox,oy,scale = variant_picture(c,first,rect,quality)
     # The bike name and variant sentence are shared by the whole plate.
     names = []
     next_y = {'L':138,'R':138}
@@ -358,19 +412,34 @@ def bike_page(c,terms,quality):
             continue
         side,pos,a,b,*_ = labels[idx]
         if side in ('T','B'):
-            x = (151,396,641)[idx%3] if plate>=7 else pos*W/1120
-            y = 99 if side=='T' else (477 if plate>=7 else 521)
+            if portrait:
+                row = [i for i,label in enumerate(labels) if label[0]==side]
+                inset = 106 if plate<3 and side=='B' else 18
+                step = (w-2*inset)/len(row)
+                x = inset+(row.index(idx)+.5)*step
+                top_y,bottom_y = (155,590) if plate>=7 else (128,645)
+                y = top_y if side=='T' else bottom_y
+                room = step-22
+            else:
+                x = (151,396,641)[idx%3] if plate>=7 else pos*w/1120
+                y = 99 if side=='T' else (477 if plate>=7 else 521)
+                room = 200 if plate>=7 else 78
             align = 'center'
             lx,ly = x,y+21 if side=='T' else y-23
-            room = 200 if plate>=7 else 78
             box_left = x-room/2-6
         else:
-            x = 134 if side=='L' else W-134
-            y = max(next_y[side],138+(pos-150)*.74)
-            next_y[side] = y+49
+            room = 82 if portrait else 118
+            x = 16+room if side=='L' else w-16-room
+            if portrait:
+                # The rim sits above the tire marker on the narrower wheel plate.
+                if plate==1 and idx<2:
+                    pos = labels[1-idx][1]
+                y = 190+(pos-150)*(.80 if plate==1 else .95)
+            else:
+                y = max(next_y[side],138+(pos-150)*.74)
+                next_y[side] = y+49
             align = 'right' if side=='L' else 'left'
             lx,ly = x+6 if side=='L' else x-6,y
-            room = 118
             box_left = lx-room-12 if side=='L' else lx
         leader(c,lx,ly,ox+a*scale,oy+b*scale)
         vocabulary_box(c,box_left,y-23,room+12,44)
@@ -381,45 +450,52 @@ def bike_page(c,terms,quality):
     label = '     ·     '.join('  '.join(filter(None,(t.fr, '/'+t.ipa+'/' if t.ipa else '',t.en))) for t in names)
     example = '   ·   '.join(dict.fromkeys(t.example for t in terms if t.example))
     if label or example:
-        width = min(734,max(pdfmetrics.stringWidth(label,'VB',12),pdfmetrics.stringWidth(example,'VR',12)))
-        y = 508 if plate>=7 else 546
+        width = min(w-58,max(pdfmetrics.stringWidth(label,'VB',12),pdfmetrics.stringWidth(example,'VR',12)))
+        y = h-(104 if plate>=7 else 90) if portrait else (508 if plate>=7 else 546)
         stacked = plate>=7 and label and example
-        vocabulary_box(c,(W-width)/2-10,y,width+20,46 if stacked else 22)
+        vocabulary_box(c,(w-width)/2-10,y,width+20,46 if stacked else 22)
         if stacked:
-            text(c,W/2,y+17,label,12,TEAL,'VB',width,'center')
-            text(c,W/2,y+35,example,12,INK,'VR',width,'center')
+            text(c,w/2,y+17,label,12,TEAL,'VB',width,'center')
+            text(c,w/2,y+35,example,12,INK,'VR',width,'center')
         else:
-            text(c,W/2,y+15,'   ·   '.join(filter(None,(label,example))),12,TEAL,'VB',width,'center')
+            text(c,w/2,y+15,'   ·   '.join(filter(None,(label,example))),12,TEAL,'VB',width,'center')
 
 
-def cards_page(c,cards,quality):
+def cards_page(c,cards,quality,w,h):
+    cols,step = (2,222) if w<h else (3,245)
+    width = (w-40)/cols-8
+    room = width-18
     for i,card in enumerate(cards):
-        x,y = 24+(i%3)*250,80+(i//3)*245
+        x,y = 24+(i%cols)*(width+8),76+(i//cols)*step
         t = card[0]
-        vocabulary_box(c,x,y+110,243,124)
+        vocabulary_box(c,x,y+110,width,step-117)
         im = thumbnail(t)
         if im:
-            rect = (x+4,y+1,235,105)
+            rect = (x+4,y+1,width-8,105)
             if 90700<=t.image<91000 and not t.custom:
                 variant = variant_picture(c,t,rect,quality)
-                bike_marker(c,t,im,x,y,variant)
+                bike_marker(c,t,im,rect,variant)
             else:
                 picture(c,im,rect,quality)
-                bike_marker(c,t,im,x,y)
-        ty = y+129 if im else y+83
-        text(c,x+9,ty,t.fr,14,INK,'VB',225)
-        text(c,x+9,ty+17,t.en,11,BLUE,'VI',135 if t.ipa else 222)
+                bike_marker(c,t,im,rect)
+        ty = y+126
+        text(c,x+9,ty,t.fr,14,INK,'VB',room)
+        text(c,x+9,ty+17,t.en,11,BLUE,'VI',room*.60 if t.ipa else room)
         if t.ipa:
-            text(c,x+235,ty+17,'/'+t.ipa+'/',10,GRAY,'VR',83,'right')
+            text(c,x+width-9,ty+17,'/'+t.ipa+'/',10,GRAY,'VR',room*.37,'right')
         size = 10
-        while size>6 and len(simpleSplit(t.example,'VR',size,222))>3:
+        while size>6 and len(simpleSplit(t.example,'VR',size,room))>3:
             size -= .5
-        for j,line in enumerate(simpleSplit(t.example,'VR',size,222)):
-            text(c,x+9,ty+34+j*(size+1),line,size,INK,'VR',225)
+        lines = simpleSplit(t.example,'VR',size,room)
+        if len(lines)>3:
+            lines = lines[:2]+[' '.join(lines[2:])]
+        for j,line in enumerate(lines):
+            text(c,x+9,ty+34+j*(size+1),line,size,INK,'VR',room)
         for j,a in enumerate(card[1:]):
             label = f'{a.fr}  /{a.ipa}/' if a.ipa else a.fr
-            text(c,x+9,y+207+15*j,label,10,TEAL,'VB',113)
-            text(c,x+235,y+207+15*j,a.en,10,BLUE,'VI',104,'right')
+            baseline = y+step-28+14*j
+            text(c,x+9,baseline,label,10,TEAL,'VB',room*.51)
+            text(c,x+width-9,baseline,a.en,10,BLUE,'VI',room*.46,'right')
 
 
 def plan(topics, scenes=True, *, full_booklet=True):
@@ -464,74 +540,99 @@ def plan(topics, scenes=True, *, full_booklet=True):
     return pages,marks,starts
 
 
-def draw(c,n,pages,quality,up,cut,preview_mode=False):
-    kind,title,data,topic,tint = pages[n]
-    if kind=='cover':
-        box(c,0,0,W,H,'#EEF5F3')
-        box(c,36,44,720,523,WHITE)
-        first = next((p[2] for p in pages if p[0]=='scene'),None)
-        if first:
-            picture(c,scene_art(first)[0],(395,85,338,409),quality,True)
-        else:
-            term = next((p[2][0] if p[0]=='bike' else p[2][0][0]
-                         for p in pages if p[0] in ('bike','terms')),None)
-            if term and 90700<=term.image<91000 and not term.custom:
-                variant_picture(c,term,(395,85,338,409),quality)
-            elif term:
-                picture(c,thumbnail(term),(395,85,338,409),quality,True)
+def page_size(up,full=False):
+    """Only the two half-sheet panels are wider than they are tall."""
+    return PORTRAIT[::-1] if up==2 and not full else PORTRAIT
+
+
+def cover(c,pages,quality,cut,w,h):
+    box(c,0,0,w,h,'#EEF5F3')
+    box(c,36,44,w-72,h-89,WHITE)
+    rect = (96,192,420,420) if w<h else (395,85,338,409)
+    first = next((p[2] for p in pages if p[0]=='scene'),None)
+    if first:
+        picture(c,scene_art(first)[0],rect,quality,True)
+    else:
+        term = next((p[2][0] if p[0]=='bike' else p[2][0][0]
+                     for p in pages if p[0] in ('bike','terms')),None)
+        if term and 90700<=term.image<91000 and not term.custom:
+            variant_picture(c,term,rect,quality)
+        elif term:
+            picture(c,thumbnail(term),rect,quality,True)
+    topics = [p for p in pages[1][2] if not p[3]]
+    caption = topics[0][0] if len(topics)==1 else f'{len(topics)} thèmes   ·   {len(pages)} pages'
+    if w<h:
+        text(c,w/2,89,'F R A N Ç A I S    /    E N G L I S H',11,TEAL,'VB',align='center')
+        text(c,w/2,139,'Dictionnaire visuel',40,INK,'VB',w-120,'center')
+        text(c,w/2,172,caption,17,GRAY,'VR',w-120,'center')
+        text(c,w/2,660,'Sommaire   →',15,TEAL,'VB',align='center')
+    else:
         text(c,65,114,'F R A N Ç A I S    /    E N G L I S H',11,TEAL,'VB')
         text(c,62,212,'Dictionnaire',45,INK,'VB',325)
         text(c,62,262,'visuel',45,TEAL,'VB')
-        topics = [p for p in pages[1][2] if not p[3]]
-        text(c,65,307,topics[0][0] if len(topics)==1 else f'{len(topics)} thèmes   ·   {len(pages)} pages',17,GRAY,'VR',310)
+        text(c,65,307,caption,17,GRAY,'VR',310)
         text(c,65,464,'Sommaire   →',15,TEAL,'VB')
-        if cut:
-            text(c,65,526,'Recto simple · Couper puis empiler de gauche à droite, rangée du haut en premier.',11)
-            text(c,65,544,'Print single-sided. Cut, then stack left to right, top row first.',10,BLUE,'VI')
-        link(c,1,0,0,W,H)
+    if cut:
+        text(c,w/2,h-86,'Recto simple · Couper puis empiler de gauche à droite, rangée du haut en premier.',
+             11,INK,'VR',w-112,'center')
+        text(c,w/2,h-68,'Print single-sided. Cut, then stack left to right, top row first.',
+             10,BLUE,'VI',w-112,'center')
+    link(c,1,0,0,w,h)
+
+
+def draw(c,n,pages,quality,size,cut,preview_mode=False):
+    kind,title,data,topic,tint = pages[n]
+    w,h = size
+    # Anchor each panel at its top left. Helpers measure down from that origin.
+    c.translate(0,h)
+    if kind=='cover':
+        cover(c,pages,quality,cut,w,h)
         return
-    box(c,0,0,W,65,tint or '#DEEFEB')
-    text(c,25,23,topic.title if topic else 'D I C T I O N N A I R E    V I S U E L',11,TEAL,'VB')
-    text(c,24,50,title,20,INK,'VB',624)
+    box(c,0,0,w,65,tint or '#DEEFEB')
+    text(c,25,23,topic.title if topic else 'D I C T I O N N A I R E    V I S U E L',11,TEAL,'VB',w-168)
+    text(c,24,50,title,20,INK,'VB',w-168)
     full_booklet = not preview_mode and pages[0][0]=='cover'
     if full_booklet:
-        text(c,765,39,'Sommaire',11,TEAL,'VB',95,'right')
-        link(c,1,0,0,W,65)
+        text(c,w-27,39,'Sommaire',11,TEAL,'VB',95,'right')
+        link(c,1,0,0,w,65)
     if kind=='toc':
+        rows,step,width = (33,20,w-44) if w<h else (17,28,365)
         for i,(fr,en,num,major,color) in enumerate(data):
-            x,y = 19+i//17*380,83+i%17*28
+            x,y = 22+i//rows*(width+15),79+i%rows*step
             if major:
-                box(c,x,y,365,25,color)
-            text(c,x+(7 if major else 19),y+16,fr,11,TEAL if major else INK,'VB',177)
-            text(c,x+201,y+16,en,10,BLUE,'VI',123)
-            text(c,x+357,y+16,str(num+1),10,TEAL,'VB',28,'right')
-            link(c,num,x,y,365,25)
+                box(c,x,y,width,step-2,color)
+            baseline = y+step/2+3
+            text(c,x+(7 if major else 19),baseline,fr,11,TEAL if major else INK,'VB',width*.48)
+            text(c,x+width*.55,baseline,en,10,BLUE,'VI',width*.45-42)
+            text(c,x+width-8,baseline,str(num+1),10,TEAL,'VB',28,'right')
+            link(c,num,x,y,width,step-2)
     if kind=='scene':
-        diagram(c,data,quality)
+        diagram(c,data,quality,w,h)
     if kind=='glossary':
-        glossary_page(c,data)
+        glossary_page(c,data,w,h)
     if kind=='bike':
-        bike_page(c,data,quality)
+        bike_page(c,data,quality,w,h)
     if kind=='terms':
-        cards_page(c,data,quality)
+        cards_page(c,data,quality,w,h)
     if kind=='index':
+        rows = 46 if w<h else 34
         for i,(word,num) in enumerate(data):
-            x,y = 22+i//34*189,86+i%34*14.4
+            x,y = 22+i//rows*189,86+i%rows*14.4
             text(c,x,y,word,9.4,INK,'VR',151)
             text(c,x+177,y,str(num+1),9,TEAL,'VB',22,'right')
             link(c,num,x,y-10,180,14)
     if preview_mode or len(pages)==1:
         return
-    box(c,24,573,744,1,'#D8E3E2')
-    for label,x,target in [('‹',24,n-1),('Sommaire',65,1 if full_booklet else -1),('›',743,n+1)]:
+    box(c,24,h-39,w-48,1,'#D8E3E2')
+    for label,x,target in [('‹',24,n-1),('Sommaire',65,1 if full_booklet else -1),('›',w-49,n+1)]:
         if 0 <= target < len(pages):
-            text(c,x,596,label,16 if len(label)==1 else 10,TEAL,'VB')
-            link(c,target,x-5,578,70 if len(label)>1 else 26,28)
+            text(c,x,h-16,label,16 if len(label)==1 else 10,TEAL,'VB')
+            link(c,target,x-5,h-34,70 if len(label)>1 else 26,28)
     toc = pages[1][2] if full_booklet else []
     for i,(label,_,num,_,_) in enumerate([item for item in toc if item[0] in ('Index français','English index')]):
-        text(c,180+110*i,596,label,10,TEAL,'VB')
-        link(c,num,176+110*i,578,105,28)
-    text(c,700,596,f'{n+1} / {len(pages)}',11,GRAY,'VR',80,'right')
+        text(c,180+110*i,h-16,label,10,TEAL,'VB')
+        link(c,num,176+110*i,h-34,105,28)
+    text(c,w-92,h-16,f'{n+1} / {len(pages)}',11,GRAY,'VR',80,'right')
 
 
 def export(path, topics, up=1, cut=False, quality='standard', paper='Letter', scenes=True, *,
@@ -540,8 +641,6 @@ def export(path, topics, up=1, cut=False, quality='standard', paper='Letter', sc
     pages,marks,starts = plan(topics,scenes,full_booklet=full_booklet)
     cut = cut and up>1
     sw,sh = PAPERS[paper]
-    if up!=2:
-        sw,sh = sh,sw
     cols,rows = (2,2) if up==4 else (1,up)
     layout = sheets(len(pages),up) if cut else reader_sheets(len(pages),up,starts,cover=full_booklet)
     path = Path(path)
@@ -556,14 +655,15 @@ def export(path, topics, up=1, cut=False, quality='standard', paper='Letter', sc
                 full = full_booklet and not cut and n==0
                 w,h = (sw,sh) if full else (sw/cols,sh/rows)
                 x,y = (slot%cols)*w, sh-(1+slot//cols)*h
-                scale = min(w/W,h/H)
+                pw,ph = page_size(up,full)
+                scale = min(w/pw,h/ph)
                 c.bookmarkPage(f'p{n}',fit='XYZ',left=x,top=y+h,zoom=0)
                 if n in starts:
                     c.bookmarkPage(f'chapter{n}',fit='XYZ',left=x,top=y+h,zoom=0)
                 c.saveState()
-                c.translate(x+(w-W*scale)/2,y+(h-H*scale)/2)
+                c.translate(x+(w-pw*scale)/2,y+(h-ph*scale)/2)
                 c.scale(scale,scale)
-                draw(c,n,pages,quality,up,cut)
+                draw(c,n,pages,quality,(pw,ph),cut)
                 c.restoreState()
             if cut:
                 c.setStrokeColor(HexColor('#95A4A5'))
@@ -581,17 +681,18 @@ def export(path, topics, up=1, cut=False, quality='standard', paper='Letter', sc
     return len(pages)
 
 
-def preview(topic,page):
+def preview(topic,page,up=1):
     """Render the same logical page without writing a temporary edition."""
     import pymupdf
     fonts()
     buf = BytesIO()
-    canvas = Canvas(buf,pagesize=(W,H))
+    size = page_size(up)
+    canvas = Canvas(buf,pagesize=size)
     canvas.bookmarkPage('p0')
     canvas.bookmarkPage('p1')
     kind,title,data = page
     pages = [None,('toc','',[],None,None),(kind,title,data,topic,'#DEEFEB')]
-    draw(canvas,2,pages,'standard',1,False,preview_mode=True)
+    draw(canvas,2,pages,'standard',size,False,preview_mode=True)
     canvas.showPage()
     canvas.save()
     with pymupdf.open(stream=buf.getvalue(),filetype='pdf') as doc:

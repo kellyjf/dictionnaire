@@ -29,7 +29,7 @@ To refresh existing PDFs, run `.venv/bin/python src/build_voyelles_guide.py --ma
 ## Install from the extracted ZIP
 
 Keep this folder named `voyelles` beside `docs` and `data`. Run the commands from its parent directory.
-Use Python 3.11 or 3.12 with a desktop environment and microphone access.
+Use Python 3.12 or newer with a desktop environment and microphone access.
 
 ### macOS and Ubuntu
 

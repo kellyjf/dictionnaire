@@ -136,7 +136,7 @@ Use `python src/transfer.py` without flags to build a full private archive
 on a working machine. It includes source, database snapshots, grammar and
 the four grammar viewer PDFs and original Le Robert PDF when present. It excludes credentials, virtual environments,
 Git history, OCR caches and downloaded voices. Extract into an empty directory.
-Use Python 3.10 or newer with venv and SQLite FTS5. A desktop session with
+Use Python 3.12 or newer with venv and SQLite FTS5. A desktop session with
 the Qt XCB libraries is required for the GUI.
 
 ```sh

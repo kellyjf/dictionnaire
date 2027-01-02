@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "voyelles"
 version = "0.0.0+local"
 description = "Offline French pronunciation practice"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 dynamic = ["dependencies"]
 
 [project.scripts]

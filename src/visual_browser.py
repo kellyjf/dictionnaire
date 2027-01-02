@@ -174,6 +174,7 @@ class VisualBrowser(QMainWindow):
         box.addLayout(bottom)
         self.paper = QComboBox()
         self.paper.addItems(['Letter','A4'])
+        self.paper.setToolTip(tr('Les feuilles sont au format portrait.','All sheets print in portrait.'))
         self.up = QComboBox()
         for n in (1,2,4):
             self.up.addItem(ui('1 page par feuille') if n==1 else ui('{} pages par feuille').format(n), n)
@@ -215,6 +216,7 @@ class VisualBrowser(QMainWindow):
         self.table.currentCellChanged.connect(self.follow_term)
         self.search.textChanged.connect(self.filter)
         self.page.currentIndexChanged.connect(lambda _:self.timer.start())
+        self.up.currentIndexChanged.connect(lambda _:self.timer.start())
         if self.topics:
             last = self.settings.value('visual/topic',1,type=int) if self.settings is not None else 1
             self.sections.setCurrentRow(next((i for i,t in enumerate(self.topics) if t.id==last),0))
@@ -439,7 +441,7 @@ class VisualBrowser(QMainWindow):
         self.pix = QPixmap()
         if self.pages:
             try:
-                self.pix.loadFromData(preview(self.topic,self.pages[self.page.currentIndex()]))
+                self.pix.loadFromData(preview(self.topic,self.pages[self.page.currentIndex()],self.up.currentData()))
             except (OSError,ValueError,RuntimeError) as exc:
                 self.preview.setText(str(exc))
                 return

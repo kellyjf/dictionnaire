@@ -23,6 +23,9 @@ an optional source link or written reference and show the expression
 under each chosen word. Preserve the original when editing imported text.
 Keep the `dictionnaire` command linked to the checkout through the root
 `pyproject.toml`. Preserve direct launches with `python src/gui.py`.
+Offer conjugation tables for dictionary verbs. Preload a bulk catalog
+when available, cover the 1,000 most common verbs and load missing
+tables on demand.
 
 For Nuances, keep tags independent of the primary chapter. Show row and
 group counts and copy active browser filters to the booklet dialog. In
@@ -83,6 +86,8 @@ language index. Preserve both full and compact readers.
 Group body vocabulary around the diagrams. Repeat a visual entry when it
 adds vocabulary or a distinct context, as in the shops section. Set text-only
 words in compact lists.
+Use portrait sheets for all visual dictionary printouts on Letter and A4.
+Stack the two half pages vertically for 2-up printing.
 Keep visual dictionary PDFs free of embedded audio. Include the cover,
 contents and both indexes by default and let users omit them for handouts.
 

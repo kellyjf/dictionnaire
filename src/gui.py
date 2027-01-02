@@ -242,6 +242,11 @@ class Dictionary(QMainWindow):
         self.visual_view = None
         self.visual_button.clicked.connect(self.open_first_visual)
         bar.addWidget(self.visual_button)
+        self.conjugation_view = None
+        self.conjugate_button = decorate(QPushButton(ui('Conjuguer')), 'grammar', shortcut='Ctrl+J')
+        self.conjugate_button.hide()
+        self.conjugate_button.clicked.connect(self.show_conjugations)
+        bar.addWidget(self.conjugate_button)
         self.listen = tool('sound', ui('Écouter le mot'))
         self.stop = tool('stop', ui('Arrêter'), 'Esc')
         bar.addWidget(self.listen)
@@ -406,6 +411,10 @@ class Dictionary(QMainWindow):
                 self.back_action = action
                 action.setEnabled(False)
         self.word_menu = self.menuBar().addMenu(ui('Mot'))
+        self.conjugation_action = self.word_menu.addAction(
+            icon('grammar'), ui('Conjuguer'), self.show_conjugations)
+        self.conjugation_action.setShortcut('Ctrl+J')
+        self.conjugation_action.setEnabled(False)
         self.add_expression_action = self.word_menu.addAction(
             icon('plus'), ui('Ajouter une expression') + '…', self.add_expression)
         self.add_expression_action.setShortcut('Ctrl+Alt+E')
@@ -669,6 +678,9 @@ class Dictionary(QMainWindow):
 
     def update_relationships(self, word, term, lid=None):
         links = self.relationships
+        is_verb = lid in self.entries and self.entries[lid][2] == 'verbe'
+        self.conjugate_button.setVisible(is_verb)
+        self.conjugation_action.setEnabled(is_verb)
         self.difficulty_matches = difficulty_entries.matches(self.difficulties.index, word) if word else ()
         self.compare_action.setVisible(bool(self.difficulty_matches and self.rule_book))
         catalogue = self.nuances.catalogue
@@ -1071,6 +1083,10 @@ class Dictionary(QMainWindow):
         elif widget is self.nuances.text:
             data['source'] = 'Nuances'
             links = self.nuances.links()
+        elif self.conjugation_view and widget is self.conjugation_view.text:
+            view = self.conjugation_view
+            data['source'] = 'Conjugaison · ' + view.title.text()
+            links = [('lexeme', str(view.lid), view.title.text())]
         elif widget is self.difficulties.text:
             data['source'] = self.difficulties.source
         elif self.books and widget in (self.books.topic_text,self.books.concept_view,
@@ -1426,6 +1442,24 @@ class Dictionary(QMainWindow):
         sections.append(self.nuances.panel(lemma, self.lookup_term))
         self.sense_pane.show_sections(sections, reset)
 
+    def show_conjugations(self):
+        lid = self.current
+        if lid not in self.entries or self.entries[lid][2] != 'verbe':
+            return
+        from conjugation_view import Conjugations
+        if self.conjugation_view is None:
+            self.conjugation_view = Conjugations(self)
+        row = self.table.currentRow()
+        gloss = self.table.item(row, 1)
+        word = (gloss and gloss.data(Qt.UserRole + 1)) or self.entries[lid][1]
+        sid = self.senses[row][0] if row >= 0 else None
+        group, transitivity = self.db.execute('''SELECT
+            (SELECT groupe FROM details_lexemes WHERE lexeme_id=?),
+            (SELECT transitivite FROM details_sens WHERE sens_id=?)''', (lid, sid)).fetchone()
+        self.conjugation_view.lid = lid
+        self.conjugation_view.open_verb(word, group or '', transitivity or '')
+        self.present(self.conjugation_view)
+
     def current_example(self):
         item = self.table.item(self.table.currentRow(), 2)
         return item.text().strip() if item else ''
@@ -1662,7 +1696,7 @@ class Dictionary(QMainWindow):
         if self.books:
             self.books.d_phrase.close()
             self.books.d_search.close()
-        for window in (self.visual_view,self.books,self.grammar_page,self.robert,self.difficulties,
+        for window in (self.visual_view,self.conjugation_view,self.books,self.grammar_page,self.robert,self.difficulties,
                        self.nuances,self.questions,self.expression_browser):
             if window:
                 window.close()

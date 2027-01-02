@@ -4,6 +4,52 @@ Run `python src/gui.py`. Open a reference from **Bibliothèque** or its toolbar
 icon. Hover over an icon for its name. Closing the dictionary also closes
 its reference windows.
 
+## Verb conjugations
+
+Select a verb and choose **Mot → Conjuguer** or **Word → Conjugate**
+(Command+J on macOS, Ctrl+J on Ubuntu). The table opens in a separate
+window. Choose the sense first, including the *se* or *s’* tab where
+available. For example, *appeler* gives *j’appelle* and *s’appeler*
+gives *je m’appelle*. Open the command again to switch to another verb.
+
+The **Indicatif** tab starts with the present and passé composé. Scroll
+for the other tense pairs. **Tournures** compares the near future and
+recent past. **Other forms** includes the infinitive, participles and
+gerund. Click the speaker beside a form or select text and right-click
+to listen, copy it or make a card. Escape closes the window.
+
+For verbs such as *sortir*, use the auxiliary selector to compare
+*je suis sorti* with *j’ai sorti*. Tables use masculine subjects and
+plural *vous*. See the participles for other agreement forms. Agreement
+in a sentence can depend on its objects. The tables give a representative
+conjugation and may omit alternatives. Impersonal and defective verbs
+can have fewer persons or tenses.
+
+### Offline data and recovery
+
+The [CC0 catalog from conjugaison.app](https://conjugaison.app/donnees)
+provides the source forms. When you open an uncached table, the app
+requests the infinitive over HTTPS, plus a model or auxiliary if needed.
+It checks the spelling, including accents. Some missing or incomplete
+tables use a conjugation pattern such as *parler*. **Modèle** / **Pattern**
+identifies these. Pronominal forms can also be built from the base verb.
+If a lookup fails, use **Retry** when connected.
+
+The first successful load creates `conjugaisons` in the open library.
+Full library backups include it. To preload a different installation,
+run this from its checkout with the dictionary closed.
+
+```sh
+.venv/bin/python src/conjugations.py --db data/dictionnaire.db --source-dir sources/conjugaisons
+```
+
+The importer reuses downloaded letter files, adds the entire catalog
+and reports coverage of the dictionary’s first 1,000 distinct verbs by
+book and film frequency. Give it a new empty source directory to get
+a fresh edition. Loading is transactional and preserves existing entries,
+examples and study history. The source files are only needed to repeat
+the import offline.
+
 ## Grammaire
 
 The book browser and diagrammer ship in `src/grammar/`. The application
@@ -665,10 +711,14 @@ rows across all checked topics, including rows hidden by the search.
 - **Cover, contents and index** starts checked. Clear it to export just
   the vocabulary pages. For a one-page handout, try six illustrated cards
   from one topic with **Labeled scenes** off and one page per sheet.
-- Choose Letter or A4, pages per sheet and image quality. For a consecutive
-  reader leave **Cut and stack** clear. For cut-and-stack, print single-sided
-  at actual size, cut on the marks and stack piles left to right, top row
-  first, preserving sheet order. The export dialog reports file size.
+- Choose Letter or A4, pages per sheet and image quality. All sheets print
+  in portrait. The preview shows one page. At 2-up, two wide pages stack
+  vertically. At 4-up, four portrait pages form a grid. To print an older
+  selection in portrait, export it again.
+- For a consecutive reader leave **Cut and stack** clear. For cut-and-stack,
+  print single-sided at actual size, cut on the marks and stack piles left
+  to right, top row first, preserving sheet order. The export dialog reports
+  file size.
 
 With labeled scenes enabled, the body diagrams include related vocabulary
 and examples beside each label. Select *aisselle* to see it beside *épaule*.

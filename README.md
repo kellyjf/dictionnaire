@@ -1,6 +1,6 @@
 # Dictionnaire
 
-Build a French dictionary in SQLite, one spelling at a time.
+Build a French dictionary in SQLite, one spelling at a time. Use Python 3.12 or newer.
 
 [Project history, architecture and session handoff](PROJECT_CONTEXT.md)
 
@@ -174,6 +174,13 @@ all options. Startup does not submit paid lookups or questions.
 
 ## Verb patterns, pronunciation and word families
 
+- **Conjuguer** / **Conjugate** opens the selected verb’s [conjugation tables](docs/reference.md#verb-conjugations).
+  Use the button beside the headword, **Word → Conjugate**, or Command+J
+  on macOS and Ctrl+J on Ubuntu. Select the pronominal sense first for
+  forms such as *je m’appelle*. Choose a mood and scroll to compare simple
+  and compound tenses. Click a speaker to hear a form. Preloaded tables
+  work offline. Opening a missing table requests it from conjugaison.app
+  and saves it in the library for next time. No API key or charge is involved.
 - **Valence** groups verb constructions by sense. Click a definition to
   select it in the upper table. Transitivity and pronominal use describe
   the sense. A dash or *Non renseignée* means the data is missing.
@@ -290,8 +297,9 @@ Use **Visual** beside a matching word or open the visual dictionary from
 Tools. In the [visual editor](docs/reference.md#everyday-visual-guides),
 select topics, edit vocabulary, choose pictures and preview labeled scenes.
 Export a linked bilingual reader or a 2-up or 4-up cut-and-stack booklet.
-Clear **Cover, contents and index** for vocabulary pages only. Visual PDFs
-keep the printed IPA and omit audio.
+All layouts print on portrait Letter or A4 sheets. Clear **Cover, contents
+and index** for vocabulary pages only. Visual PDFs keep the printed IPA
+and omit audio.
 The original reader remains available from the book icon.
 
 Start [Voyelles](docs/vowel_lab.md) with `.venv/bin/python src/vowel_lab.py`
